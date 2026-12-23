@@ -1,0 +1,139 @@
+# 1. Product requirements
+
+Working title: **Windows Shell Layer**. It must be renamed before release because "Windows" is Microsoft's trademark. See [name options](06-business-and-licensing.md#name).
+
+## The product
+
+A light, polished desktop layer for Windows 11: a dock, top bar, launcher, control center, window overview and file preview that look and behave like one product. It runs on top of Windows and replaces no system files.
+
+**Promise to the user:** your PC looks and feels better one minute after installing, and doesn't get slower.
+
+## Who it is for
+
+| User | What they want |
+|---|---|
+| **Looks-first user** | A beautiful desktop without assembling several tools |
+| **Mac switcher** | A dock, quick search and window overview that feel familiar |
+| **User with a modest laptop** | Polish that doesn't cost memory or battery |
+
+It is not aimed at people who want tiling windows, scripting or deep theming. Seelen UI already serves them well.
+
+## Goals
+
+1. Install to working dock in under one minute, with no manual configuration.
+2. Meet the [performance limits](03-architecture.md#performance-limits) in every release.
+3. Never leave the user stuck: exiting puts the desktop back as it was.
+4. Sell for $3-4, once, after a 7-day free trial.
+
+## Features by release
+
+| Release | Contents |
+|---|---|
+| **1.0 (first sale)** | Dock, top bar, launcher, Control Center, window overview, settings, trial and licensing |
+| **1.1** | File preview |
+
+Everything after 1.0 is a free update for people who bought it.
+
+## Requirements
+
+"Must" items block their release. "Should" items can move to the next one.
+
+### Dock
+
+| ID | Requirement | Priority |
+|---|---|---|
+| D1 | Show pinned apps and running apps, with a dot under running ones | Must |
+| D2 | Click to launch, focus or minimise. If an app has several windows, show a list to choose from | Must |
+| D3 | Magnify icons smoothly under the pointer; can be turned off | Must |
+| D4 | Pin, unpin and reorder by dragging | Must |
+| D5 | Right-click menu: open windows, new window, pin or unpin, close | Must |
+| D6 | Position at the bottom, left or right | Must |
+| D7 | Always visible, or auto-hide | Must |
+| D8 | Hide while a fullscreen app is in front | Must |
+| D9 | Show the Recycle Bin, and open it on click | Should |
+| D10 | Open a file by dropping it on an app icon | Should |
+| D11 | Show live window previews on hover | Should |
+
+### Top bar
+
+| ID | Requirement | Priority |
+|---|---|---|
+| B1 | Show the active app's name, and the clock and date | Must |
+| B2 | Show battery, network and volume status | Must |
+| B3 | Reserve its own space so maximised windows don't cover it | Must |
+| B4 | Clicking a status item opens our Control Center, or the matching Windows control if Control Center is turned off | Must |
+| B5 | Menu with Settings, Lock, Sleep, Restart, Shut down and Exit | Must |
+| B6 | Show on the main monitor or on all monitors | Must |
+| B7 | Show the current track with play and pause | Should |
+
+### Launcher
+
+| ID | Requirement | Priority |
+|---|---|---|
+| L1 | Open with a shortcut the user can change | Must |
+| L2 | Find and open installed apps, tolerating small typos | Must |
+| L3 | Find files through the existing Windows Search index | Must |
+| L4 | Do calculations and unit conversions offline | Must |
+| L5 | Offer web search in the default browser, only when the user picks it | Must |
+| L6 | Rank frequently used results higher, storing history only on the PC | Must |
+| L7 | Work fully from the keyboard | Must |
+| L8 | Find Windows settings pages | Should |
+
+### Settings
+
+| ID | Requirement | Priority |
+|---|---|---|
+| S1 | Turn each piece on or off. A disabled piece isn't loaded | Must |
+| S2 | Change size, position, accent colour and light, dark or automatic mode | Must |
+| S3 | Turn on "start with Windows" | Must |
+| S4 | At first run, ask before setting the Windows taskbar to auto-hide | Must |
+| S5 | Restore the taskbar's original state on exit | Must |
+| S6 | Enter, view and deactivate a licence | Must |
+| S7 | Turn on crash reports; off by default | Must |
+
+### Control Center, overview and preview
+
+All of these are "Must" for the release shown.
+
+| ID | Requirement | Release |
+|---|---|---|
+| C1 | Control Center: volume, laptop screen brightness, Wi-Fi, Bluetooth and media controls | 1.0 |
+| C2 | Links to the Windows settings page for anything without a supported API, such as night light and focus | 1.0 |
+| O1 | Overview: all open windows as live previews; click to switch, with keyboard support | 1.0 |
+| O2 | Close a window from the overview | 1.0 |
+| P1 | Preview the file selected in File Explorer with a shortcut: images, text, PDF, audio and video | 1.1 |
+| P2 | Use the arrow keys to move to the next file | 1.1 |
+
+### Quality, for every release
+
+| ID | Requirement |
+|---|---|
+| Q1 | Support screen readers, full keyboard use, high contrast and reduced motion |
+| Q2 | Handle multiple monitors with different scaling, including plugging and unplugging |
+| Q3 | Work offline, except for activation, purchases and web search |
+| Q4 | English only at first, with all text kept in one place for later translation |
+
+## What we are not building
+
+| Excluded | Why |
+|---|---|
+| **App menus in the top bar** | Most Windows apps don't expose their menus in a common way, so it would work for a few apps and look broken for the rest |
+| **Traffic-light buttons on other apps** | Needs code injected into other programs. That can crash them, alarm antivirus or anti-cheat software, and break Store rules |
+| **AI in the launcher** | Has a running cost for every user, which a one-time $3-4 payment can't cover |
+| **Plugins and full themes** | Large security and support burden |
+| **Windows 10** | Different visuals and double the testing |
+| **Copies of Apple's icons, fonts, wallpapers or names** | Legal risk |
+| **Managing third-party tray icons** | No supported API. The taskbar still shows them when revealed |
+
+## Success measures
+
+These are targets, not forecasts.
+
+| Measure | Target |
+|---|---|
+| Sales in the first year | 1,000 |
+| Trials that become purchases | 5% or more |
+| Refund rate | Under 5% |
+| Average Store rating | 4.3 or higher |
+
+We don't collect usage analytics. These numbers come from the payment provider and the Store dashboard.

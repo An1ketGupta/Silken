@@ -1,0 +1,50 @@
+# 7. Risks and decisions
+
+## Decisions you need to make
+
+| # | Question | Recommendation | Needed by |
+|---|---|---|---|
+| 1 | Is it acceptable to sell on your website but deliver through the Microsoft Store? | **Yes.** It avoids the cost and warnings of an installer | Start of M6 |
+| 2 | Which country will you sell from? | It decides which payment providers you can use | Before M6 |
+| 3 | Which name? | **Tidebar**, if the checks are clear | Before M6 |
+
+## Main risks
+
+| Risk | Likelihood | Impact | What we do |
+|---|---|---|---|
+| **Free competitors make a paid app hard to sell** | High | High | Compare honestly in M0, sell the complete set, and show clips early to test interest |
+| **The Store rejects the app** for changing the Windows experience | Medium | High | Use only supported APIs, ask for consent, and submit an early build at the start of M6. Backup: a signed installer |
+| **A Windows update breaks something** | High | Medium | Avoid undocumented APIs, test Windows preview builds, keep fallbacks |
+| **Hidden taskbar slides over the bottom dock** | High | Medium | Test in M0; offer left and right positions |
+| **Blur turns solid when inactive** | Medium | Medium | Test in M0; use the solid look as a fallback |
+| **Custom drawing takes longer than expected** | Medium | High | Build only the controls we need, and prove accessibility in M0 |
+| **Problems on hardware we don't have** | High | Medium | Varied beta testers and optional crash reports |
+| **Payment provider closes or refuses the account** | Medium | Medium | Keep provider code in one module, export customer keys regularly, keep a backup provider |
+| **Legal complaint about similarity to macOS** | Low | High | Our own icons, look and name; no Apple assets or wording |
+| **Antivirus false alarms** | Low | Medium | No code injection or keyboard hooks, and Store signing |
+| **Support takes too much time** | Medium | Medium | Clear help page, easy refunds, self-service licence moves |
+
+## Decision log
+
+| Date | Decision | Why | Status |
+|---|---|---|---|
+| 2026-12-24 | Paid app at $3-4, one-time, with a 7-day trial | Your choice | Agreed |
+| 2026-12-24 | One PC per licence, all updates included | Your choice | Agreed |
+| 2026-12-24 | Sell through your own website | Your choice | Agreed |
+| 2026-12-24 | Use a merchant of record | Your choice; it handles sales tax | Agreed |
+| 2026-12-24 | Windows 11 only | Consistent visuals and less testing | Agreed |
+| 2026-12-24 | Build everything in milestones; first sale after dock, bar and launcher | Your choice | Replaced by the row below |
+| 2026-12-24 | First sale also includes Control Center and window overview | Muelle already offers a dock, bar and search for free | Agreed |
+| 2026-12-24 | Offer to auto-hide the taskbar, and restore it on exit | Your choice | Agreed |
+| 2026-12-24 | Inspired by macOS, with its own identity | Safer to sell | Agreed |
+| 2026-12-24 | Core customisation only | Keeps it polished and small | Agreed |
+| 2026-12-24 | Opt-in crash reports, no usage analytics | Your choice | Agreed |
+| 2026-12-24 | Spend as little as possible before the first sale | Your choice | Agreed |
+| 2026-12-24 | No app menus, traffic-light buttons or AI | You asked for our recommendation. They add fragility or running costs | Agreed |
+| 2026-12-24 | Native Rust, without a browser engine | Lowest memory use, and Claude writes the code | Proposed |
+| 2026-12-24 | Windows.UI.Composition with Direct2D | Smooth animation and blur with less custom code | Proposed, confirm in M0 |
+| 2026-12-24 | Deliver as MSIX through the Store | Free signing and no SmartScreen warnings | Proposed, see question 1 |
+| 2026-12-24 | Dodo Payments, with Polar as backup | Lowest fees found, with licence keys included | Proposed, see question 2 |
+| 2026-12-24 | Visual design approved from the [mockup](../mockup/index.html) | You said you were happy with the look | Agreed |
+
+Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

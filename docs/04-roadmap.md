@@ -1,0 +1,97 @@
+# 4. Roadmap
+
+Each milestone ends with something you can run. The next one starts only when its "done when" list is met. There are no dates, because the pace depends mostly on your testing and feedback.
+
+| Milestone | Result | Size | Release |
+|---|---|---|---|
+| **M0** | Risky ideas proven, direction confirmed | Small | - |
+| **M1** | Working dock | Large | Private |
+| **M2** | Top bar | Medium | Private |
+| **M3** | Launcher and complete settings | Large | Private |
+| **M4** | Control Center | Medium | Private |
+| **M5** | Window overview | Medium | Private |
+| **M6** | Trial, licensing, packaging, website and beta | Medium | **1.0, first sale** |
+| **M7** | File preview | Medium | 1.1, free update |
+
+Control Center and the window overview come before the first sale because a [free competitor](06-business-and-licensing.md#competitors) already offers a dock, top bar and search. The cost is a longer wait before the first income, so we test interest with short clips from M1 onwards.
+
+## M0: Prove the risky parts
+
+Small throwaway prototypes that answer:
+
+1. Does blur stay visible while our window is inactive?
+2. Do clicks beside a magnified dock reach the app behind it?
+3. How much does an auto-hidden taskbar interfere with a bottom dock?
+4. How much memory does an empty window with GPU drawing use?
+5. Can Narrator read a control we draw ourselves?
+6. Do all of these also work inside an MSIX package?
+
+**Done when:** each question has a written answer in the [decision log](07-risks-and-decisions.md#decision-log), limits are adjusted to match, and you have tried Muelle and MyDockFinder and written down what ours will do better.
+
+**Stop or change direction if** you can't name a clear reason to pay for ours, or if there is no acceptable way to do 1, 2 or 3.
+
+## M1: Dock
+
+- Project structure, automated build and tests
+- `platform`, `core` and `ui` foundations
+- Dock requirements D1 to D8, plus basic settings
+- Taskbar auto-hide and restore
+
+**Done when:**
+- all "Must" dock requirements pass their tests
+- it meets the idle CPU, memory and animation limits
+- you have used it as your daily dock for a week with no blocking problem
+
+## M2: Top bar
+
+- Bar requirements B1 to B6
+- Multiple monitors and mixed scaling, for both the bar and dock
+
+**Done when:** bar tests pass, maximised windows never go under the bar, and status changes appear within a second without regular polling.
+
+## M3: Launcher and settings
+
+- Launcher requirements L1 to L7
+- Settings requirements S1 to S5, and first-run setup
+- Full accessibility pass across everything so far
+
+**Done when:** launcher speed limits are met with at least 200 apps and a large file index, and every piece can be used with only a keyboard and with Narrator.
+
+## M4: Control Center
+
+Requirements C1 and C2. **Done when:** every switch shows the true system state, including when it is changed elsewhere in Windows.
+
+## M5: Window overview
+
+Requirements O1 and O2. **Done when:** it opens smoothly with 20 windows across two monitors, and minimised windows are handled sensibly.
+
+## M6: First sale
+
+- Final name, logo and website
+- Trial, licence activation and deactivation
+- Opt-in crash reports
+- MSIX package submitted to the Store. Send an early build for certification **at the start** of M6, since a rejection here changes the plan
+- Privacy policy, licence terms and refund policy
+- Closed beta with 10 to 20 people on different PCs
+
+**Done when:** the [release checklist](05-test-and-release.md#release-checklist) is complete, and a stranger can go from the website to a paid, activated app without help.
+
+## M7: File preview
+
+Requirements P1 and P2. **Done when:** supported files open within 300 ms on the reference PC, and damaged or huge files can't crash the app.
+
+## Later ideas, not promised
+
+- ARM64 version
+- More languages
+- Extra looks for the same pieces
+
+## Who does what
+
+| Work | Claude | You |
+|---|---|---|
+| Code, tests, measurements and docs | Yes | Review when you like |
+| How it looks and feels | Proposes | **Decides** |
+| Daily use on a real PC | - | Yes |
+| Accounts, identity checks, payments and taxes | Explains the steps | **Must be you** |
+| Final say on each release | - | Yes |
