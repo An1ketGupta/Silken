@@ -52,7 +52,7 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 
 **Windows.UI.Composition** handles layers, transparency, blur and animation. **Direct2D** and **DirectWrite** draw icons and text into those layers. This refines the earlier DirectComposition idea: it is the higher-level API over the same compositor, and adds springs and backdrop effects.
 
-### Blur (prove in M0)
+### Blur (proven in M0)
 
 | Option | Concern |
 |---|---|
@@ -60,9 +60,9 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 | `DWMWA_SYSTEMBACKDROP_TYPE` with Desktop Acrylic | Covers the whole window, and may turn solid when the window is inactive. A dock is almost always inactive |
 | Solid tint | Always works; this is the fallback |
 
-### Clicks around the dock (prove in M0)
+### Clicks around the dock (proven in M0)
 
-Magnified icons need empty space above the dock, and that space must not swallow clicks meant for other apps. The plan is to keep the window tight around the dock at rest and enlarge it only while the pointer is over it.
+Magnified icons need empty space above the dock, and that space must not swallow clicks meant for other apps. We use two windows: a larger **picture window** that ignores all input, and an invisible **input window** that covers only the dock and the icon under the pointer.
 
 ## Windows features we rely on
 
@@ -95,9 +95,9 @@ Store policy 10.2.8 requires supported methods, and the user's consent, for chan
 - inject code, patch Explorer, or hide the taskbar window by force
 - use accessibility APIs to control other apps
 
-### Taskbar and dock on the same edge (prove in M0)
+### Taskbar and dock on the same edge (proven in M0)
 
-An auto-hidden taskbar appears when the pointer touches its screen edge, so it can slide over a dock at the bottom. We test how often that happens with the 8 px gap. If it is annoying, first-run setup will explain it and offer the dock on the left or right.
+An auto-hidden taskbar appears when the pointer touches its screen edge, so it can slide over a dock at the bottom. Extending the input window to the screen edge prevents this. The taskbar still opens when the pointer touches the edge beside the dock.
 
 ## Data on the PC
 
@@ -128,7 +128,7 @@ Measured on a PC with 8 GB of memory and integrated graphics, using a release bu
 
 | Measure | Limit |
 |---|---|
-| Idle memory (private working set): dock, bar and launcher | 60 MB **(prove in M0)** |
+| Idle memory (private working set): dock, bar and launcher | 60 MB |
 | Idle CPU | Under 0.1% averaged over 5 minutes |
 | Dock animation | 60 fps, with 99% of frames under 16.7 ms |
 | Startup to visible dock | Under 1 second |
@@ -144,7 +144,7 @@ How we meet them:
 - Load Settings and other panels on demand, and free them after closing.
 - Stop all drawing while hidden, locked or behind a fullscreen app.
 
-Graphics drivers load their own memory into every app that uses the GPU, which we can't control. M0 measures an empty window first, so we know how much of the 60 MB is really ours.
+Loading the graphics driver costs about 28 MB, so we draw icons and text in software (WARP) and let the Windows compositor animate them on the GPU. In M0, a window built this way used 4.3 MB.
 
 ## Security and privacy
 

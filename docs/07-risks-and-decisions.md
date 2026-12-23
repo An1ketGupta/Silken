@@ -15,8 +15,8 @@
 | **Free competitors make a paid app hard to sell** | High | High | Compare honestly in M0, sell the complete set, and show clips early to test interest |
 | **The Store rejects the app** for changing the Windows experience | Medium | High | Use only supported APIs, ask for consent, and submit an early build at the start of M6. Backup: a signed installer |
 | **A Windows update breaks something** | High | Medium | Avoid undocumented APIs, test Windows preview builds, keep fallbacks |
-| **Hidden taskbar slides over the bottom dock** | High | Medium | Test in M0; offer left and right positions |
-| **Blur turns solid when inactive** | Medium | Medium | Test in M0; use the solid look as a fallback |
+| **Hidden taskbar slides over the bottom dock** | Low | Medium | Solved in M0 by extending the input window to the screen edge |
+| **Blur turns solid when inactive** | Low | Medium | Solved in M0; the solid look remains as a fallback |
 | **Custom drawing takes longer than expected** | Medium | High | Build only the controls we need, and prove accessibility in M0 |
 | **Problems on hardware we don't have** | High | Medium | Varied beta testers and optional crash reports |
 | **Payment provider closes or refuses the account** | Medium | Medium | Keep provider code in one module, export customer keys regularly, keep a backup provider |
@@ -42,9 +42,14 @@
 | 2026-12-24 | Spend as little as possible before the first sale | Your choice | Agreed |
 | 2026-12-24 | No app menus, traffic-light buttons or AI | You asked for our recommendation. They add fragility or running costs | Agreed |
 | 2026-12-24 | Native Rust, without a browser engine | Lowest memory use, and Claude writes the code | Proposed |
-| 2026-12-24 | Windows.UI.Composition with Direct2D | Smooth animation and blur with less custom code | Proposed, confirm in M0 |
+| 2026-12-24 | Windows.UI.Composition with Direct2D | Smooth animation and blur with less custom code | Confirmed in [M0](../prototypes/m0/README.md) |
 | 2026-12-24 | Deliver as MSIX through the Store | Free signing and no SmartScreen warnings | Proposed, see question 1 |
 | 2026-12-24 | Dodo Payments, with Polar as backup | Lowest fees found, with licence keys included | Proposed, see question 2 |
 | 2026-12-24 | Visual design approved from the [mockup](../mockup/index.html) | You said you were happy with the look | Agreed |
+| 2026-12-24 | Glass uses the host backdrop brush | Desktop Acrylic turned solid while inactive | Confirmed in M0 |
+| 2026-12-24 | Dock uses a click-through picture window and a separate input window that reaches the screen edge | Clicks pass through beside the dock, and the hidden taskbar no longer slides over it | Confirmed in M0 |
+| 2026-12-24 | Draw icons and text in software (WARP), animate on the GPU | 4 MB instead of 32 MB | Confirmed in M0 |
+| 2026-12-24 | `windows` crate 0.62 rather than 0.101 | AccessKit depends on 0.62; two copies would add size | Agreed |
+| 2026-12-24 | Start M1 and M2 before the package test and the competitor comparison | You asked to continue overnight. Both still need you | Open |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".
