@@ -87,7 +87,8 @@ try {
   Go ($r.X) ($r.Y - 47); [Desk]::Click($true); Start-Sleep -Milliseconds 350
   Click-On (Find 'Hide dock automatically*' 'MenuItem'); Start-Sleep -Milliseconds 700
   Away; Start-Sleep -Milliseconds 500
-  Check 'auto-hide gives the space back' ([Desk]::Work() -eq $work0) ([Desk]::Work())
+  # Only the dock's edge: the top bar keeps its own space.
+  Check 'auto-hide gives the space back' (([Desk]::Work() -split ',')[3] -eq ($work0 -split ',')[3]) ([Desk]::Work())
   [Desk]::Shot(0, 200, 500, 700, "$Root\scratch\tucked.png")
   Go 0 540; Start-Sleep -Milliseconds 400; [Desk]::Shot(0, 200, 500, 700, "$Root\scratch\revealed.png"); Away
 } finally {

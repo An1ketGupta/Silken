@@ -22,6 +22,7 @@ use ui::{Menu, Outcome, Row, Theme};
 use visuals::Visuals;
 
 pub const TIMER_HIDE: usize = 10;
+pub const HOTKEY: i32 = 1;
 const MARGIN: f32 = 8.;
 const AMP: f32 = 0.5;
 
@@ -41,6 +42,7 @@ enum Act {
     Resize(f32),
     Mode(Mode),
     Taskbar,
+    TopBar,
     Exit,
 }
 
@@ -294,7 +296,7 @@ impl Dock {
                 let at = self.split(x, y).0;
                 match hit(&self.slots, &self.rest, &self.m, at) { Some(n) => self.app_menu(n, false)?, None => self.dock_menu(at, false)? }
             }
-            Event::Hotkey(_) => {
+            Event::Hotkey(HOTKEY) => {
                 self.tuck(false)?;
                 self.input.activate();
                 self.set_focus(Some(0))?;
@@ -419,7 +421,7 @@ impl Dock {
             Row::new("Larger icons", Act::Resize(8.)), Row::new("Smaller icons", Act::Resize(-8.)),
             Row::check("Magnification", d.magnify, Act::Magnify), Row::check("Hide dock automatically", d.auto_hide, Act::AutoHide), Row::Line,
             mode("Match Windows colours", Mode::Auto), mode("Light", Mode::Light), mode("Dark", Mode::Dark), Row::Line,
-            Row::check("Auto-hide Windows taskbar", self.set.hide_taskbar, Act::Taskbar), Row::new("Exit", Act::Exit),
+            Row::check("Show top bar", self.set.bar.enabled, Act::TopBar), Row::check("Auto-hide Windows taskbar", self.set.hide_taskbar, Act::Taskbar), Row::new("Exit", Act::Exit),
         ];
         self.open_menu("Dock settings", at, rows, keyboard)
     }
@@ -464,6 +466,7 @@ impl Dock {
             Act::Resize(by) => s.dock.size += by,
             Act::Mode(m) => s.mode = m,
             Act::Taskbar => s.hide_taskbar ^= true,
+            Act::TopBar => s.bar.enabled ^= true,
         }
         self.out.push(Request::Settings(s.tidy()));
         Ok(())

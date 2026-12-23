@@ -37,7 +37,7 @@ All sizes are at 100% scaling.
 
 | Token | Light | Dark |
 |---|---|---|
-| Glass tint | `#F6F7F9` at 65% | `#1B1D22` at 60% |
+| Glass tint | `#F6F7F9` at 72% | `#1B1D22` at 72% |
 | Glass border | `#FFFFFF` at 50% | `#FFFFFF` at 12% |
 | Solid fallback | `#F1F2F5` | `#202228` |
 | Primary text | `#16181D` | `#F3F4F6` |

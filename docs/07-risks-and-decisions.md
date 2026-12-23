@@ -50,6 +50,8 @@
 | 2026-12-24 | Dock uses a click-through picture window and a separate input window that reaches the screen edge | Clicks pass through beside the dock, and the hidden taskbar no longer slides over it | Confirmed in M0 |
 | 2026-12-24 | Draw icons and text in software (WARP), animate on the GPU | 4 MB instead of 32 MB | Confirmed in M0 |
 | 2026-12-24 | `windows` crate 0.62 rather than 0.101 | AccessKit depends on 0.62; two copies would add size | Agreed |
+| 2026-12-24 | Glass tint is 72% in both modes, not 65% and 60% | Text needs 4.5:1 contrast on any wallpaper | Proposed |
+| 2026-12-24 | The now-playing group hides when the screen is too narrow for it | It would overlap the other groups | Proposed |
 | 2026-12-24 | Start M1 and M2 before the package test and the competitor comparison | You asked to continue overnight. Both still need you | Open |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

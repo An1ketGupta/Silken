@@ -1,0 +1,28 @@
+# Developer guide
+
+A desktop layer for Windows 11 in native Rust. Requirements, design, limits and decisions are in `docs/`. Read the relevant one before changing behaviour, and add a row to the decision log in `docs/07-risks-and-decisions.md` when a decision changes.
+
+## Commands (PowerShell)
+
+| Task | Command |
+|---|---|
+| Lint, unit tests and release build | `tools\check.ps1` |
+| Quick build for trying things | `cargo build --profile fast` |
+| Run | `target\release\shell-layer.exe` |
+| Stop, and restore the desktop | `target\release\shell-layer.exe --quit` |
+| Desktop tests | `tools\test-dock.ps1`, `test-bar.ps1`, `test-looks.ps1`, `test-safety.ps1`, `test-status.ps1` |
+| Cost of idling and hovering | `tools\stress-dock.ps1` |
+
+The desktop tests move the real mouse, so run them one at a time and leave the PC alone. They use the `fast` build unless `$env:SHELL_PROFILE = 'release'`.
+`--data <dir>` keeps settings elsewhere, and `--split` treats one screen as two monitors with different scaling.
+
+## Rules
+
+- `platform` is the only crate that calls Windows or uses `unsafe`. `core` holds rules that can be unit-tested. `dock` and `bar` don't depend on each other.
+- Supported Windows APIs only. No code injection, keyboard hooks or forced hiding of the taskbar.
+- Every callback posts an `Event`, and `platform::run` delivers them one at a time. Never do slow work in a handler; use `Worker` or the status thread.
+- React to events; don't poll. The clock's one-minute timer is the only regular one.
+- Always give back what we take from the desktop: reserved space and the taskbar setting, including after a crash.
+- Animations run in the compositor. Don't drive them from timers.
+- Every control needs a name and role through `Access`, and must work from the keyboard.
+- Logs never contain file names, window titles or media titles.

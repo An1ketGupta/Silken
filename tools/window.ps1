@@ -1,11 +1,12 @@
 # Opens plain test windows that belong to one process. Usage: window.ps1 [-Titles a,b] [-Fullscreen] [-Seconds 60]
-param([string]$Titles = 'Shell test A', [switch]$Fullscreen, [int]$Seconds = 60)
+param([string]$Titles = 'Shell test A', [switch]$Fullscreen, [switch]$Maximized, [int]$Seconds = 60)
 Add-Type -AssemblyName System.Windows.Forms
 $n = 0
 $forms = foreach ($t in $Titles -split ',') {
   $f = New-Object System.Windows.Forms.Form
   $f.Text = $t; $f.StartPosition = 'Manual'; $f.Left = 150 + 60 * $n; $f.Top = 120 + 40 * $n; $f.Width = 500; $f.Height = 300; $f.BackColor = 'SteelBlue'
   if ($Fullscreen) { $f.FormBorderStyle = 'None'; $f.Bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
+  if ($Maximized) { $f.WindowState = 'Maximized' }
   $f.Show(); $f.Activate(); $n++; $f
 }
 $end = New-Object System.Windows.Forms.Timer; $end.Interval = $Seconds * 1000; $end.Add_Tick({ [System.Windows.Forms.Application]::Exit() }); $end.Start()

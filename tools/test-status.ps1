@@ -1,0 +1,24 @@
+# Clicks each status item and checks that Windows opens something. Changes no setting. Takes over the mouse.
+. "$PSScriptRoot\desk.ps1"
+# A Settings window that was already there isn't ours to change or close.
+$theirs = [bool](Get-Process SystemSettings -ErrorAction SilentlyContinue)
+$script:fail = 0
+function Check($n, $ok, $d = '') { if ($ok) { "PASS $n" } else { $script:fail++; "FAIL $n $d" } }
+function FrontName { $p = Get-Process -Id ([Desk]::FrontPid()) -ErrorAction SilentlyContinue; "$($p.ProcessName): $([Desk]::Front())" }
+Start-Shell "$Root\scratch\status"
+try {
+  foreach ($i in @(@('*onnected*', 'network'), @('Volume*', 'volume'), @('Battery*', 'battery'), @("*$((Get-Date).ToString('d MMM'))*", 'clock'))) {
+    $c = Get-Controls | Where-Object { $_.Type -eq 'Button' -and $_.Name -like $i[0] } | Select-Object -First 1
+    if (-not $c) { "SKIPPED $($i[1]): not shown on this PC"; continue }
+    if ($theirs -and $i[1] -in 'volume', 'battery') { "SKIPPED $($i[1]): Windows Settings is already open"; continue }
+    [Desk]::Glide(960, 500, $c.X, $c.Y, 12); Start-Sleep -Milliseconds 200
+    $before = FrontName; [Desk]::Click($false)
+    $w = [Diagnostics.Stopwatch]::StartNew(); while ((FrontName) -eq $before -and $w.ElapsedMilliseconds -lt 5000) { Start-Sleep -Milliseconds 100 }
+    Start-Sleep -Milliseconds 900; $now = FrontName
+    Check "$($i[1]) opens a Windows control" ($now -ne $before) "still $now"
+    "     $before -> $now"
+    if ($now -like '*Settings*' -and -not $theirs) { Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process } elseif ($now -ne $before) { [Desk]::Keys(0x1B) }
+    Start-Sleep -Milliseconds 700
+  }
+} finally { Stop-Shell }
+"$fail failed"

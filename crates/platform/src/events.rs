@@ -34,6 +34,7 @@ pub enum Event {
     Timer(usize),
     Hotkey(i32),
     Icon { app: App, size: u32, pixels: Vec<u8> },
+    Status(crate::status::Status),
     Quit,
 }
 

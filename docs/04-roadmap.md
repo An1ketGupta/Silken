@@ -15,6 +15,28 @@ Each milestone ends with something you can run. The next one starts only when it
 
 Control Center and the window overview come before the first sale because a [free competitor](06-business-and-licensing.md#competitors) already offers a dock, top bar and search. The cost is a longer wait before the first income, so we test interest with short clips from M1 onwards.
 
+## Progress
+
+As of 2026-12-24, M1 and M2 are built and their automated checks pass, but neither is finished by its "done when" list.
+
+| Measured on the release build | Result | Limit |
+|---|---|---|
+| Idle memory, dock and bar | 10-13 MB | 60 MB, launcher included |
+| Idle CPU over 5 minutes | 0.016% of one core | 0.1% |
+| Startup to visible dock | 0.6 s; 1.9 s on one first run after a build | 1 s |
+| Program size | 1.1 MB | 15 MB |
+| Mute to bar update | 0.3 s | 1 s |
+
+Measured on one PC with 24 GB of memory, not the 8 GB PC the limits describe.
+
+**Still open**
+
+- M0: MSIX package test (needs Developer Mode), and trying Muelle and MyDockFinder
+- M1: a week of daily use, frame-rate measurement, and the slow first start
+- M2: a real second monitor. Mixed scaling was only simulated on one screen
+- Not tested: Narrator, high contrast, a real Explorer restart (only its message was simulated), sleep and wake, 24-hour memory growth, clicking volume and battery, and the Lock, Sleep, Restart and Shut down actions
+- Known flaw: the bar shows "Desktop" as the app name while a Windows panel such as Quick Settings is open
+
 ## M0: Prove the risky parts
 
 Small throwaway prototypes that answer:

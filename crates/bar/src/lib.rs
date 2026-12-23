@@ -1,0 +1,369 @@
+//! The top bar: floating groups for the active app, what's playing, and status.
+#![forbid(unsafe_code)]
+mod content;
+
+use content::{Content, Part, Side, groups};
+use platform::access::{Access, Control, Role};
+use platform::comp::*;
+use platform::gfx::{Align, Font, Gfx, Scene};
+use platform::shell::{AppBar, Monitor};
+use platform::status::{Status, Watch};
+use platform::system::{Power, clock, power};
+use platform::window::{Kind, Surface, timer};
+use platform::worker::{Job, Worker};
+use platform::{Event, Key, Rect, Result, WinId, apps};
+use shell_core::apps::{Handle, Window};
+use shell_core::settings::Settings;
+use std::rc::Rc;
+use ui::menu::From;
+use ui::motion::{v2, v3};
+use ui::{Glass, Menu, Outcome, Row, Theme};
+
+pub const TIMER_CLOCK: usize = 20;
+pub const HOTKEY: i32 = 2;
+const HEIGHT: f32 = 32.;
+const MARGIN: f32 = 8.;
+const ICON: f32 = 16.;
+const TEXT: f32 = 13.;
+
+pub enum Request { Settings(Settings), Exit }
+
+#[derive(Clone)]
+enum Act { Dock, AllMonitors, NowPlaying, WindowsSettings, Ask(Power), Do(Power), Exit, Nothing }
+
+struct Button { part: Part, label: String, left: f32, right: f32 }
+
+struct Group { side: Side, glass: Glass, picture: SpriteVisual, content: Vec<Content>, left: f32, width: f32 }
+
+/// The bar on one monitor.
+struct Strip {
+    surface: Surface,
+    scene: Scene,
+    access: Access,
+    monitor: Monitor,
+    bar: Option<AppBar>,
+    groups: Vec<Group>,
+    buttons: Vec<Button>,
+    glow: SpriteVisual,
+    lit: Option<usize>,
+    pressed: Option<usize>,
+    hidden: bool,
+}
+
+pub struct Bar {
+    g: Rc<Gfx>,
+    worker: Worker,
+    watch: Watch,
+    control: WinId,
+    theme: Theme,
+    set: Settings,
+    strips: Vec<Strip>,
+    status: Status,
+    clock: String,
+    windows: Vec<Window>,
+    front: Handle,
+    menu: Option<Menu<Act>>,
+    /// Strip the menu was opened from.
+    menu_on: usize,
+    /// Strip that has keyboard focus.
+    focus: Option<usize>,
+    out: Vec<Request>,
+}
+
+impl Bar {
+    pub fn new(g: Rc<Gfx>, worker: Worker, watch: Watch, control: WinId, theme: Theme, set: Settings, monitors: &[Monitor]) -> Result<Self> {
+        watch.show_media(set.bar.now_playing);
+        watch.resend();
+        worker.send(Job::ListWindows);
+        let mut b = Self { g, worker, watch, control, theme, set, strips: vec![], status: Status::default(), clock: String::new(), windows: vec![], front: apps::foreground(), menu: None, menu_on: 0, focus: None, out: vec![] };
+        b.build(monitors)?;
+        Ok(b)
+    }
+    pub fn requests(&mut self) -> Vec<Request> { std::mem::take(&mut self.out) }
+
+    pub fn update(&mut self, theme: Theme, set: Settings, monitors: &[Monitor]) -> Result<()> {
+        if set.bar.now_playing != self.set.bar.now_playing { self.watch.show_media(set.bar.now_playing) }
+        (self.theme, self.set, self.menu, self.focus) = (theme, set, None, None);
+        self.build(monitors)
+    }
+
+    fn build(&mut self, monitors: &[Monitor]) -> Result<()> {
+        self.strips.clear();
+        let n = if self.set.bar.all_monitors { monitors.len() } else { 1 };
+        for m in monitors.iter().take(n) { self.strips.push(Strip::new(&self.g, &self.theme, *m)?) }
+        self.reserve();
+        self.tick();
+        self.draw()?;
+        self.refresh_fullscreen();
+        Ok(())
+    }
+
+    /// Also called after Explorer restarts, when Windows forgets reserved space.
+    pub fn reserve(&mut self) { for s in &mut self.strips { s.reserve() } }
+
+    fn tick(&mut self) {
+        let (text, wait) = clock();
+        self.clock = text;
+        timer(self.control, TIMER_CLOCK, wait);
+    }
+
+    fn draw(&mut self) -> Result<()> {
+        let name = self.windows.iter().find(|w| w.handle == self.front).map_or("Desktop", |w| &w.app.name);
+        let g = groups(name, &self.status, &self.clock, self.set.bar.now_playing);
+        for s in &mut self.strips { s.draw(&self.g, &self.theme, &g)? }
+        Ok(())
+    }
+
+    fn refresh_fullscreen(&mut self) {
+        for s in &mut self.strips {
+            s.hidden = apps::fullscreen_on(s.monitor.rect);
+            s.surface.show(!s.hidden);
+        }
+    }
+
+    pub fn handle(&mut self, e: &Event) -> Result<()> {
+        let win = match *e {
+            Event::Move { win, .. } | Event::Leave { win } | Event::Down { win, .. } | Event::Up { win, .. } | Event::RightUp { win, .. } | Event::Key { win, .. } | Event::Deactivated { win } | Event::Access { win, .. } | Event::Fullscreen { win, .. } => win,
+            _ => 0,
+        };
+        if let Some(m) = self.menu.as_mut().filter(|m| m.id() == win) {
+            match m.handle(&self.g, e)? {
+                Outcome::Open => {}
+                Outcome::Closed => self.close_menu(!matches!(e, Event::Deactivated { .. })),
+                Outcome::Picked(a) => { self.close_menu(true); self.act(a)? }
+            }
+            return Ok(());
+        }
+        match e {
+            Event::WindowList(w) => { self.windows = w.clone(); return self.draw() }
+            Event::Status(s) => { self.status = s.clone(); return self.draw() }
+            Event::Timer(TIMER_CLOCK) => {
+                self.tick();
+                // Wi-Fi strength has no change event, so look once a minute.
+                self.watch.refresh();
+                return self.draw();
+            }
+            Event::Foreground => {
+                let f = apps::foreground();
+                if f != 0 && !apps::is_ours(f) { self.front = f }
+                self.refresh_fullscreen();
+                return self.draw();
+            }
+            Event::Hotkey(HOTKEY) => if let Some(s) = self.strips.first_mut() {
+                s.surface.activate();
+                self.focus = Some(0);
+                return s.light(&self.g, &self.theme, Some(0), true);
+            },
+            _ => {}
+        }
+        let Some(i) = self.strips.iter().position(|s| s.surface.id() == win) else { return Ok(()) };
+        let s = &mut self.strips[i];
+        match *e {
+            Event::Move { x, y, .. } => { let at = s.at(x, y); s.light(&self.g, &self.theme, at, false)? }
+            Event::Leave { .. } => { s.pressed = None; s.light(&self.g, &self.theme, None, false)? }
+            Event::Down { x, y, .. } => s.pressed = s.at(x, y),
+            Event::Up { x, y, .. } => { let (at, was) = (s.at(x, y), s.pressed.take()); if let Some(b) = at.filter(|_| at == was) { self.press(i, b, false)? } }
+            Event::Fullscreen { .. } => self.refresh_fullscreen(),
+            Event::Deactivated { .. } => { self.focus = None; s.light(&self.g, &self.theme, None, false)? }
+            Event::Access { id, focus, .. } if id > 0 && (id as usize) <= s.buttons.len() => {
+                if focus { s.light(&self.g, &self.theme, Some(id as usize - 1), true)? } else { self.press(i, id as usize - 1, true)? }
+            }
+            Event::Key { key, .. } if self.focus == Some(i) => {
+                let (n, at) = (s.buttons.len(), s.lit.unwrap_or(0));
+                match key {
+                    Key::Right | Key::Tab => s.light(&self.g, &self.theme, Some((at + 1) % n), true)?,
+                    Key::Left => s.light(&self.g, &self.theme, Some((at + n - 1) % n), true)?,
+                    Key::Home => s.light(&self.g, &self.theme, Some(0), true)?,
+                    Key::End => s.light(&self.g, &self.theme, Some(n - 1), true)?,
+                    Key::Enter | Key::Down => self.press(i, at, true)?,
+                    Key::Escape => apps::focus(self.front),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn press(&mut self, strip: usize, button: usize, keyboard: bool) -> Result<()> {
+        let open = |t: &str| { self.worker.send(Job::Open(t.into())); Ok(()) };
+        match self.strips[strip].buttons[button].part {
+            Part::Menu => self.main_menu(strip, keyboard),
+            Part::Playing => { self.watch.toggle_play(); Ok(()) }
+            Part::Network => open("ms-availablenetworks:"),
+            Part::Volume => open("ms-settings:sound"),
+            Part::Battery => open("ms-settings:powersleep"),
+            Part::Clock => open("ms-actioncenter:"),
+            Part::Name => Ok(()),
+        }
+    }
+
+    fn main_menu(&mut self, strip: usize, keyboard: bool) -> Result<()> {
+        let b = &self.set.bar;
+        let mut rows = vec![Row::check("Show dock", self.set.dock.enabled, Act::Dock), Row::check("Show what's playing", b.now_playing, Act::NowPlaying), Row::check("Show bar on all monitors", b.all_monitors, Act::AllMonitors)];
+        rows.extend([
+            Row::Line, Row::new("Windows Settings", Act::WindowsSettings), Row::Line,
+            Row::new("Lock", Act::Do(Power::Lock)), Row::new("Sleep", Act::Do(Power::Sleep)), Row::new("Restart...", Act::Ask(Power::Restart)), Row::new("Shut down...", Act::Ask(Power::ShutDown)),
+            Row::Line, Row::new("Exit", Act::Exit),
+        ]);
+        self.open_menu(strip, "Main menu", rows, keyboard)
+    }
+    fn open_menu(&mut self, strip: usize, title: &str, rows: Vec<Row<Act>>, keyboard: bool) -> Result<()> {
+        let m = self.strips[strip].monitor;
+        self.menu_on = strip;
+        let at = (m.rect.left + (MARGIN * m.scale) as i32, m.rect.top + ((MARGIN * 2. + HEIGHT) * m.scale) as i32);
+        self.menu = Some(Menu::open(&self.g, &self.theme, m.scale, title, at, From::Below, m.rect, rows, keyboard)?);
+        Ok(())
+    }
+    fn close_menu(&mut self, give_back: bool) {
+        self.menu = None;
+        if give_back && self.front != 0 && !self.windows.iter().any(|w| w.handle == self.front && w.minimized) { apps::focus(self.front) }
+    }
+
+    fn act(&mut self, a: Act) -> Result<()> {
+        let mut s = self.set.clone();
+        match a {
+            Act::Dock => s.dock.enabled ^= true,
+            Act::AllMonitors => s.bar.all_monitors ^= true,
+            Act::NowPlaying => s.bar.now_playing ^= true,
+            Act::WindowsSettings => { self.worker.send(Job::Open("ms-settings:".into())); return Ok(()) }
+            Act::Ask(p) => {
+                let (now, title) = if p == Power::Restart { ("Restart now", "Restart this PC?") } else { ("Shut down now", "Shut down this PC?") };
+                // "Cancel" comes first, so pressing Enter twice can't restart the PC.
+                return self.open_menu(self.menu_on, title, vec![Row::new("Cancel", Act::Nothing), Row::new(now, Act::Do(p))], true);
+            }
+            Act::Do(p) => return power(p),
+            Act::Exit => { self.out.push(Request::Exit); return Ok(()) }
+            Act::Nothing => return Ok(()),
+        }
+        self.out.push(Request::Settings(s));
+        Ok(())
+    }
+}
+
+impl Strip {
+    fn new(g: &Gfx, t: &Theme, monitor: Monitor) -> Result<Self> {
+        let surface = Surface::new(Kind::Panel, "Top bar")?;
+        let access = Access::new(&surface);
+        let scene = g.scene(&surface)?;
+        let glow = g.comp.CreateSpriteVisual()?;
+        glow.SetIsVisible(false)?;
+        let mut groups = vec![];
+        for side in [Side::Left, Side::Middle, Side::Right] {
+            let glass = Glass::new(g, t, 12. * monitor.scale, monitor.scale)?;
+            let picture = g.comp.CreateSpriteVisual()?;
+            glass.root.Children()?.InsertAtTop(&picture)?;
+            glass.root.SetIsVisible(false)?;
+            scene.root.Children()?.InsertAtTop(&glass.root)?;
+            groups.push(Group { side, glass, picture, content: vec![], left: 0., width: 0. });
+        }
+        scene.root.Children()?.InsertAtTop(&glow)?;
+        Ok(Self { surface, scene, access, monitor, bar: None, groups, buttons: vec![], glow, lit: None, pressed: None, hidden: false })
+    }
+
+    fn reserve(&mut self) {
+        let (r, s) = (self.monitor.rect, self.monitor.scale);
+        self.bar = None;
+        let mut bar = AppBar::new(&self.surface);
+        bar.reserve(None, r, ((HEIGHT + MARGIN * 1.5) * s) as i32);
+        self.bar = Some(bar);
+        self.surface.place(Rect::new(r.left, r.top, r.right, r.top + ((HEIGHT + MARGIN * 1.5) * s) as i32));
+    }
+
+    fn at(&self, x: i32, y: i32) -> Option<usize> {
+        let (x, y, s) = (x as f32, y as f32, self.monitor.scale);
+        // The strip above the groups counts too, so throwing the pointer at the screen edge works.
+        if y > (MARGIN + HEIGHT) * s { return None }
+        self.buttons.iter().position(|b| x >= b.left && x < b.right && b.part != Part::Name)
+    }
+
+    /// Redraws only the groups whose content changed.
+    fn draw(&mut self, g: &Gfx, t: &Theme, all: &[(Side, Vec<Content>)]) -> Result<()> {
+        let s = self.monitor.scale;
+        let full = self.monitor.rect.width() as f32;
+        let mut changed = false;
+        for group in &mut self.groups {
+            let empty = vec![];
+            let want = all.iter().find(|a| a.0 == group.side).map_or(&empty, |a| &a.1);
+            if *want == group.content { continue }
+            changed = true;
+            group.content = want.clone();
+            group.glass.root.SetIsVisible(!want.is_empty())?;
+            group.width = (want.iter().map(|c| c.width(g, s)).sum::<f32>() + 6. * s).ceil();
+            group.left = match group.side { Side::Left => MARGIN * s, Side::Middle => ((full - group.width) / 2.).round(), Side::Right => full - MARGIN * s - group.width };
+            let (w, h) = (group.width, HEIGHT * s);
+            group.glass.place(group.left, MARGIN * s, w, h)?;
+            group.picture.SetSize(v2(w, h))?;
+            group.picture.SetBrush(&g.draw(w, h, |c| {
+                let mut x = 3. * s;
+                for p in want {
+                    let wide = p.width(g, s);
+                    let mut at = x + Content::PAD * s;
+                    if p.part == Part::Menu {
+                        for row in [-3.5, 3.5] {
+                            let wave: Vec<[f32; 2]> = (0..=24).map(|i| { let u = i as f32 / 24.; [at + (1. + u * 15.) * s, h / 2. + (row - 2. * (u * std::f32::consts::TAU * 1.5).sin()) * s] }).collect();
+                            c.line(&wave, 1.7 * s, t.text)?;
+                        }
+                    }
+                    if !p.icon.is_empty() {
+                        c.text(p.icon, Font::Icon, ICON * s, [at, 0., (ICON + 2.) * s, h], Align::Center, t.text)?;
+                        at += (ICON + 2. + if p.text.is_empty() { 0. } else { 6. }) * s;
+                    }
+                    if !p.text.is_empty() { c.text(&p.text, if p.part == Part::Name { Font::Bold } else { Font::Text }, TEXT * s, [at, 0., x + wide - at - Content::PAD * s + 1., h], Align::Left, t.text)? }
+                    x += wide;
+                }
+                Ok(())
+            })?)?;
+        }
+        if !changed { return Ok(()) }
+        // On a narrow screen the middle group gives way to the other two.
+        let gap = MARGIN * s;
+        let (l, m, r) = (&self.groups[0], &self.groups[1], &self.groups[2]);
+        let roomy = content::fits(l.left + l.width, (m.left, m.width), r.left, gap);
+        m.glass.root.SetIsVisible(roomy && !m.content.is_empty())?;
+        self.buttons.clear();
+        for group in self.groups.iter().filter(|g| roomy || g.side != Side::Middle) {
+            let mut x = group.left + 3. * s;
+            for c in &group.content {
+                let w = c.width(g, s);
+                self.buttons.push(Button { part: c.part, label: c.label.clone(), left: x, right: x + w });
+                x += w;
+            }
+        }
+        // What was under the pointer may have moved.
+        self.lit = None;
+        self.glow.SetIsVisible(false)?;
+        self.tell();
+        Ok(())
+    }
+
+    fn tell(&mut self) {
+        let s = self.monitor.scale;
+        let c: Vec<_> = self.buttons.iter().enumerate().map(|(i, b)| Control {
+            id: i as u64 + 1, label: b.label.clone(), role: if b.part == Part::Name { Role::Label } else { Role::Button },
+            rect: Rect::new(b.left as i32, (MARGIN * s) as i32, b.right as i32, ((MARGIN + HEIGHT) * s) as i32),
+        }).collect();
+        self.access.set("Top bar", Role::Toolbar, &c, self.lit.map_or(0, |i| i as u64 + 1));
+    }
+
+    fn light(&mut self, g: &Gfx, t: &Theme, to: Option<usize>, keyboard: bool) -> Result<()> {
+        if to == self.lit { return Ok(()) }
+        self.lit = to;
+        self.glow.SetIsVisible(to.is_some())?;
+        if let Some(b) = to.map(|i| &self.buttons[i]) {
+            let s = self.monitor.scale;
+            let (w, h) = (b.right - b.left, (HEIGHT - 6.) * s);
+            self.glow.SetOffset(v3(b.left, (MARGIN + 3.) * s))?;
+            self.glow.SetSize(v2(w, h))?;
+            self.glow.SetBrush(&g.draw(w, h, |c| {
+                if keyboard { c.stroke([s, s, w - 2. * s, h - 2. * s], 8. * s, 2. * s, t.text) }
+                // High contrast uses solid colours, which would cover the text.
+                else if t.fill[3] == 1. { c.stroke([s, s, w - 2. * s, h - 2. * s], 8. * s, 2. * s, t.accent) }
+                else { c.fill([0., 0., w, h], 9. * s, t.fill) }
+            })?)?;
+        }
+        if keyboard { self.tell() }
+        Ok(())
+    }
+}
+impl Drop for Strip { fn drop(&mut self) { let _ = self.scene.root.Children().and_then(|c| c.RemoveAll()); } }

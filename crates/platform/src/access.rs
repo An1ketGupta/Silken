@@ -32,7 +32,8 @@ impl Access {
         let mut nodes = vec![(NodeId(0), root)];
         for c in controls {
             let mut n = Node::new(c.role);
-            n.set_label(c.label.clone());
+            // Plain text is read from its value, controls from their label.
+            if c.role == Role::Label { n.set_value(c.label.clone()) } else { n.set_label(c.label.clone()) }
             n.set_bounds(accesskit::Rect { x0: c.rect.left as f64, y0: c.rect.top as f64, x1: c.rect.right as f64, y1: c.rect.bottom as f64 });
             if c.role != Role::Label { n.add_action(Action::Click); n.add_action(Action::Focus) }
             nodes.push((NodeId(c.id), n));

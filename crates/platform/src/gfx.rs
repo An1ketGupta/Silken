@@ -124,6 +124,16 @@ impl Canvas<'_> {
         unsafe { self.dc.DrawRoundedRectangle(&Self::shape(area, radius), &self.brush(c)?, width, None) }
         Ok(())
     }
+    /// A line through the points, with round ends.
+    pub fn line(&self, points: &[[f32; 2]], width: f32, c: Rgba) -> Result<()> {
+        let b = self.brush(c)?;
+        for p in points.windows(2) {
+            let v = |p: [f32; 2]| Vector2 { X: p[0], Y: p[1] };
+            unsafe { self.dc.DrawLine(v(p[0]), v(p[1]), &b, width, None) }
+        }
+        for [x, y] in points { self.fill([x - width / 2., y - width / 2., width, width], width / 2., c)? }
+        Ok(())
+    }
     pub fn text(&self, s: &str, font: Font, px: f32, [x, y, w, h]: [f32; 4], align: Align, c: Rgba) -> Result<()> {
         let l = self.gfx.layout(s, font, px, w, h)?;
         unsafe {

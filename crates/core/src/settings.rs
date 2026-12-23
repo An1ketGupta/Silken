@@ -42,6 +42,8 @@ impl Settings {
     pub fn tidy(mut self) -> Self {
         self.version = VERSION;
         self.dock.size = if self.dock.size.is_finite() { self.dock.size.clamp(32., 72.) } else { 48. };
+        // With both off there would be nothing left to turn them on with.
+        if !self.bar.enabled { self.dock.enabled = true }
         if self.accent.as_deref().is_some_and(|a| parse_color(a).is_none()) { self.accent = None }
         self
     }
@@ -72,6 +74,9 @@ mod tests {
     fn bad_values_are_repaired() {
         let s: Settings = toml::from_str("accent = \"#ééé\"\n[dock]\nsize = 900.0").unwrap();
         let s = s.tidy();
+        let mut off = Settings::default();
+        (off.dock.enabled, off.bar.enabled) = (false, false);
+        assert!(off.tidy().dock.enabled);
         assert_eq!((s.dock.size, s.accent), (72., None));
     }
 }

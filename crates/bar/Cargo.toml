@@ -3,3 +3,8 @@ name = "bar"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+
+[dependencies]
+shell-core.workspace = true
+platform.workspace = true
+ui.workspace = true

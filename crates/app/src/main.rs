@@ -3,14 +3,17 @@
 //!   shell-layer                run
 //!   shell-layer --quit         ask the running copy to exit
 //!   shell-layer --data <dir>   keep settings somewhere else, for testing
+//!   shell-layer --split        treat the screen as two monitors with different scaling, for testing
 #![windows_subsystem = "windows"]
 #![forbid(unsafe_code)]
 
-use dock::{Dock, Request};
-use platform::shell::{Watcher, monitors, taskbar};
+use bar::Bar;
+use dock::Dock;
+use platform::shell::{Monitor, Watcher, taskbar};
+use platform::status::Watch;
 use platform::window::{ask_to_quit, hotkey, start, timer};
 use platform::worker::{Job, Worker};
-use platform::{Event, Result, gfx::Gfx};
+use platform::{Event, Rect, Result, WinId, gfx::Gfx};
 use serde::{Deserialize, Serialize};
 use shell_core::{apps::App, settings::Settings, store};
 use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc};
@@ -18,7 +21,6 @@ use ui::Theme;
 
 const TIMER_WINDOWS: usize = 1;
 const TIMER_REBUILD: usize = 2;
-const HOTKEY_DOCK: i32 = 1;
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -61,26 +63,68 @@ fn main() {
     if let Err(e) = run(&dir, &note) { note(&format!("stopped: {e}")); std::process::exit(1) }
 }
 
+fn monitors() -> Vec<Monitor> {
+    let all = platform::shell::monitors();
+    if !std::env::args().any(|a| a == "--split") { return all }
+    all.into_iter().take(1).flat_map(|m| {
+        let half = m.rect.left + m.rect.width() / 2;
+        let part = |l, r, scale, primary| Monitor { rect: Rect::new(l, m.rect.top, r, m.rect.bottom), work: Rect::new(l, m.work.top, r, m.work.bottom), scale, primary };
+        [part(m.rect.left, half, m.scale, true), part(half, m.rect.right, m.scale * 1.4, false)]
+    }).collect()
+}
+
+/// Everything on screen, and what is needed to build it.
+struct Shell<'a> {
+    g: Rc<Gfx>,
+    worker: Worker,
+    watch: Watch,
+    control: WinId,
+    system: platform::theme::System,
+    screens: Vec<Monitor>,
+    set: Settings,
+    pins: Pins,
+    dock: Option<Dock>,
+    bar: Option<Bar>,
+    note: &'a dyn Fn(&str),
+}
+
+impl Shell<'_> {
+    /// Creates, updates or removes each piece to match the settings.
+    fn build(&mut self) -> Result<()> {
+        let theme = Theme::new(&self.system, &self.set);
+        let Some(main) = self.screens.first().copied() else { return Ok(()) };
+        // The bar goes first, so a dock on the left or right starts below it.
+        match (&mut self.bar, self.set.bar.enabled) {
+            (Some(b), true) => b.update(theme.clone(), self.set.clone(), &self.screens)?,
+            (None, true) => self.bar = Some(Bar::new(self.g.clone(), self.worker.clone(), self.watch.clone(), self.control, theme.clone(), self.set.clone(), &self.screens)?),
+            (_, false) => self.bar = None,
+        }
+        match (&mut self.dock, self.set.dock.enabled) {
+            (Some(d), true) => d.update(theme, self.set.clone(), main)?,
+            (None, true) => self.dock = Some(Dock::new(self.g.clone(), self.worker.clone(), self.control, theme, self.set.clone(), main, self.pins.pins.clone())?),
+            (_, false) => self.dock = None,
+        }
+        self.worker.send(Job::ListWindows);
+        Ok(())
+    }
+    fn check(&self, what: &str, r: Result<()>) { if let Err(e) = r { (self.note)(&format!("{what}: {e}")) } }
+}
+
 fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     let Some(session) = start()? else { return Ok(()) };
     let (settings_file, pins_file) = (dir.join("settings.toml"), dir.join("pins.toml"));
-    let mut set = store::load::<Settings>(&settings_file).tidy();
+    let set = store::load::<Settings>(&settings_file).tidy();
     let mut pins: Pins = store::load(&pins_file);
     if !pins.chosen { pins = Pins { pins: platform::apps::default_pins(), chosen: true }; let _ = store::save(&pins_file, &pins); }
 
-    let bar = Rc::new(RefCell::new(Taskbar::new(dir)));
-    bar.borrow_mut().hide(set.hide_taskbar);
-    { let bar = bar.clone(); session.on_end(move || bar.borrow_mut().restore()); }
+    let taskbar = Rc::new(RefCell::new(Taskbar::new(dir)));
+    taskbar.borrow_mut().hide(set.hide_taskbar);
+    { let t = taskbar.clone(); session.on_end(move || t.borrow_mut().restore()); }
 
-    let g = Rc::new(Gfx::new()?);
-    let worker = Worker::start();
-    let _watch = Watcher::new();
-    let mut system = platform::theme::read();
-    let mut screens = monitors();
-    let Some(main) = screens.first().copied() else { return Ok(()) };
-    let mut dock = if set.dock.enabled { Some(Dock::new(g.clone(), worker.clone(), session.id(), Theme::new(&system, &set), set.clone(), main, pins.pins.clone())?) } else { None };
-    if dock.is_some() && !hotkey(HOTKEY_DOCK, 'D') { note("Ctrl+Alt+D is taken by another app") }
-    worker.send(Job::ListWindows);
+    let mut s = Shell { g: Rc::new(Gfx::new()?), worker: Worker::start(), watch: Watch::start(), control: session.id(), system: platform::theme::read(), screens: monitors(), set, pins, dock: None, bar: None, note };
+    s.build()?;
+    let _windows = Watcher::new();
+    for (id, key) in [(dock::HOTKEY, 'D'), (bar::HOTKEY, 'B')] { if !hotkey(id, key) { note(&format!("Ctrl+Alt+{key} is taken by another app")) } }
 
     platform::run(|e| {
         let mut rebuild = false;
@@ -88,39 +132,49 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             Event::Quit => return false,
             // Windows sends these in bursts. Wait for them to settle.
             Event::WindowsChanged => timer(session.id(), TIMER_WINDOWS, 80),
-            Event::Timer(TIMER_WINDOWS) => worker.send(Job::ListWindows),
+            Event::Timer(TIMER_WINDOWS) => s.worker.send(Job::ListWindows),
             Event::Theme | Event::Displays => timer(session.id(), TIMER_REBUILD, 250),
             Event::Timer(TIMER_REBUILD) => {
                 let (now, seen) = (platform::theme::read(), monitors());
-                let moved = seen.len() != screens.len() || seen.iter().zip(&screens).any(|(a, b)| (a.rect, a.scale, a.primary) != (b.rect, b.scale, b.primary));
-                rebuild = now != system || moved;
-                (system, screens) = (now, seen);
+                let moved = seen.len() != s.screens.len() || seen.iter().zip(&s.screens).any(|(a, b)| (a.rect, a.scale, a.primary) != (b.rect, b.scale, b.primary));
+                rebuild = now != s.system || moved;
+                (s.system, s.screens) = (now, seen);
             }
             Event::ExplorerRestarted => {
-                bar.borrow_mut().hide(set.hide_taskbar);
-                if let Some(d) = &mut dock { d.reserve() }
+                taskbar.borrow_mut().hide(s.set.hide_taskbar);
+                if let Some(b) = &mut s.bar { b.reserve() }
+                if let Some(d) = &mut s.dock { d.reserve() }
             }
             _ => {}
         }
-        if let Some(d) = &mut dock {
-            if let Err(x) = d.handle(&e) { note(&format!("dock: {x}")) }
+        let mut wanted = None;
+        if let Some(b) = &mut s.bar {
+            let done = b.handle(&e);
+            for r in b.requests() { match r { bar::Request::Exit => return false, bar::Request::Settings(n) => wanted = Some(n) } }
+            s.check("bar", done);
+        }
+        if let Some(d) = &mut s.dock {
+            let done = d.handle(&e);
             for r in d.requests() {
                 match r {
-                    Request::Exit => return false,
-                    Request::Pins(p) => { pins.pins = p; if let Err(x) = store::save(&pins_file, &pins) { note(&format!("saving pins: {x}")) } }
-                    Request::Settings(s) => {
-                        if s.hide_taskbar != set.hide_taskbar { bar.borrow_mut().hide(s.hide_taskbar) }
-                        set = s;
-                        rebuild = true;
-                        if let Err(x) = store::save(&settings_file, &set) { note(&format!("saving settings: {x}")) }
-                    }
+                    dock::Request::Exit => return false,
+                    dock::Request::Pins(p) => { s.pins.pins = p; if let Err(x) = store::save(&pins_file, &s.pins) { note(&format!("saving pins: {x}")) } }
+                    dock::Request::Settings(n) => wanted = Some(n),
                 }
             }
-            if rebuild && let Some(m) = screens.first() && let Err(x) = d.update(Theme::new(&system, &set), set.clone(), *m) { note(&format!("dock: {x}")) }
+            s.check("dock", done);
         }
+        if let Some(n) = wanted {
+            let n = n.tidy();
+            if n.hide_taskbar != s.set.hide_taskbar { taskbar.borrow_mut().hide(n.hide_taskbar) }
+            s.set = n;
+            rebuild = true;
+            if let Err(x) = store::save(&settings_file, &s.set) { note(&format!("saving settings: {x}")) }
+        }
+        if rebuild { let r = s.build(); s.check("rebuild", r) }
         true
     });
-    drop(dock);
-    bar.borrow_mut().restore();
+    drop(s);
+    taskbar.borrow_mut().restore();
     Ok(())
 }

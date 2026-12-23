@@ -7,6 +7,8 @@ pub mod apps;
 pub mod events;
 pub mod gfx;
 pub mod shell;
+pub mod status;
+pub mod system;
 pub mod theme;
 pub mod window;
 pub mod worker;

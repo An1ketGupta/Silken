@@ -39,6 +39,7 @@ dependencies = [
 name = "app"
 version = "0.1.0"
 dependencies = [
+ "bar",
  "dock",
  "platform",
  "serde",
@@ -49,6 +50,11 @@ dependencies = [
 [[package]]
 name = "bar"
 version = "0.1.0"
+dependencies = [
+ "platform",
+ "shell-core",
+ "ui",
+]
 
 [[package]]
 name = "dock"
@@ -98,6 +104,7 @@ dependencies = [
  "accesskit_windows",
  "shell-core",
  "windows",
+ "windows-core",
  "windows-numerics",
 ]
 
