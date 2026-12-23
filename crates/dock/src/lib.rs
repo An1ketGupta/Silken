@@ -1,0 +1,501 @@
+//! The dock: pinned and running apps on one screen edge.
+//!
+//! Two windows share the work. The *picture* window shows everything and ignores
+//! input. The *input* window is invisible, covers only the dock (plus the enlarged
+//! icon under the pointer), and reaches the screen edge so a hidden Windows taskbar
+//! can't slide over the dock.
+#![forbid(unsafe_code)]
+mod visuals;
+
+use platform::access::{Access, Control, Role};
+use platform::gfx::Gfx;
+use platform::shell::{AppBar, Monitor};
+use platform::window::{Kind, Surface, cancel_timer, timer};
+use platform::worker::{Job, Worker};
+use platform::{Event, Key, Rect, Result, WinId, apps};
+use shell_core::apps::{App, Click, Handle, Item, Window, click, items, pin_at};
+use shell_core::layout::{Metrics, Rest, Slot, fit_icon, hit, insertion, rest};
+use shell_core::settings::{Edge, Mode, Settings};
+use std::rc::Rc;
+use ui::menu::From;
+use ui::{Menu, Outcome, Row, Theme};
+use visuals::Visuals;
+
+pub const TIMER_HIDE: usize = 10;
+const MARGIN: f32 = 8.;
+const AMP: f32 = 0.5;
+
+/// What the dock asks the app to do.
+pub enum Request { Settings(Settings), Pins(Vec<App>), Exit }
+
+#[derive(Clone)]
+enum Act {
+    Focus(Handle),
+    Launch(App),
+    Pin(App),
+    Unpin(App),
+    Close(Vec<Handle>),
+    Edge(Edge),
+    Magnify,
+    AutoHide,
+    Resize(f32),
+    Mode(Mode),
+    Taskbar,
+    Exit,
+}
+
+struct Press { index: usize, at: f32, dragging: bool }
+
+pub struct Dock {
+    g: Rc<Gfx>,
+    worker: Worker,
+    control: WinId,
+    theme: Theme,
+    set: Settings,
+    monitor: Monitor,
+    pins: Vec<App>,
+    windows: Vec<Window>,
+    items: Vec<Item>,
+    bin: App,
+    input: Surface,
+    access: Access,
+    bar: Option<AppBar>,
+    v: Visuals,
+    m: Metrics,
+    slots: Vec<Slot>,
+    /// For each slot, the item it shows. None for separators; `items.len()` is the bin.
+    of_slot: Vec<Option<usize>>,
+    rest: Rest,
+    /// Last window in front that isn't ours.
+    front: Handle,
+    hover: Option<usize>,
+    press: Option<Press>,
+    focus: Option<usize>,
+    menu: Option<Menu<Act>>,
+    fullscreen: bool,
+    tucked: bool,
+    out: Vec<Request>,
+}
+
+impl Dock {
+    pub fn new(g: Rc<Gfx>, worker: Worker, control: WinId, theme: Theme, set: Settings, monitor: Monitor, pins: Vec<App>) -> Result<Self> {
+        let input = Surface::new(Kind::Input, "Dock")?;
+        let access = Access::new(&input);
+        let v = Visuals::new(&g, &theme, monitor.scale)?;
+        let m = Metrics::new(set.dock.size, AMP, monitor.scale);
+        let mut d = Self {
+            g, worker, control, theme, set, monitor, pins, windows: vec![], items: vec![], bin: apps::recycle_bin(), input, access, bar: None, v, m,
+            slots: vec![], of_slot: vec![], rest: Rest::default(), front: apps::foreground(), hover: None, press: None, focus: None, menu: None,
+            fullscreen: false, tucked: false, out: vec![],
+        };
+        d.reset()?;
+        Ok(d)
+    }
+
+    pub fn requests(&mut self) -> Vec<Request> { std::mem::take(&mut self.out) }
+
+    /// Rebuilds everything after a theme, settings or display change.
+    pub fn update(&mut self, theme: Theme, set: Settings, monitor: Monitor) -> Result<()> {
+        self.menu = None;
+        (self.theme, self.set, self.monitor) = (theme, set, monitor);
+        self.v = Visuals::new(&self.g, &self.theme, monitor.scale)?;
+        (self.hover, self.press, self.focus) = (None, None, None);
+        self.reset()
+    }
+
+    fn reset(&mut self) -> Result<()> {
+        self.items = items(&self.pins, &self.windows, &self.items);
+        self.arrange(false)?;
+        self.reserve();
+        self.tucked = self.set.dock.auto_hide;
+        self.v.tuck(&self.g, &self.theme, self.tucked, false)?;
+        self.region();
+        self.refresh_fullscreen();
+        self.show();
+        Ok(())
+    }
+
+    /// Windows may drop our reserved space when Explorer restarts, so this can be repeated.
+    pub fn reserve(&mut self) {
+        // Registering also tells us about fullscreen apps, so auto-hide docks do it too.
+        self.bar = None;
+        let mut bar = AppBar::new(&self.input);
+        if !self.set.dock.auto_hide {
+            let size = self.m.thickness() + 2. * MARGIN * self.monitor.scale;
+            bar.reserve(Some(self.set.dock.edge), self.monitor.rect, size as i32);
+        }
+        self.bar = Some(bar);
+        self.place();
+    }
+
+    fn vertical(&self) -> bool { self.set.dock.edge != Edge::Bottom }
+    fn axis(&self) -> f32 { (if self.vertical() { self.monitor.rect.height() } else { self.monitor.rect.width() }) as f32 }
+    /// Where the resting dock starts along its axis, measured from the monitor's edge.
+    fn origin(&self) -> f32 { ((self.axis() - self.rest.length) / 2.).round() }
+    /// Room beside the dock for enlarged icons.
+    fn headroom(&self) -> f32 { self.m.icon * self.m.amp }
+
+    /// Works out slots and positions, and moves the icons there.
+    fn arrange(&mut self, animate: bool) -> Result<()> {
+        let (mut slots, mut of) = (vec![], vec![]);
+        for (i, it) in self.items.iter().enumerate() {
+            if i > 0 && !it.pinned && self.items[i - 1].pinned { slots.push(Slot::Separator); of.push(None) }
+            slots.push(Slot::Icon);
+            of.push(Some(i));
+        }
+        if !slots.is_empty() { slots.push(Slot::Separator); of.push(None) }
+        slots.push(Slot::Icon);
+        of.push(Some(self.items.len()));
+
+        let s = self.monitor.scale;
+        let amp = if self.set.dock.magnify && self.theme.animate { AMP } else { 0. };
+        let icon = fit_icon(&slots, self.set.dock.size, 32., amp, s, self.axis() * 0.9);
+        self.m = Metrics::new(icon, amp, s);
+        self.rest = rest(&slots, &self.m);
+        (self.slots, self.of_slot) = (slots, of);
+        self.place();
+        let apps: Vec<Option<App>> = self.of_slot.iter().map(|o| o.map(|i| self.app(i).clone())).collect();
+        let missing = self.v.arrange(&self.g, &self.theme, &self.m, self.set.dock.edge, self.origin(), &self.rest, &apps, animate && self.theme.animate)?;
+        for a in missing { self.worker.send(Job::Icon(a, self.icon_px())) }
+        self.marks()?;
+        self.region();
+        Ok(())
+    }
+
+    /// Icons are drawn at their largest size, then scaled down.
+    fn icon_px(&self) -> u32 { (self.m.icon * (1. + AMP)).round() as u32 }
+    fn app(&self, i: usize) -> &App { self.items.get(i).map_or(&self.bin, |x| &x.app) }
+
+    fn place(&self) {
+        let (r, s) = (self.monitor.rect, self.monitor.scale);
+        let deep = self.m.thickness() + MARGIN * s + self.headroom();
+        let label = if self.vertical() { 300. * s } else { 48. * s };
+        let strip = |d: f32, from: i32, to: i32| {
+            let d = d.ceil() as i32;
+            match self.set.dock.edge {
+                Edge::Bottom => Rect::new(r.left + from, r.bottom - d, r.left + to, r.bottom),
+                Edge::Left => Rect::new(r.left, r.top + from, r.left + d, r.top + to),
+                Edge::Right => Rect::new(r.right - d, r.top + from, r.right, r.top + to),
+            }
+        };
+        self.v.place(strip(deep + label, 0, self.axis() as i32));
+        self.input.place(strip(deep, self.origin() as i32, (self.origin() + self.rest.length) as i32));
+    }
+
+    /// Splits input-window coordinates into (along the dock, distance from the screen edge).
+    fn split(&self, x: i32, y: i32) -> (f32, f32) {
+        let deep = (self.m.thickness() + MARGIN * self.monitor.scale + self.headroom()).ceil();
+        match self.set.dock.edge { Edge::Bottom => (x as f32, deep - y as f32), Edge::Left => (y as f32, x as f32), Edge::Right => (y as f32, deep - x as f32) }
+    }
+    /// The reverse, for a box in input-window coordinates.
+    fn area(&self, a: f32, b: f32, near: f32, far: f32) -> Rect {
+        let deep = (self.m.thickness() + MARGIN * self.monitor.scale + self.headroom()).ceil();
+        let r = |l: f32, t: f32, r: f32, b: f32| Rect::new(l as i32, t as i32, r.ceil() as i32, b.ceil() as i32);
+        match self.set.dock.edge { Edge::Bottom => r(a, deep - far, b, deep - near), Edge::Left => r(near, a, far, b), Edge::Right => r(deep - far, a, deep - near, b) }
+    }
+
+    fn region(&self) {
+        let full = self.m.thickness() + MARGIN * self.monitor.scale;
+        if self.tucked { return self.input.region(&[self.area(0., self.rest.length, 0., 2.)]) }
+        let mut parts = vec![self.area(0., self.rest.length, 0., full)];
+        if let Some(i) = self.hover {
+            let half = (self.m.icon + self.m.gap) / 2.;
+            parts.push(self.area(self.rest.centers[i] - half, self.rest.centers[i] + half, 0., full + self.headroom()));
+        }
+        self.input.region(&parts);
+    }
+
+    /// Updates running and active marks, and what screen readers see.
+    fn marks(&mut self) -> Result<()> {
+        let full = self.m.thickness() + MARGIN * self.monitor.scale;
+        let half = self.m.icon / 2.;
+        let mut controls = vec![];
+        for (n, o) in self.of_slot.iter().enumerate() {
+            let Some(i) = *o else { continue };
+            let (run, active) = self.items.get(i).map_or((false, false), |x| (!x.windows.is_empty(), x.windows.contains(&self.front)));
+            let app = self.items.get(i).map_or(&self.bin, |x| &x.app);
+            self.v.mark(&self.g, &self.theme, &app.key, run, active)?;
+            let state = if active { ", active" } else if run { ", running" } else { "" };
+            let c = self.rest.centers[n];
+            controls.push(Control { id: n as u64 + 1, label: format!("{}{state}", app.name), role: Role::Button, rect: self.area(c - half, c + half, MARGIN * self.monitor.scale, full) });
+        }
+        self.access.set("Dock", Role::Toolbar, &controls, self.focus.map_or(0, |n| n as u64 + 1));
+        Ok(())
+    }
+
+    fn show(&self) {
+        let on = !self.fullscreen;
+        self.v.show(on);
+        self.input.show(on);
+    }
+    fn refresh_fullscreen(&mut self) -> bool {
+        let now = apps::fullscreen_on(self.monitor.rect);
+        std::mem::replace(&mut self.fullscreen, now) != now
+    }
+
+    fn set_hover(&mut self, n: Option<usize>) -> Result<()> {
+        if n == self.hover { return Ok(()) }
+        self.hover = n;
+        self.region();
+        let label = n.and_then(|n| self.of_slot[n]).map(|i| self.app(i).clone());
+        self.v.label(&self.g, &self.theme, label.as_ref())
+    }
+
+    fn tuck(&mut self, on: bool) -> Result<()> {
+        if self.tucked == on { return Ok(()) }
+        self.tucked = on;
+        self.region();
+        self.v.tuck(&self.g, &self.theme, on, true)
+    }
+    fn plan_to_tuck(&self) { if self.set.dock.auto_hide && self.menu.is_none() && self.focus.is_none() { timer(self.control, TIMER_HIDE, 300) } }
+
+    pub fn handle(&mut self, e: &Event) -> Result<()> {
+        if let Some(m) = &mut self.menu {
+            let to_menu = match e {
+                Event::Move { win, .. } | Event::Leave { win } | Event::Down { win, .. } | Event::Up { win, .. } | Event::Key { win, .. } | Event::Deactivated { win } | Event::Access { win, .. } => *win == m.id(),
+                _ => false,
+            };
+            if to_menu {
+                match m.handle(&self.g, e)? {
+                    Outcome::Open => return Ok(()),
+                    Outcome::Closed => { self.close_menu(!matches!(e, Event::Deactivated { .. })); return Ok(()) }
+                    Outcome::Picked(a) => { self.close_menu(true); return self.act(a) }
+                }
+            }
+        }
+        let me = self.input.id();
+        match *e {
+            Event::WindowList(ref w) => {
+                self.windows = w.clone();
+                let next = items(&self.pins, w, &self.items);
+                let same = next.len() == self.items.len() && next.iter().zip(&self.items).all(|(a, b)| a.app.key == b.app.key && a.pinned == b.pinned);
+                self.items = next;
+                if same { self.marks()? } else if self.press.is_none() { self.hover = None; self.v.label(&self.g, &self.theme, None)?; self.arrange(true)? }
+            }
+            Event::Foreground => {
+                let f = apps::foreground();
+                if f != 0 && !apps::is_ours(f) { self.front = f; self.marks()? }
+                if self.refresh_fullscreen() { self.show() }
+            }
+            Event::Fullscreen { win, .. } if win == me => if self.refresh_fullscreen() { self.show() },
+            Event::Icon { ref app, size, ref pixels } if size == self.icon_px() => self.v.set_icon(&self.g, &app.key, size, pixels)?,
+            Event::Timer(TIMER_HIDE) => if self.hover.is_none() && self.press.is_none() && self.menu.is_none() && self.focus.is_none() { self.tuck(true)? },
+            Event::Move { win, x, y } if win == me => self.moved(x, y)?,
+            Event::Leave { win } if win == me => if !self.press.as_ref().is_some_and(|p| p.dragging) { self.left()? },
+            Event::Down { win, x, y } if win == me => {
+                let at = self.split(x, y).0;
+                self.press = hit(&self.slots, &self.rest, &self.m, at).map(|index| Press { index, at, dragging: false });
+            }
+            Event::Up { win, x, y } if win == me => if let Some(p) = self.press.take() {
+                let (at, _) = self.split(x, y);
+                if p.dragging { self.dropped(p.index, at)? } else if hit(&self.slots, &self.rest, &self.m, at) == Some(p.index) { self.clicked(p.index, false)? }
+            },
+            Event::RightUp { win, x, y } if win == me => {
+                let at = self.split(x, y).0;
+                match hit(&self.slots, &self.rest, &self.m, at) { Some(n) => self.app_menu(n, false)?, None => self.dock_menu(at, false)? }
+            }
+            Event::Hotkey(_) => {
+                self.tuck(false)?;
+                self.input.activate();
+                self.set_focus(Some(0))?;
+            }
+            Event::Deactivated { win } if win == me => { self.set_focus(None)?; self.plan_to_tuck() }
+            Event::Key { win, key } if win == me => self.key(key)?,
+            Event::Access { win, id, focus } if win == me && id > 0 && (id as usize) <= self.slots.len() => {
+                if focus { self.set_focus(Some(id as usize - 1))? } else { self.clicked(id as usize - 1, true)? }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn moved(&mut self, x: i32, y: i32) -> Result<()> {
+        cancel_timer(self.control, TIMER_HIDE);
+        self.tuck(false)?;
+        let (at, _) = self.split(x, y);
+        if let Some(p) = &mut self.press {
+            let bin = self.of_slot[p.index] == Some(self.items.len());
+            if !p.dragging && !bin && (at - p.at).abs() > 6. * self.monitor.scale { p.dragging = true; self.v.pointer(&self.g, &self.theme, None)?; self.hover = None; self.v.label(&self.g, &self.theme, None)? }
+        }
+        if let Some(Press { index, dragging: true, .. }) = self.press {
+            let key = self.app(self.of_slot[index].unwrap()).key.clone();
+            self.v.drag(&key, self.origin() + at)?;
+            return self.make_room(index, at);
+        }
+        self.v.pointer(&self.g, &self.theme, Some(self.origin() + at))?;
+        self.set_hover(hit(&self.slots, &self.rest, &self.m, at))
+    }
+
+    fn left(&mut self) -> Result<()> {
+        self.press = None;
+        self.v.pointer(&self.g, &self.theme, None)?;
+        self.set_hover(None)?;
+        self.plan_to_tuck();
+        Ok(())
+    }
+
+    /// Which pin position a drop at `at` means, if any.
+    fn landing(&self, slot: usize, at: f32) -> Option<usize> {
+        let i = self.of_slot[slot]?;
+        let others: Vec<f32> = self.pin_slots(i).map(|n| self.rest.centers[n]).collect();
+        let end = others.last().map_or(0., |c| c + self.m.icon);
+        (self.items[i].pinned || at < end).then(|| insertion(&others, at))
+    }
+    /// Slots of the pinned apps other than item `i`.
+    fn pin_slots(&self, i: usize) -> impl Iterator<Item = usize> {
+        (0..self.slots.len()).filter(move |n| self.of_slot[*n].is_some_and(|j| j != i && self.items.get(j).is_some_and(|x| x.pinned)))
+    }
+
+    /// Slides the other pins aside to show where the dragged icon would land.
+    fn make_room(&self, slot: usize, at: f32) -> Result<()> {
+        let i = self.of_slot[slot].unwrap();
+        let to = self.landing(slot, at);
+        let step = self.m.icon + self.m.gap;
+        for (k, n) in self.pin_slots(i).enumerate() {
+            let left_behind = if self.items[i].pinned && n > slot { -step } else { 0. };
+            let pushed = if to.is_some_and(|t| k >= t) { step } else { 0. };
+            let shift = if self.items[i].pinned { left_behind + pushed } else { 0. };
+            self.v.nudge(&self.g, &self.theme, &self.app(self.of_slot[n].unwrap()).key, self.origin() + self.rest.centers[n] + shift)?;
+        }
+        Ok(())
+    }
+
+    /// Dropping among the pins pins the app there. Anywhere else, it goes back.
+    fn dropped(&mut self, slot: usize, at: f32) -> Result<()> {
+        let i = self.of_slot[slot].unwrap();
+        if let Some(to) = self.landing(slot, at) {
+            pin_at(&mut self.pins, self.items[i].app.clone(), to);
+            self.out.push(Request::Pins(self.pins.clone()));
+        }
+        self.items = items(&self.pins, &self.windows, &self.items);
+        self.arrange(true)?;
+        self.plan_to_tuck();
+        Ok(())
+    }
+
+    fn clicked(&mut self, slot: usize, keyboard: bool) -> Result<()> {
+        let Some(i) = self.of_slot[slot] else { return Ok(()) };
+        let app = self.app(i).clone();
+        let todo = self.items.get(i).map_or(Click::Launch, |x| click(x, self.front));
+        match todo {
+            Click::Launch => return self.act(Act::Launch(app)),
+            Click::Focus(w) => apps::focus(w),
+            // Windows can be minimised without the foreground having moved on yet.
+            Click::Minimize(w) if self.windows.iter().any(|x| x.handle == w && x.minimized) => apps::focus(w),
+            Click::Minimize(w) => apps::minimize(w),
+            Click::Choose => {
+                let rows = self.window_rows(i);
+                self.open_menu(&app.name, self.rest.centers[slot], rows, keyboard)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn window_rows(&self, i: usize) -> Vec<Row<Act>> {
+        let w = self.items.get(i).map_or(&[][..], |x| &x.windows);
+        w.iter().map(|h| { let t = apps::title(*h); Row::check(if t.is_empty() { self.app(i).name.clone() } else { t }, *h == self.front, Act::Focus(*h)) }).collect()
+    }
+
+    fn app_menu(&mut self, slot: usize, keyboard: bool) -> Result<()> {
+        let i = self.of_slot[slot].unwrap();
+        let app = self.app(i).clone();
+        let mut rows = self.window_rows(i);
+        if !rows.is_empty() { rows.push(Row::Line) }
+        rows.push(Row::new(if rows.is_empty() { "Open" } else { "Open new window" }, Act::Launch(app.clone())));
+        if let Some(it) = self.items.get(i) {
+            rows.push(Row::Line);
+            rows.push(if it.pinned { Row::new("Unpin from dock", Act::Unpin(app.clone())) } else { Row::new("Pin to dock", Act::Pin(app.clone())) });
+            if !it.windows.is_empty() { rows.push(Row::new(if it.windows.len() > 1 { "Close all windows" } else { "Close" }, Act::Close(it.windows.clone()))) }
+        }
+        self.open_menu(&app.name, self.rest.centers[slot], rows, keyboard)
+    }
+
+    fn dock_menu(&mut self, at: f32, keyboard: bool) -> Result<()> {
+        let d = &self.set.dock;
+        let edge = |l, e| Row::check(l, d.edge == e, Act::Edge(e));
+        let mode = |l, m| Row::check(l, self.set.mode == m, Act::Mode(m));
+        let rows = vec![
+            edge("Bottom", Edge::Bottom), edge("Left", Edge::Left), edge("Right", Edge::Right), Row::Line,
+            Row::new("Larger icons", Act::Resize(8.)), Row::new("Smaller icons", Act::Resize(-8.)),
+            Row::check("Magnification", d.magnify, Act::Magnify), Row::check("Hide dock automatically", d.auto_hide, Act::AutoHide), Row::Line,
+            mode("Match Windows colours", Mode::Auto), mode("Light", Mode::Light), mode("Dark", Mode::Dark), Row::Line,
+            Row::check("Auto-hide Windows taskbar", self.set.hide_taskbar, Act::Taskbar), Row::new("Exit", Act::Exit),
+        ];
+        self.open_menu("Dock settings", at, rows, keyboard)
+    }
+
+    fn open_menu(&mut self, title: &str, at: f32, rows: Vec<Row<Act>>, keyboard: bool) -> Result<()> {
+        self.v.label(&self.g, &self.theme, None)?;
+        let (r, s) = (self.monitor.rect, self.monitor.scale);
+        let away = (self.m.thickness() + (MARGIN + 10.) * s + if keyboard { 0. } else { self.headroom() }) as i32;
+        let along = (self.origin() + at) as i32;
+        let (at, from) = match self.set.dock.edge {
+            Edge::Bottom => ((r.left + along, r.bottom - away), From::Above),
+            Edge::Left => ((r.left + away, r.top + along), From::RightOf),
+            Edge::Right => ((r.right - away, r.top + along), From::LeftOf),
+        };
+        self.menu = Some(Menu::open(&self.g, &self.theme, s, title, at, from, r, rows, keyboard)?);
+        Ok(())
+    }
+
+    /// Gives the keyboard back to the app that had it, unless the user went elsewhere.
+    fn close_menu(&mut self, give_back: bool) {
+        self.menu = None;
+        if give_back && self.front != 0 && !self.windows.iter().any(|w| w.handle == self.front && w.minimized) { apps::focus(self.front) }
+        self.plan_to_tuck();
+    }
+
+    fn act(&mut self, a: Act) -> Result<()> {
+        let mut s = self.set.clone();
+        match a {
+            Act::Focus(w) => { apps::focus(w); return Ok(()) }
+            Act::Launch(app) => {
+                if self.items.iter().any(|i| i.app.key == app.key && i.windows.is_empty()) { self.v.bounce(&self.g, &self.theme, &app.key)? }
+                self.worker.send(Job::Launch(app));
+                return Ok(());
+            }
+            Act::Close(w) => { w.into_iter().for_each(apps::close); return Ok(()) }
+            Act::Pin(app) => { let n = self.pins.len(); pin_at(&mut self.pins, app, n); return self.pins_changed() }
+            Act::Unpin(app) => { self.pins.retain(|p| p.key != app.key); return self.pins_changed() }
+            Act::Exit => { self.out.push(Request::Exit); return Ok(()) }
+            Act::Edge(e) => s.dock.edge = e,
+            Act::Magnify => s.dock.magnify ^= true,
+            Act::AutoHide => s.dock.auto_hide ^= true,
+            Act::Resize(by) => s.dock.size += by,
+            Act::Mode(m) => s.mode = m,
+            Act::Taskbar => s.hide_taskbar ^= true,
+        }
+        self.out.push(Request::Settings(s.tidy()));
+        Ok(())
+    }
+
+    fn pins_changed(&mut self) -> Result<()> {
+        self.out.push(Request::Pins(self.pins.clone()));
+        self.items = items(&self.pins, &self.windows, &self.items);
+        self.hover = None;
+        self.arrange(true)
+    }
+
+    fn set_focus(&mut self, n: Option<usize>) -> Result<()> {
+        self.focus = n;
+        let app = n.and_then(|n| self.of_slot[n]).map(|i| self.app(i).clone());
+        self.v.focus(&self.g, &self.theme, app.as_ref())?;
+        self.marks()
+    }
+
+    fn key(&mut self, k: Key) -> Result<()> {
+        let Some(at) = self.focus else { return Ok(()) };
+        let n = self.slots.len() as isize;
+        let go = |mut i: isize, by: isize| { loop { i = i.rem_euclid(n); if self.slots[i as usize] == Slot::Icon { return i as usize } i += by } };
+        match k {
+            Key::Right | Key::Down | Key::Tab => { let i = go(at as isize + 1, 1); self.set_focus(Some(i))? }
+            Key::Left | Key::Up => { let i = go(at as isize - 1, -1); self.set_focus(Some(i))? }
+            Key::Home => { let i = go(0, 1); self.set_focus(Some(i))? }
+            Key::End => { let i = go(-1, -1); self.set_focus(Some(i))? }
+            Key::Enter => self.clicked(at, true)?,
+            Key::Menu => self.app_menu(at, true)?,
+            Key::Escape => apps::focus(self.front),
+        }
+        Ok(())
+    }
+}

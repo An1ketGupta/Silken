@@ -1,0 +1,9 @@
+//! Look, motion and shared controls. Knows nothing about docks or launchers.
+#![forbid(unsafe_code)]
+pub mod glass;
+pub mod menu;
+pub mod motion;
+pub mod theme;
+pub use glass::Glass;
+pub use menu::{Menu, Outcome, Row};
+pub use theme::Theme;

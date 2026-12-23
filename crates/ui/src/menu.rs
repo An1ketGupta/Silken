@@ -1,0 +1,170 @@
+use crate::{Glass, Theme, motion::{fade, v2, v3}};
+use platform::access::{Access, Control, Role};
+use platform::comp::*;
+use platform::gfx::{Align, Font, Gfx, Scene};
+use platform::window::{Kind, Surface};
+use platform::{Event, Key, Rect, Result, WinId};
+
+pub enum Row<A> {
+    Item { label: String, checked: bool, action: A },
+    Line,
+}
+impl<A> Row<A> {
+    pub fn new(label: impl Into<String>, action: A) -> Self { Row::Item { label: label.into(), checked: false, action } }
+    pub fn check(label: impl Into<String>, checked: bool, action: A) -> Self { Row::Item { label: label.into(), checked, action } }
+}
+
+pub enum Outcome<A> { Open, Closed, Picked(A) }
+
+/// Which corner of the menu sits at the anchor point.
+#[derive(Clone, Copy)]
+pub enum From { Below, Above, RightOf, LeftOf }
+
+pub struct Menu<A> {
+    surface: Surface,
+    _scene: Scene,
+    highlight: SpriteVisual,
+    access: Access,
+    rows: Vec<Row<A>>,
+    tops: Vec<f32>,
+    size: (f32, f32),
+    scale: f32,
+    selected: Option<usize>,
+    theme: Theme,
+}
+
+const PAD: f32 = 6.;
+const ROW: f32 = 32.;
+const LINE: f32 = 11.;
+/// Room around the panel for its shadow.
+const EDGE: f32 = 20.;
+
+impl<A: Clone> Menu<A> {
+    /// Opens at (`x`, `y`) in screen pixels, kept inside `bounds`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn open(g: &Gfx, theme: &Theme, scale: f32, title: &str, (x, y): (i32, i32), from: From, bounds: Rect, rows: Vec<Row<A>>, keyboard: bool) -> Result<Self> {
+        let s = scale;
+        let checks = rows.iter().any(|r| matches!(r, Row::Item { checked: true, .. }));
+        let indent = if checks { 34. } else { 12. } * s;
+        let widest = rows.iter().map(|r| match r { Row::Item { label, .. } => g.text_width(label, Font::Text, 13. * s), Row::Line => 0. }).fold(0., f32::max);
+        let w = (widest + indent + (12. + 2. * PAD) * s).clamp(190. * s, 380. * s).ceil();
+        let (mut tops, mut at) = (vec![], PAD * s);
+        for r in &rows { tops.push(at); at += if matches!(r, Row::Line) { LINE } else { ROW } * s }
+        let h = (at + PAD * s).ceil();
+
+        let surface = Surface::new(Kind::Popup, title)?;
+        let access = Access::new(&surface);
+        let scene = g.scene(&surface)?;
+        let glass = Glass::new(g, theme, 14. * s, s)?;
+        glass.place(EDGE * s, EDGE * s, w, h)?;
+        scene.root.Children()?.InsertAtTop(&glass.root)?;
+        let labels = g.comp.CreateSpriteVisual()?;
+        labels.SetSize(v2(w, h))?;
+        labels.SetBrush(&g.draw(w, h, |c| {
+            for (r, top) in rows.iter().zip(&tops) {
+                match r {
+                    Row::Line => c.fill([14. * s, top + 5. * s, w - 28. * s, 1.], 0., theme.fill)?,
+                    Row::Item { label, checked, .. } => {
+                        if *checked { c.text("\u{E73E}", Font::Icon, 12. * s, [PAD * s + 8. * s, *top, 20. * s, ROW * s], Align::Left, theme.text)? }
+                        c.text(label, Font::Text, 13. * s, [indent + PAD * s, *top, w - indent - 2. * PAD * s, ROW * s], Align::Left, theme.text)?
+                    }
+                }
+            }
+            Ok(())
+        })?)?;
+        let highlight = g.comp.CreateSpriteVisual()?;
+        highlight.SetSize(v2(w - 2. * PAD * s, ROW * s))?;
+        highlight.SetIsVisible(false)?;
+        glass.root.Children()?.InsertAtTop(&labels)?;
+        glass.root.Children()?.InsertAtTop(&highlight)?;
+
+        let (wi, hi, e) = (w as i32, h as i32, (EDGE * s) as i32);
+        let (left, top) = match from {
+            From::Below => (x, y), From::Above => (x - wi / 2, y - hi), From::RightOf => (x, y - hi / 2), From::LeftOf => (x - wi, y - hi / 2),
+        };
+        let left = left.clamp(bounds.left + 8, (bounds.right - wi - 8).max(bounds.left + 8));
+        let top = top.clamp(bounds.top + 8, (bounds.bottom - hi - 8).max(bounds.top + 8));
+        surface.place(Rect::new(left - e, top - e, left + wi + e, top + hi + e));
+        let mut me = Self { surface, _scene: scene, highlight, access, rows, tops, size: (w, h), scale, selected: None, theme: theme.clone() };
+        if keyboard { me.step(g, 1)? } else { me.tell(title) }
+        if theme.animate { me._scene.root.SetOpacity(0.)?; fade(&g.comp, &platform::Interface::cast(&me._scene.root)?, 1., 120)? }
+        me.surface.show(true);
+        me.surface.activate();
+        Ok(me)
+    }
+
+    pub fn id(&self) -> WinId { self.surface.id() }
+
+    fn tell(&mut self, title: &str) {
+        let e = EDGE * self.scale;
+        let c: Vec<_> = self.rows.iter().zip(&self.tops).enumerate().filter_map(|(i, (r, t))| match r {
+            Row::Item { label, checked, .. } => Some(Control {
+                id: i as u64 + 1,
+                label: if *checked { format!("{label}, on") } else { label.clone() },
+                role: Role::MenuItem,
+                rect: Rect::new(e as i32, (e + t) as i32, (e + self.size.0) as i32, (e + t + ROW * self.scale) as i32),
+            }),
+            Row::Line => None,
+        }).collect();
+        self.access.set(title, Role::Menu, &c, self.selected.map_or(0, |i| i as u64 + 1));
+    }
+
+    fn at(&self, x: i32, y: i32) -> Option<usize> {
+        let (x, y, s) = (x as f32 - EDGE * self.scale, y as f32 - EDGE * self.scale, self.scale);
+        if x < 0. || x > self.size.0 { return None }
+        self.tops.iter().zip(&self.rows).position(|(t, r)| matches!(r, Row::Item { .. }) && y >= *t && y < t + ROW * s)
+    }
+
+    fn select(&mut self, g: &Gfx, to: Option<usize>) -> Result<()> {
+        if to == self.selected { return Ok(()) }
+        self.selected = to;
+        self.highlight.SetIsVisible(to.is_some())?;
+        if let Some(i) = to && let Row::Item { label, checked, .. } = &self.rows[i] {
+            let (s, t) = (self.scale, &self.theme);
+            let w = self.size.0 - 2. * PAD * s;
+            let indent = if self.rows.iter().any(|r| matches!(r, Row::Item { checked: true, .. })) { 34. } else { 12. } * s;
+            self.highlight.SetOffset(v3(PAD * s, self.tops[i]))?;
+            self.highlight.SetBrush(&g.draw(w, ROW * s, |c| {
+                c.fill([0., 0., w, ROW * s], 8. * s, t.accent)?;
+                if *checked { c.text("\u{E73E}", Font::Icon, 12. * s, [8. * s, 0., 20. * s, ROW * s], Align::Left, t.on_accent)? }
+                c.text(label, Font::Text, 13. * s, [indent, 0., w - indent, ROW * s], Align::Left, t.on_accent)
+            })?)?;
+        }
+        self.tell("Menu");
+        Ok(())
+    }
+
+    fn step(&mut self, g: &Gfx, by: isize) -> Result<()> {
+        let n = self.rows.len() as isize;
+        let mut i = self.selected.map_or(if by > 0 { -1 } else { n }, |i| i as isize);
+        for _ in 0..n {
+            i = (i + by).rem_euclid(n);
+            if matches!(self.rows[i as usize], Row::Item { .. }) { return self.select(g, Some(i as usize)) }
+        }
+        Ok(())
+    }
+
+    fn pick(&self, i: usize) -> Outcome<A> { match &self.rows[i] { Row::Item { action, .. } => Outcome::Picked(action.clone()), Row::Line => Outcome::Open } }
+
+    /// Call with every event meant for this window.
+    pub fn handle(&mut self, g: &Gfx, e: &Event) -> Result<Outcome<A>> {
+        match *e {
+            Event::Move { x, y, .. } => { let i = self.at(x, y); self.select(g, i)? }
+            Event::Leave { .. } => self.select(g, None)?,
+            Event::Up { x, y, .. } => if let Some(i) = self.at(x, y) { return Ok(self.pick(i)) },
+            Event::Key { key, .. } => match key {
+                Key::Down | Key::Tab => self.step(g, 1)?,
+                Key::Up => self.step(g, -1)?,
+                Key::Enter => if let Some(i) = self.selected { return Ok(self.pick(i)) },
+                Key::Escape | Key::Left => return Ok(Outcome::Closed),
+                _ => {}
+            },
+            Event::Access { id, focus, .. } if id > 0 && (id as usize) <= self.rows.len() => {
+                if focus { self.select(g, Some(id as usize - 1))? } else { return Ok(self.pick(id as usize - 1)) }
+            }
+            Event::Deactivated { .. } => return Ok(Outcome::Closed),
+            _ => {}
+        }
+        Ok(Outcome::Open)
+    }
+}

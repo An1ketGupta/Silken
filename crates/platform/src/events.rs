@@ -1,0 +1,74 @@
+use shell_core::apps::{App, Window};
+use std::collections::VecDeque;
+use std::sync::{Mutex, atomic::{AtomicU32, Ordering}};
+use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+pub type WinId = isize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key { Left, Right, Up, Down, Home, End, Enter, Escape, Menu, Tab }
+
+#[derive(Debug)]
+pub enum Event {
+    /// Pointer events, in client pixels.
+    Move { win: WinId, x: i32, y: i32 },
+    Leave { win: WinId },
+    Down { win: WinId, x: i32, y: i32 },
+    Up { win: WinId, x: i32, y: i32 },
+    RightUp { win: WinId, x: i32, y: i32 },
+    Key { win: WinId, key: Key },
+    Deactivated { win: WinId },
+    /// An assistive tool acted on a control.
+    Access { win: WinId, id: u64, focus: bool },
+    /// Top-level windows changed; ask the worker for a new list.
+    WindowsChanged,
+    WindowList(Vec<Window>),
+    Foreground,
+    Displays,
+    Theme,
+    ExplorerRestarted,
+    Fullscreen { win: WinId, on: bool },
+    WorkAreaChanged { win: WinId },
+    Timer(usize),
+    Hotkey(i32),
+    Icon { app: App, size: u32, pixels: Vec<u8> },
+    Quit,
+}
+
+static QUEUE: Mutex<VecDeque<Event>> = Mutex::new(VecDeque::new());
+static UI_THREAD: AtomicU32 = AtomicU32::new(0);
+pub(crate) const WAKE: u32 = WM_APP;
+
+/// Queues an event from any thread.
+pub fn post(e: Event) {
+    let mut q = QUEUE.lock().unwrap();
+    // Broadcasts reach every window we own; one copy is enough.
+    let same = |a: &Event| std::mem::discriminant(a) == std::mem::discriminant(&e);
+    if matches!(e, Event::WindowsChanged | Event::Foreground | Event::Displays | Event::Theme | Event::ExplorerRestarted) && q.iter().any(same) { return }
+    q.push_back(e);
+    if q.len() == 1 {
+        unsafe { let _ = PostThreadMessageW(UI_THREAD.load(Ordering::Relaxed), WAKE, WPARAM(0), LPARAM(0)); }
+    }
+}
+
+/// Call once on the UI thread before creating windows.
+pub(crate) fn attach() { UI_THREAD.store(unsafe { GetCurrentThreadId() }, Ordering::Relaxed) }
+
+/// Runs until the handler returns false.
+pub fn run(mut handle: impl FnMut(Event) -> bool) {
+    let mut m = MSG::default();
+    loop {
+        loop {
+            let next = QUEUE.lock().unwrap().pop_front();
+            match next { Some(e) => if !handle(e) { return }, None => break }
+        }
+        unsafe {
+            if !GetMessageW(&mut m, None, 0, 0).as_bool() { return }
+            if m.hwnd.is_invalid() && m.message == WM_HOTKEY { post(Event::Hotkey(m.wParam.0 as i32)); continue }
+            let _ = TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+    }
+}

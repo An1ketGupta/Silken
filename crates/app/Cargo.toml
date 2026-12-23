@@ -1,0 +1,16 @@
+[package]
+name = "app"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "shell-layer"
+path = "src/main.rs"
+
+[dependencies]
+shell-core.workspace = true
+platform.workspace = true
+ui.workspace = true
+dock.workspace = true
+serde.workspace = true
