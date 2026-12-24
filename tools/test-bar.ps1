@@ -40,7 +40,7 @@ try {
   [Desk]::Shot(0, 0, 700, 620, "$Root\scratch\bar-menu.png")
   # Opens the restart question and cancels it. Nothing restarts.
   Click-On (Find 'Restart...' 'MenuItem')
-  Check 'restart asks first, with Cancel selected' ((Find 'Restart now' 'MenuItem') -and (Find 'Cancel' 'MenuItem'))
+  Check 'restart asks first, with Cancel selected' ((Find 'Restart now' 'MenuItem') -and (Find 'Cancel' 'MenuItem')) "in front: $((Get-Process -Id ([Desk]::FrontPid())).ProcessName)"
   [Desk]::Shot(0, 0, 700, 620, "$Root\scratch\bar-ask.png")
   [Desk]::Keys(0x1B); Start-Sleep -Milliseconds 300
   Check 'Esc cancels' (-not (Find 'Restart now' 'MenuItem'))

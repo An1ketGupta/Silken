@@ -6,7 +6,9 @@ function Check($n, $ok, $d = '') { if ($ok) { "PASS $n" } else { $script:fail++;
 function Wait-For([scriptblock]$t, [int]$ms = 3000) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.ElapsedMilliseconds -lt $ms) { if (& $t) { return $true }; Start-Sleep -Milliseconds 50 }; $false }
 function Find($like, $type = '*') { Get-Controls | Where-Object { $_.Name -like $like -and $_.Window -in $title, 'Set up Shell Layer' -and $_.Type -like $type } | Select-Object -First 1 }
 $script:at = @(960, 900)
-function Click-On($c) { [Desk]::Glide($at[0], $at[1], $c.X, $c.Y, 8); $script:at = @($c.X, $c.Y); [Desk]::Click($false); Start-Sleep -Milliseconds 200 }
+# Waits for its target, because a busy PC can take a moment to show a page.
+function Click-On($like, $type) { $script:c = $null; if (-not (Wait-For { $script:c = Find $like $type; $script:c })) { throw "NOT FOUND: $type '$like'. Only this test ends" }
+  [Desk]::Glide($at[0], $at[1], $c.X, $c.Y, 8); $script:at = @($c.X, $c.Y); [Desk]::Click($false); Start-Sleep -Milliseconds 200 }
 # Keys only go out while one of our own windows is in front.
 function Press([byte[]]$k) { if ([Desk]::FrontPid() -ne $Shell.Id) { throw "STOPPED: '$([Desk]::Front())' has the keyboard" }; [Desk]::Keys($k) }
 function Setting($line) { [bool](Select-String -Path "$data\settings.toml" -SimpleMatch $line -ErrorAction SilentlyContinue) }
@@ -39,24 +41,24 @@ try {
   Press @(0x10, 0x09); Check 'Shift+Tab goes back' (Wait-For { (Focused) -eq 'Icon size' }) (Focused)
 
   # Shortcut
-  Click-On (Find 'Launcher' 'TabItem'); Click-On (Find 'Shortcut to open it*' 'Button')
+  Click-On 'Launcher' 'TabItem'; Click-On 'Shortcut to open it*' 'Button'
   Check 'waits for new keys' (Wait-For { Find '*Press the keys now' }); Press 0x4B
   Check 'explains keys it cannot use' (Wait-For { Find 'Try Ctrl*' }); Press @(0x11, 0x12, 0x44)
   Check 'refuses a shortcut that is taken' (Wait-For { Find 'Ctrl+Alt+D is already in use*' }); Photo 'settings-taken'
-  Click-On (Find 'Shortcut to open it*' 'Button'); Press @(0x11, 0x12, 0x78)
+  Click-On 'Shortcut to open it*' 'Button'; Press @(0x11, 0x12, 0x78)
   Check 'takes a free one' ((Wait-For { Setting 'shortcut = "Ctrl+Alt+F9"' }) -and -not (Find '*is already in use*'))
   Press @(0x11, 0x12, 0x78); Check 'which works at once' (Wait-For { [Desk]::Front() -eq 'Launcher' }); [Desk]::Keys(0x1B)
 
   # Everything else. Starting with Windows uses a separate place while testing.
-  [void](Wait-For { [Desk]::Front() -eq $title }); Click-On (Find 'General' 'TabItem')
-  Click-On (Find 'Start with Windows' 'Button'); Start-Sleep -Milliseconds 400
+  [void](Wait-For { [Desk]::Front() -eq $title }); Click-On 'General' 'TabItem'
+  Click-On 'Start with Windows' 'Button'; Start-Sleep -Milliseconds 400
   $p = $null; $w = [System.Windows.Automation.AutomationElement]::FromHandle([Desk]::FindWindowW('ShellLayer.Surface', $title)).FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Start with Windows')))
   Check 'start with Windows turns on, and says so' ($w.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$p) -and $p.Current.ToggleState -eq 'On')
-  Click-On (Find 'Start with Windows' 'Button')
-  Click-On (Find 'Launcher' 'Button'); Check 'a piece turned off is gone' (Wait-For { [Desk]::FindWindowW('ShellLayer.Surface', 'Launcher') -eq 0 })
-  Click-On (Find 'Top bar' 'Button'); Click-On (Find 'Dock' 'Button'); Check 'the last piece stays on' (Wait-For { Get-Controls | Where-Object { $_.Window -eq 'Dock' } } 5000); [void][Desk]::Calm(8000)
-  Click-On (Find 'Appearance' 'TabItem'); Click-On (Find 'Light' 'RadioButton'); Check 'light colours apply at once' (Wait-For { Setting 'mode = "light"' }); [void][Desk]::Calm(8000); Photo 'settings-light'
-  Click-On (Find 'Teal' 'RadioButton'); Check 'an accent applies at once' (Wait-For { Setting 'accent = "#0B7A75"' }); [void][Desk]::Calm(8000)
+  Click-On 'Start with Windows' 'Button'
+  Click-On 'Launcher' 'Button'; Check 'a piece turned off is gone' (Wait-For { [Desk]::FindWindowW('ShellLayer.Surface', 'Launcher') -eq 0 })
+  Click-On 'Top bar' 'Button'; Click-On 'Dock' 'Button'; Check 'the last piece stays on' (Wait-For { Get-Controls | Where-Object { $_.Window -eq 'Dock' } } 5000); [void][Desk]::Calm(8000)
+  Click-On 'Appearance' 'TabItem'; Click-On 'Light' 'RadioButton'; Check 'light colours apply at once' (Wait-For { Setting 'mode = "light"' }); [void][Desk]::Calm(8000); Photo 'settings-light'
+  Click-On 'Teal' 'RadioButton'; Check 'an accent applies at once' (Wait-For { Setting 'accent = "#0B7A75"' }); [void][Desk]::Calm(8000)
   Press @(0x12, 0x73); Check 'Alt+F4 closes only the window' ((Wait-For { [Desk]::FindWindowW('ShellLayer.Surface', $title) -eq 0 }) -and -not $Shell.HasExited)
   Check 'and leaves the dock' (Wait-For { -not (Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -like 'Shell Layer*' }) } 4000)
   Start-Sleep 2; $m = (Get-Usage).PrivateMB; Check 'its memory is freed' ($m -lt $opened + 3) "$opened then $m MB"; "     memory $opened MB while open, $m MB after closing"

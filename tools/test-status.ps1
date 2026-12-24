@@ -20,7 +20,7 @@ try {
     Start-Sleep -Milliseconds 900; $now = FrontName
     Check "$($i[1]) opens a Windows control" ($now -ne $before) "still $now"
     "     $before -> $now"
-    if ($now -like 'ApplicationFrameHost: Settings*' -and -not $theirs) { [void](Get-Process ApplicationFrameHost | Where-Object MainWindowTitle -eq 'Settings').CloseMainWindow() } elseif ($now -ne $before) { [Desk]::Keys(0x1B) }
+    if ($now -like 'ApplicationFrameHost: Settings*' -and -not $theirs) { [void](Get-Process ApplicationFrameHost | Where-Object MainWindowTitle -eq 'Settings').CloseMainWindow() } elseif ($now -ne $before) { [Desk]::EscPanel() }
     Start-Sleep -Milliseconds 700
   }
 } finally { Stop-Shell }

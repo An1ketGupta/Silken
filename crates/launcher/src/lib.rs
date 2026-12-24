@@ -91,13 +91,15 @@ impl Launcher {
         let (x, y) = here();
         let m = self.screens.iter().find(|m| m.rect.contains(x, y)).or(self.screens.first()).copied();
         self.prepare(m)?;
-        self.back = apps::foreground();
+        self.look_back();
         (self.open, self.pointer, self.dragging) = (true, None, false);
         self.typed()?;
         if let Some(p) = &self.panel { p.show(&self.g, &self.theme)? }
         self.refresh_apps();
         Ok(())
     }
+    /// Remembers the app in front. Our own menus don't count, and between two windows there may be none.
+    fn look_back(&mut self) { if let Some((f, _)) = apps::front() { self.back = f } }
     fn close(&mut self, give_back: bool) -> Result<()> {
         if !std::mem::take(&mut self.open) { return Ok(()) }
         if let Some(p) = &mut self.panel { p.hide()? }
@@ -167,6 +169,7 @@ impl Launcher {
     pub fn handle(&mut self, e: &Event) -> Result<()> {
         match e {
             Event::Hotkey(HOTKEY) => return self.toggle(),
+            Event::Foreground if !self.open => { self.look_back(); return Ok(()) }
             Event::Apps(all) => {
                 self.listed = Some(system::age());
                 if *all != self.apps {

@@ -28,6 +28,9 @@ As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is 
 | Frames while hovering | 60 per second, none of 600 late, 99% within 19.1 ms | 99% under 16.7 ms |
 | Memory over 4 equal rounds of heavy use | Level at 12 MB | Under 5 MB growth in 24 hours |
 | Program size, with M3 and M4 | 1.6 MB | 15 MB |
+| Launcher shortcut to visible (test build) | 13-15 ms over 5 tries | 100 ms |
+| Launcher work per key press (test build) | At most 3.4 ms | 50 ms |
+| Memory after using dock, bar and launcher (test build) | 22 MB | 60 MB |
 | Mute to bar update | 0.3 s | 1 s |
 | New track to bar update | Under 0.3 s | 1 s |
 
@@ -42,8 +45,9 @@ When screen space is reserved or released, Windows freezes every window for abou
 | `test-dock`, `test-bar`, `test-looks`, `test-safety`, `test-media` | All 65 checks pass on the build before the last change to file drops |
 | `test-extras` | All 12 pass on the latest build |
 | `test-status` | All 4 pass on the build before the last change to file drops |
-| `test-launcher` | All 24 pass. A key press takes at most 8 ms of work in the app, with files searched separately |
-| `test-settings` | 32 of 34 pass. The other two (its window in the dock, and refusing a shortcut that is taken) are fixed but not run again |
+| `test-launcher` | 24 of 25 pass. Once, the keyboard did not return to the app before; fixed but not run again |
+| `test-settings` | The first 21 checks pass, including its window in the dock. Then a click target was not found and the test ended. An earlier run passed 32 of 34 |
+| `test-bar`, repeated on the M3 build | 17 of 18 pass. In the other, another program's window took the keyboard, which rightly closed the restart question |
 
 **M4** is built on the branch `m4-control-center`, together with M3. `test-control` passed all 16 checks on the release build on 24 December 2026, before M3 was added. Its figures are from that build too.
 
@@ -64,7 +68,7 @@ When screen space is reserved or released, Windows freezes every window for abou
 
 **Still open**
 
-- M3: repeating `test-launcher` and `test-settings` after the fixes, which also measures the time from key press to visible and the memory used, and repeating the older suites, because shared code changed
+- M3: complete runs of `test-launcher`, `test-settings`, `test-dock`, `test-bar`, `test-looks`, `test-safety`, `test-extras`, `test-status` and `test-media` on the latest build. Launcher, settings and bar have each finished once on an earlier M3 build, and the others have not
 - No test covers icons moving under a file held still over the dock. Drops are refused then until the pointer moves
 - M0: trying Muelle and MyDockFinder
 - M1: a week of daily use
