@@ -44,14 +44,15 @@ When screen space is reserved or released, Windows freezes every window for abou
 | Desktop suite, 24 December 2026 | Result on M3 combined with the M4 branch, release build |
 |---|---|
 | `test-launcher`, `test-dock`, `test-bar`, `test-looks`, `test-safety`, `test-extras` | All 97 checks pass (25, 21, 18, 6, 13 and 14) |
-| `test-settings` | All 36 pass on M3 alone, test build. The combined version passed 35 with an older, flawed memory check |
+| `test-settings` | All 36 pass on M3 alone, test build. The combined version passes too since the drawing fix, release build |
 | `test-status` | 1 check passed, then the mouse was moved. Last full pass was before M3 |
 | `test-media` | Not run since before M3 |
 
 **Still open**
 
 - M3: repeating the desktop tests after the memory fix, and Narrator. `test-status` (4) and `test-media` (7) passed on the combined version before the fix
-- Memory: on the combined version, closing Settings left 23.1 MB, then 25.7 and 28.9 MB after one and five more rounds. The cause is not known. A pile-up of discarded drawings was found and fixed, but it only happens when a window closes before it has been shown, so it probably does not explain this. Opening and closing Settings 660 times with hidden windows stays level at about 20 MB of private memory, so the growth needs something that only happens on screen
+- Memory: growth on the combined version is small now, but not shown to stop. Closing Settings leaves 22.4, 23.1, then 23.9 MB after one and five more rounds; before the drawing fix it was 23.1, 25.7 and 28.9. The old build was not measured again, so the fix is likely but not proven to be the reason. Over 15 openings on screen, growth after the third was 0.07 MB each with everything on, 0.12 without the Control Center and 0.13 without the dock, so neither causes it. With hidden windows, 660 openings stay level
+- Desktop tests: at least one stop for "someone else used the mouse" had the pointer exactly one step behind our own movement, and M4 saw the same twice. Windows had just recorded input each time we checked, so it may be a real device event rather than a person. Cause not known; the guard is unchanged
 - No test covers icons moving under a file held still over the dock. Drops are refused then until the pointer moves
 - M0: trying Muelle and MyDockFinder
 - M1: a week of daily use
