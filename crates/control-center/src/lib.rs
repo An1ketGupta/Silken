@@ -16,7 +16,7 @@ use platform::{Event, Interface, Key, Rect, Result, Value, WinId, apps};
 use shell_core::apps::Handle;
 use shell_core::panel::{step, value_at};
 use std::rc::Rc;
-use ui::motion::{fade, grow, v2, v3};
+use ui::motion::{appear, fade, v2, v3};
 use ui::{Glass, Theme};
 
 const TIMER_SETTLE: usize = 40;
@@ -73,8 +73,9 @@ impl ControlCenter {
         Self { g, worker, watch, control, theme, status: Status::default(), panel: None, closing: None, held: None, wheel: 0. }
     }
 
-    /// Call when the look or the monitors change. An open panel closes, like a menu.
-    pub fn update(&mut self, theme: Theme) {
+    /// Call when a setting, the look or the monitors changed. If that concerns an open panel, it closes, like a menu.
+    pub fn update(&mut self, theme: Theme, screens: &[Monitor]) {
+        if self.theme == theme && self.panel.as_ref().is_none_or(|p| screens.iter().any(|m| m.same(&p.place.monitor))) { return }
         if self.panel.take().is_some() { self.watch.open(false) }
         (self.theme, self.closing, self.held) = (theme, None, None);
     }
@@ -89,12 +90,8 @@ impl ControlCenter {
         let mut p = Panel::new(&self.g, &self.theme, place)?;
         p.fill(&self.g, &self.theme, items, height)?;
         if place.keyboard { let first = p.items.iter().find(|i| i.active()).map(|i| i.part); p.light(&self.g, &self.theme, first, true)? }
-        if self.theme.animate {
-            let (root, s) = (p.scene.root.cast()?, place.monitor.scale);
-            p.scene.root.SetOpacity(0.)?;
-            fade(&self.g.comp, &root, 1., 160)?;
-            grow(&self.g.comp, &root, v3((ROOM[0] + WIDTH) * s, ROOM[1] * s), 160)?;
-        }
+        let s = place.monitor.scale;
+        appear(&self.g.comp, &p.scene.root.cast()?, ((ROOM[0] + WIDTH) * s, ROOM[1] * s), self.theme.animate)?;
         p.surface.show(true);
         p.surface.activate();
         self.panel = Some(p);

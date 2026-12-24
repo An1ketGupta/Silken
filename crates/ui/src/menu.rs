@@ -99,9 +99,7 @@ impl<A: Clone> Menu<A> {
         let e = EDGE * self.scale;
         let c: Vec<_> = self.rows.iter().zip(&self.tops).enumerate().filter_map(|(i, (r, t))| match r {
             Row::Item { label, checked, .. } => Some(Control::new(
-                i as u64 + 1,
-                if *checked { format!("{label}, on") } else { label.clone() },
-                Role::MenuItem,
+                i as u64 + 1, if *checked { format!("{label}, on") } else { label.clone() }, Role::MenuItem,
                 Rect::new(e as i32, (e + t) as i32, (e + self.size.0) as i32, (e + t + ROW * self.scale) as i32),
             )),
             Row::Line => None,
@@ -152,7 +150,10 @@ impl<A: Clone> Menu<A> {
             Event::Move { x, y, .. } => { let i = self.at(x, y); self.select(g, i)? }
             Event::Leave { .. } => self.select(g, None)?,
             Event::Up { x, y, .. } => if let Some(i) = self.at(x, y) { return Ok(self.pick(i)) },
-            Event::Key { key, .. } => match key {
+            Event::Key { key, with, .. } => match key {
+                Key::Tab if with.shift => self.step(g, -1)?,
+                Key::Home => { self.selected = None; self.step(g, 1)? }
+                Key::End => { self.selected = None; self.step(g, -1)? }
                 Key::Down | Key::Tab => self.step(g, 1)?,
                 Key::Up => self.step(g, -1)?,
                 Key::Enter => if let Some(i) = self.selected { return Ok(self.pick(i)) },

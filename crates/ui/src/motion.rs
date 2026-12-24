@@ -33,21 +33,37 @@ pub fn fade(c: &Compositor, v: &Visual, to: f32, time: u32) -> Result<()> {
     v.StartAnimation(&HSTRING::from("Opacity"), &a)
 }
 
+/// Fades in while growing from 97% away from the point `(x, y)`, as every panel does.
+pub fn appear(c: &Compositor, v: &Visual, (x, y): (f32, f32), animate: bool) -> Result<()> {
+    if !animate { v.SetScale(Vector3 { X: 1., Y: 1., Z: 1. })?; return v.SetOpacity(1.) }
+    v.SetCenterPoint(v3(x, y))?;
+    v.SetOpacity(0.)?;
+    fade(c, v, 1., 160)?;
+    let a = c.CreateVector3KeyFrameAnimation()?;
+    a.InsertKeyFrame(0., Vector3 { X: 0.97, Y: 0.97, Z: 1. })?;
+    a.InsertKeyFrameWithEasingFunction(1., Vector3 { X: 1., Y: 1., Z: 1. }, &c.CreateCubicBezierEasingFunction(v2(0.2, 0.8), v2(0.3, 1.))?)?;
+    a.SetDuration(ms(160))?;
+    v.StartAnimation(&HSTRING::from("Scale"), &a)
+}
+
+/// A text cursor's blink. Calling it again starts from the visible half.
+pub fn blink(c: &Compositor, v: &Visual, on: bool) -> Result<()> {
+    let name = HSTRING::from("Opacity");
+    v.StopAnimation(&name)?;
+    v.SetOpacity(1.)?;
+    if !on { return Ok(()) }
+    let a = c.CreateScalarKeyFrameAnimation()?;
+    let step = c.CreateStepEasingFunction()?;
+    for (at, to) in [(0., 1.), (0.5, 0.), (1., 1.)] { a.InsertKeyFrameWithEasingFunction(at, to, &step)? }
+    a.SetDuration(ms(1060))?;
+    a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+    v.StartAnimation(&name, &a)
+}
+
 pub fn slide(c: &Compositor, v: &Visual, to: Vector3, time: u32, animate: bool) -> Result<()> {
     if !animate { v.StopAnimation(&HSTRING::from("Offset"))?; return v.SetOffset(to) }
     let a = c.CreateVector3KeyFrameAnimation()?;
     a.InsertKeyFrameWithEasingFunction(1., to, &c.CreateCubicBezierEasingFunction(v2(0.2, 0.8), v2(0.3, 1.))?)?;
     a.SetDuration(ms(time))?;
     v.StartAnimation(&HSTRING::from("Offset"), &a)
-}
-
-/// Grows a panel from 97% to full size, away from `corner`.
-pub fn grow(c: &Compositor, v: &Visual, corner: Vector3, time: u32) -> Result<()> {
-    v.SetCenterPoint(corner)?;
-    let a = c.CreateVector3KeyFrameAnimation()?;
-    let size = |n| Vector3 { X: n, Y: n, Z: 1. };
-    a.InsertKeyFrame(0., size(0.97))?;
-    a.InsertKeyFrameWithEasingFunction(1., size(1.), &c.CreateCubicBezierEasingFunction(v2(0.2, 0.8), v2(0.3, 1.))?)?;
-    a.SetDuration(ms(time))?;
-    v.StartAnimation(&HSTRING::from("Scale"), &a)
 }

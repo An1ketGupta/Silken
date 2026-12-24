@@ -44,6 +44,9 @@ unsafe fn allow_shutdown() -> Result<()> {
     }
 }
 
+/// Days since 30 December 1899 in universal time, which is how the file index counts.
+pub fn days() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |d| d.as_secs_f64()) / 86400. + 25569. }
+
 /// Milliseconds since Windows created this process.
 pub fn age() -> u64 {
     use windows::Win32::{Foundation::FILETIME, System::SystemInformation::GetSystemTimePreciseAsFileTime};

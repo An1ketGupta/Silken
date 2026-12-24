@@ -2,6 +2,7 @@
 use crate::events::{Event, Value, WinId, post};
 use crate::window::Surface;
 use accesskit::*;
+use shell_core::edit::Line;
 use std::sync::{Arc, Mutex};
 
 /// What a control says beyond its name.
@@ -9,25 +10,34 @@ use std::sync::{Arc, Mutex};
 pub enum State {
     #[default] None,
     On(bool),
+    Chosen(bool),
     Range { now: f64, min: f64, max: f64, step: f64, shown: String },
+    Text { line: Line, hint: String },
+    /// Read out whenever it changes.
+    Live,
 }
 
-pub struct Control { id: u64, label: String, role: Role, rect: shell_core::fullscreen::Rect, state: State, help: String, disabled: bool }
+pub struct Control { id: u64, label: String, role: Role, rect: shell_core::fullscreen::Rect, state: State, help: String, parent: u64, disabled: bool }
 
 impl Control {
-    /// Ids start at 1.
-    pub fn new(id: u64, label: impl Into<String>, role: Role, rect: shell_core::fullscreen::Rect) -> Self { Self { id, label: label.into(), role, rect, state: State::None, help: String::new(), disabled: false } }
+    /// Ids start at 1 and stay below 10,000.
+    pub fn new(id: u64, label: impl Into<String>, role: Role, rect: shell_core::fullscreen::Rect) -> Self { Self { id, label: label.into(), role, rect, state: State::None, help: String::new(), parent: 0, disabled: false } }
     pub fn state(mut self, s: State) -> Self { self.state = s; self }
     pub fn help(mut self, s: impl Into<String>) -> Self { self.help = s.into(); self }
+    /// Puts it inside another control, such as an option in a list.
+    pub fn inside(mut self, id: u64) -> Self { self.parent = id; self }
     pub fn disabled(mut self, yes: bool) -> Self { self.disabled = yes; self }
 }
+
+/// The text inside a field is a node of its own.
+const RUN: u64 = 10_000;
 
 struct Shared(Arc<Mutex<Option<TreeUpdate>>>);
 impl ActivationHandler for Shared { fn request_initial_tree(&mut self) -> Option<TreeUpdate> { self.0.lock().unwrap().clone() } }
 struct Actions(WinId);
 impl ActionHandler for Actions {
     fn do_action(&mut self, r: ActionRequest) {
-        let (win, id) = (self.0, r.target_node.0);
+        let (win, id) = (self.0, r.target_node.0 % RUN);
         match (r.action, r.data) {
             (Action::Click | Action::Focus, _) => post(Event::Access { win, id, focus: r.action == Action::Focus }),
             (Action::Increment, _) => post(Event::Set { win, id, value: Value::Step(1) }),
@@ -49,21 +59,35 @@ impl Access {
         Self { adapter: accesskit_windows::SubclassingAdapter::new(s.hwnd(), Shared(tree.clone()), Actions(s.id())), tree }
     }
     /// `focus` is a control id, or 0 for none.
-    pub fn set(&mut self, label: &str, role: Role, controls: &[Control], focus: u64) {
+    pub fn set(&mut self, label: &str, role: Role, controls: &[Control], focus: u64) { self.set_with(label, role, controls, focus, 0) }
+
+    /// `active` is the list option the arrow keys are on while `focus`, a text field, keeps the keyboard.
+    pub fn set_with(&mut self, label: &str, role: Role, controls: &[Control], focus: u64, active: u64) {
+        let children = |p: u64| controls.iter().filter(|c| c.parent == p).map(|c| NodeId(c.id)).collect::<Vec<_>>();
         let mut root = Node::new(role);
         root.set_label(label);
-        root.set_children(controls.iter().map(|c| NodeId(c.id)).collect::<Vec<_>>());
+        root.set_children(children(0));
         let mut nodes = vec![(NodeId(0), root)];
         for c in controls {
             let mut n = Node::new(c.role);
+            let live = c.state == State::Live;
             // Plain text is read from its value, controls from their label.
             if c.role == Role::Label { n.set_value(c.label.clone()) } else { n.set_label(c.label.clone()) }
-            n.set_bounds(accesskit::Rect { x0: c.rect.left as f64, y0: c.rect.top as f64, x1: c.rect.right as f64, y1: c.rect.bottom as f64 });
+            let area = accesskit::Rect { x0: c.rect.left as f64, y0: c.rect.top as f64, x1: c.rect.right as f64, y1: c.rect.bottom as f64 };
+            n.set_bounds(area);
             if !c.help.is_empty() { n.set_description(c.help.clone()) }
             if c.disabled { n.set_disabled() }
+            let mut kids = children(c.id);
             match &c.state {
                 State::None => {}
+                State::Live => n.set_live(Live::Polite),
                 State::On(on) => n.set_toggled(if *on { Toggled::True } else { Toggled::False }),
+                State::Chosen(on) => {
+                    if c.role == Role::RadioButton { n.set_toggled(if *on { Toggled::True } else { Toggled::False }) } else { n.set_selected(*on) }
+                    let same: Vec<u64> = controls.iter().filter(|o| o.parent == c.parent && o.role == c.role).map(|o| o.id).collect();
+                    n.set_position_in_set(same.iter().position(|i| *i == c.id).unwrap_or(0) + 1);
+                    n.set_size_of_set(same.len());
+                }
                 State::Range { now, min, max, step, shown } => {
                     n.set_numeric_value(*now);
                     n.set_min_numeric_value(*min);
@@ -72,8 +96,25 @@ impl Access {
                     n.set_value(shown.clone());
                     for a in [Action::Increment, Action::Decrement, Action::SetValue] { n.add_action(a) }
                 }
+                State::Text { line, hint } => {
+                    let run = NodeId(RUN + c.id);
+                    let at = |byte: usize| TextPosition { node: run, character_index: line.text()[..byte].chars().count() };
+                    let mut t = Node::new(Role::TextRun);
+                    t.set_value(line.text());
+                    t.set_bounds(area);
+                    t.set_character_lengths(line.text().chars().map(|c| c.len_utf8() as u8).collect::<Vec<_>>());
+                    let starts = line.text().chars().scan(true, |gap, c| { let s = *gap && !c.is_whitespace(); *gap = c.is_whitespace(); Some(s) }).enumerate().filter(|x| x.1).map(|x| x.0 as u8);
+                    t.set_word_starts(starts.collect::<Vec<_>>());
+                    nodes.push((run, t));
+                    kids.push(run);
+                    n.set_text_selection(TextSelection { anchor: at(line.anchor()), focus: at(line.cursor()) });
+                    n.set_placeholder(hint.clone());
+                    n.add_action(Action::SetValue);
+                }
             }
-            if c.role != Role::Label { n.add_action(Action::Click); n.add_action(Action::Focus) }
+            n.set_children(kids);
+            if c.id == focus && active > 0 { n.set_active_descendant(NodeId(active)) }
+            if c.role != Role::Label && !live { n.add_action(Action::Click); n.add_action(Action::Focus) }
             nodes.push((NodeId(c.id), n));
         }
         let t = TreeUpdate { nodes, tree: Some(TreeInfo::new(NodeId(0))), tree_id: TreeId::ROOT, focus: NodeId(focus) };

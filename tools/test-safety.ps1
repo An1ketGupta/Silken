@@ -25,7 +25,7 @@ Check 'your own taskbar setting is back' ([Desk]::Taskbar() -eq $mine)
 
 $data2 = "$Root\scratch\safety2"
 Start-Shell $data2; $held = [Desk]::Work()
-Start-Process $Exe "--data `"$data2`"" -Wait
+Start-Process $Exe "--no-setup --data `"$data2`"" -Wait
 Check 'a second copy exits by itself' (@(Get-Process shell-layer).Count -eq 1)
 $c = [Desk]::FindWindowW('ShellLayer.Control', $null)
 [void][S.N]::PostMessageW($c, [S.N]::RegisterWindowMessageW('TaskbarCreated'), 0, 0); Start-Sleep -Milliseconds 600

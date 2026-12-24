@@ -15,4 +15,6 @@ ui.workspace = true
 dock.workspace = true
 bar.workspace = true
 control-center.workspace = true
+launcher.workspace = true
+settings.workspace = true
 serde.workspace = true

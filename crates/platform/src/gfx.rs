@@ -18,7 +18,7 @@ fn color(c: Rgba) -> D2D1_COLOR_F { D2D1_COLOR_F { r: c[0], g: c[1], b: c[2], a:
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Font { Text, Bold, Icon }
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Align { Left, Center }
+pub enum Align { Left, Center, Right }
 
 pub struct Scene { pub root: ContainerVisual, _target: DesktopWindowTarget }
 
@@ -73,6 +73,12 @@ impl Gfx {
         }
         let b = self.comp.CreateSurfaceBrushWithSurface(&surface)?;
         b.SetBitmapInterpolationMode(CompositionBitmapInterpolationMode::MagLinearMinLinearMipLinear)?;
+        // The picture is up to a pixel larger than asked. Without this it would be shrunk to fit, which blurs text.
+        if (size.Width, size.Height) != (w, h) {
+            b.SetStretch(CompositionStretch::None)?;
+            b.SetHorizontalAlignmentRatio(0.)?;
+            b.SetVerticalAlignmentRatio(0.)?;
+        }
         Ok(b)
     }
 
@@ -105,6 +111,21 @@ impl Gfx {
         let t: Vec<u16> = s.encode_utf16().collect();
         unsafe { self.write.CreateTextLayout(&t, &self.format(font, px)?, w, h) }
     }
+    /// How far along the text a position, in bytes, is.
+    pub fn text_at(&self, s: &str, font: Font, px: f32, byte: usize) -> f32 {
+        let n = s[..byte].encode_utf16().count() as u32;
+        let (mut x, mut y, mut m) = (0., 0., DWRITE_HIT_TEST_METRICS::default());
+        match self.layout(s, font, px, 100_000., 100.) { Ok(l) if unsafe { l.HitTestTextPosition(n, false, &mut x, &mut y, &mut m) }.is_ok() => x, _ => 0. }
+    }
+    /// The position, in bytes, nearest to a point along the text.
+    pub fn text_hit(&self, s: &str, font: Font, px: f32, x: f32) -> usize {
+        let (mut after, mut inside, mut m) = (Default::default(), Default::default(), DWRITE_HIT_TEST_METRICS::default());
+        let Ok(l) = self.layout(s, font, px, 100_000., 100.) else { return 0 };
+        if unsafe { l.HitTestPoint(x, 50., &mut after, &mut inside, &mut m) }.is_err() { return 0 }
+        let units = m.textPosition + if after.as_bool() { m.length } else { 0 };
+        let mut n = 0;
+        s.char_indices().find(|(_, c)| { let here = n >= units; n += c.len_utf16() as u32; here }).map_or(s.len(), |x| x.0)
+    }
     pub fn text_width(&self, s: &str, font: Font, px: f32) -> f32 {
         let mut m = DWRITE_TEXT_METRICS::default();
         match self.layout(s, font, px, 10_000., 100.) { Ok(l) if unsafe { l.GetMetrics(&mut m) }.is_ok() => m.widthIncludingTrailingWhitespace.ceil(), _ => 0. }
@@ -124,6 +145,15 @@ impl Canvas<'_> {
         unsafe { self.dc.DrawRoundedRectangle(&Self::shape(area, radius), &self.brush(c)?, width, None) }
         Ok(())
     }
+    /// Draws only inside an area.
+    pub fn within(&self, [x, y, w, h]: [f32; 4], f: impl FnOnce(&Self) -> Result<()>) -> Result<()> {
+        unsafe {
+            self.dc.PushAxisAlignedClip(&D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h }, D2D1_ANTIALIAS_MODE_ALIASED);
+            let done = f(self);
+            self.dc.PopAxisAlignedClip();
+            done
+        }
+    }
     /// A line through the points, with round ends.
     pub fn line(&self, points: &[[f32; 2]], width: f32, c: Rgba) -> Result<()> {
         let b = self.brush(c)?;
@@ -137,7 +167,7 @@ impl Canvas<'_> {
     pub fn text(&self, s: &str, font: Font, px: f32, [x, y, w, h]: [f32; 4], align: Align, c: Rgba) -> Result<()> {
         let l = self.gfx.layout(s, font, px, w, h)?;
         unsafe {
-            l.SetTextAlignment(if align == Align::Center { DWRITE_TEXT_ALIGNMENT_CENTER } else { DWRITE_TEXT_ALIGNMENT_LEADING })?;
+            l.SetTextAlignment(match align { Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING, Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER, Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING })?;
             self.dc.DrawTextLayout(Vector2 { X: x, Y: y }, &l, &self.brush(c)?, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         Ok(())

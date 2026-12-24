@@ -2,7 +2,7 @@
 
 A light, polished desktop layer for Windows 11: dock, top bar, launcher, Control Center, window overview and file preview, all designed as one product. Built in native Rust.
 
-**Status:** the dock (M1), top bar (M2) and Control Center (M4) are built. See [what is still open](docs/04-roadmap.md#progress).
+**Status:** the dock (M1), top bar (M2), launcher and settings (M3) and Control Center (M4) are built. See [what is still open](docs/04-roadmap.md#progress).
 
 ## Try it
 

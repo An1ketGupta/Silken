@@ -17,7 +17,7 @@ Control Center and the window overview come before the first sale because a [fre
 
 ## Progress
 
-As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
+As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. The launcher, settings and first-run setup (M3) are also built and have had one run on screen. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
 
 | Measured on the release build | Result | Limit |
 |---|---|---|
@@ -27,7 +27,7 @@ As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is 
 | Startup to visible dock, later starts | 0.4 s; 1.0-1.1 s in that same unsettled run | 1 s |
 | Frames while hovering | 60 per second, none of 600 late, 99% within 19.1 ms | 99% under 16.7 ms |
 | Memory over 4 equal rounds of heavy use | Level at 12 MB | Under 5 MB growth in 24 hours |
-| Program size | 1.1 MB | 15 MB |
+| Program size, with M3 and M4 | 1.6 MB | 15 MB |
 | Mute to bar update | 0.3 s | 1 s |
 | New track to bar update | Under 0.3 s | 1 s |
 
@@ -42,8 +42,10 @@ When screen space is reserved or released, Windows freezes every window for abou
 | `test-dock`, `test-bar`, `test-looks`, `test-safety`, `test-media` | All 65 checks pass on the build before the last change to file drops |
 | `test-extras` | All 12 pass on the latest build |
 | `test-status` | All 4 pass on the build before the last change to file drops |
+| `test-launcher` | All 24 pass. A key press takes at most 8 ms of work in the app, with files searched separately |
+| `test-settings` | 32 of 34 pass. The other two (its window in the dock, and refusing a shortcut that is taken) are fixed but not run again |
 
-**M4** is built on its own branch, `m4-control-center`, and not merged with M3 yet. Lint and unit tests pass, and `test-control` passed all 16 checks on the release build on 24 December 2026.
+**M4** is built on the branch `m4-control-center`, together with M3. `test-control` passed all 16 checks on the release build on 24 December 2026, before M3 was added. Its figures are from that build too.
 
 | Measured on one laptop | Result |
 |---|---|
@@ -55,12 +57,14 @@ When screen space is reserved or released, Windows freezes every window for abou
 
 **Still open for M4**
 
+- Every desktop suite on the version with both M3 and M4. The switch for the Control Center in Settings has not been tried on screen
 - Switching Wi-Fi and Bluetooth, here or elsewhere in Windows. Only their current state was checked. `test-control -Bluetooth` covers Bluetooth
 - How the panel looks in light mode, in high contrast and with something playing
 - The `radios` capability inside a package, and Narrator
 
 **Still open**
 
+- M3: repeating `test-launcher` and `test-settings` after the fixes, which also measures the time from key press to visible and the memory used, and repeating the older suites, because shared code changed
 - No test covers icons moving under a file held still over the dock. Drops are refused then until the pointer moves
 - M0: trying Muelle and MyDockFinder
 - M1: a week of daily use

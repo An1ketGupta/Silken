@@ -5,11 +5,14 @@
 pub mod access;
 pub mod apps;
 mod brightness;
+pub mod clipboard;
 pub mod events;
 pub mod files;
+pub mod finder;
 pub mod gfx;
 pub mod radio;
 pub mod shell;
+pub mod startup;
 pub mod status;
 pub mod system;
 pub mod theme;

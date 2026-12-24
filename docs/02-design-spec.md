@@ -88,7 +88,8 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 - **Keys:** Up and Down to move, Enter to open, Ctrl+Enter to open the file's folder, Esc to clear and then close.
 - **Order:** calculator answer, apps, settings pages, files, web search.
 - **No results:** offer web search. Never show a blank panel.
-- **Slow file results** appear below the apps and never move the item already selected.
+- **Slow file results** appear below the apps and never move the item already selected. If only a web search is left while files may still turn up, nothing is selected yet, so Enter can't send a search by accident.
+- **Room:** at most four apps, two settings pages and four files, and fewer files on a low screen. The list never scrolls.
 
 ### Control Center
 
@@ -98,11 +99,16 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 - **Sliders:** brightness, on laptop screens only, and volume. The speaker icon mutes. Arrow keys and the wheel move a slider by 2%.
 - **Media:** title, artist, previous, play or pause, and next, when something is playing.
 - **Footer:** battery and all Windows settings.
+- **Turning it off** is in Settings, under General. The three bar items then open the Windows controls.
 - A switch shows what Windows reports, never what the click hoped for. While a radio is changing, it says "Turning on" or "Turning off".
 
 ### Settings
 
-One window with these pages: General, Dock, Top bar, Launcher, Appearance, Licence, Privacy and About. Changes apply immediately, with no Save button.
+One window with these pages: General, Dock, Top bar, Launcher, Appearance, Licence, Privacy and About. Changes apply immediately, with no Save button. Licence and Privacy arrive in M6, with the things they control.
+
+It is an ordinary window with a title bar, and is in the dock like any other app. It opens from the bar's menu, the dock's menu, or by starting the program again. The last piece that is on can't be turned off.
+
+While a shortcut is being recorded, our own shortcuts are let go so they can be recognised as taken. Windows gives a shortcut held by another app to that app, so pressing one of those does nothing here.
 
 ### First run
 
@@ -135,4 +141,5 @@ The user can skip the setup at any step. Skipping leaves the taskbar unchanged.
 
 - Every control has a name, role and state that Narrator can read.
 - A shortcut moves keyboard focus into the dock and the top bar, and focus is always visible.
+- Anything done by dragging also has a menu item, such as **Move left** for a pinned app.
 - Nothing is conveyed by colour alone: the active app has a wider pill as well as an accent colour.

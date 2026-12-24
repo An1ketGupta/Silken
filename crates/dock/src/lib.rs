@@ -14,7 +14,7 @@ use platform::gfx::Gfx;
 use platform::shell::{AppBar, Monitor};
 use platform::window::{Kind, Surface, cancel_timer, timer};
 use platform::worker::{Job, Worker};
-use platform::{Event, Key, Rect, Result, WinId, apps};
+use platform::{Event, Key, Rect, Result, WinId, With, apps};
 use shell_core::apps::{App, Click, Handle, Item, Window, click, items, pin_at};
 use shell_core::layout::{Metrics, Rest, Slot, fit_icon, hit, insertion, rest};
 use shell_core::settings::{Edge, Mode, Settings};
@@ -31,7 +31,7 @@ const MARGIN: f32 = 8.;
 const AMP: f32 = 0.5;
 
 /// What the dock asks the app to do.
-pub enum Request { Settings(Settings), Pins(Vec<App>), Exit }
+pub enum Request { Settings(Settings), Pins(Vec<App>), OpenSettings, Exit }
 
 #[derive(Clone)]
 enum Act {
@@ -39,6 +39,9 @@ enum Act {
     Launch(App),
     Pin(App),
     Unpin(App),
+    /// Swaps a pinned app with a neighbour.
+    Shift(App, isize),
+    OpenSettings,
     Close(Vec<Handle>),
     Edge(Edge),
     Magnify,
@@ -109,8 +112,9 @@ impl Dock {
 
     pub fn requests(&mut self) -> Vec<Request> { std::mem::take(&mut self.out) }
 
-    /// Rebuilds everything after a theme, settings or display change.
+    /// Rebuilds everything after a theme, settings or display change that affects the dock.
     pub fn update(&mut self, theme: Theme, set: Settings, monitor: Monitor) -> Result<()> {
+        if self.theme == theme && self.set.dock == set.dock && self.monitor.same(&monitor) { self.set = set; return Ok(()) }
         self.menu = None;
         self.close_peek();
         (self.theme, self.set, self.monitor) = (theme, set, monitor);
@@ -369,7 +373,7 @@ impl Dock {
                 self.set_focus(Some(0))?;
             }
             Event::Deactivated { win } if win == me => { self.set_focus(None)?; self.plan_to_tuck() }
-            Event::Key { win, key, .. } if win == me => self.key(key)?,
+            Event::Key { win, key, with } if win == me => self.key(key, with)?,
             Event::Access { win, id, focus } if win == me && id > 0 && (id as usize) <= self.slots.len() => {
                 if focus { self.set_focus(Some(id as usize - 1))? } else { self.clicked(id as usize - 1, true)? }
             }
@@ -474,6 +478,12 @@ impl Dock {
         if let Some(it) = self.items.get(i) {
             rows.push(Row::Line);
             rows.push(if it.pinned { Row::new("Unpin from dock", Act::Unpin(app.clone())) } else { Row::new("Pin to dock", Act::Pin(app.clone())) });
+            // The same as dragging, for people who use the keyboard.
+            if let Some(n) = self.pins.iter().position(|p| p.key == app.key) {
+                let (back, on) = if self.vertical() { ("Move up", "Move down") } else { ("Move left", "Move right") };
+                if n > 0 { rows.push(Row::new(back, Act::Shift(app.clone(), -1))) }
+                if n + 1 < self.pins.len() { rows.push(Row::new(on, Act::Shift(app.clone(), 1))) }
+            }
             if !it.windows.is_empty() { rows.push(Row::new(if it.windows.len() > 1 { "Close all windows" } else { "Close" }, Act::Close(it.windows.clone()))) }
         }
         self.open_menu(&app.name, self.rest.centers[slot], rows, keyboard)
@@ -488,7 +498,7 @@ impl Dock {
             Row::new("Larger icons", Act::Resize(8.)), Row::new("Smaller icons", Act::Resize(-8.)),
             Row::check("Magnification", d.magnify, Act::Magnify), Row::check("Hide dock automatically", d.auto_hide, Act::AutoHide), Row::check("Window previews", d.previews, Act::Previews), Row::Line,
             mode("Match Windows colours", Mode::Auto), mode("Light", Mode::Light), mode("Dark", Mode::Dark), Row::Line,
-            Row::check("Show top bar", self.set.bar.enabled, Act::TopBar), Row::check("Auto-hide Windows taskbar", self.set.hide_taskbar, Act::Taskbar), Row::new("Exit", Act::Exit),
+            Row::check("Show top bar", self.set.bar.enabled, Act::TopBar), Row::check("Auto-hide Windows taskbar", self.set.hide_taskbar, Act::Taskbar), Row::Line, Row::new("All settings", Act::OpenSettings), Row::new("Exit", Act::Exit),
         ];
         self.open_menu("Dock settings", at, rows, keyboard)
     }
@@ -530,6 +540,12 @@ impl Dock {
             }
             Act::Close(w) => { w.into_iter().for_each(apps::close); return Ok(()) }
             Act::Pin(app) => { let n = self.pins.len(); pin_at(&mut self.pins, app, n); return self.pins_changed() }
+            Act::Shift(app, by) => {
+                let Some(n) = self.pins.iter().position(|p| p.key == app.key) else { return Ok(()) };
+                pin_at(&mut self.pins, app, n.saturating_add_signed(by));
+                return self.pins_changed();
+            }
+            Act::OpenSettings => { self.out.push(Request::OpenSettings); return Ok(()) }
             Act::Unpin(app) => { self.pins.retain(|p| p.key != app.key); return self.pins_changed() }
             Act::Exit => { self.out.push(Request::Exit); return Ok(()) }
             Act::Edge(e) => s.dock.edge = e,
@@ -559,11 +575,12 @@ impl Dock {
         self.marks()
     }
 
-    fn key(&mut self, k: Key) -> Result<()> {
+    fn key(&mut self, k: Key, with: With) -> Result<()> {
         let Some(at) = self.focus else { return Ok(()) };
         let n = self.slots.len() as isize;
         let go = |mut i: isize, by: isize| { loop { i = i.rem_euclid(n); if self.slots[i as usize] == Slot::Icon { return i as usize } i += by } };
         match k {
+            Key::Tab if with.shift => { let i = go(at as isize - 1, -1); self.set_focus(Some(i))? }
             Key::Right | Key::Down | Key::Tab => { let i = go(at as isize + 1, 1); self.set_focus(Some(i))? }
             Key::Left | Key::Up => { let i = go(at as isize - 1, -1); self.set_focus(Some(i))? }
             Key::Home => { let i = go(0, 1); self.set_focus(Some(i))? }
@@ -571,6 +588,7 @@ impl Dock {
             Key::Enter => self.clicked(at, true)?,
             Key::Menu => self.app_menu(at, true)?,
             Key::Escape => apps::focus(self.front),
+            _ => {}
         }
         Ok(())
     }

@@ -1,7 +1,7 @@
 # Looks for leaks and measures cost. Phase 1 idle, phase 2 constant hovering, phase 3 windows opening and closing.
 . "$PSScriptRoot\desk.ps1"
 $t = [Diagnostics.Stopwatch]::StartNew()
-$script:Shell = Start-Process $Exe "--data `"$Root\scratch\stress`"" -PassThru
+$script:Shell = Start-Process $Exe "--no-setup --data `"$Root\scratch\stress`"" -PassThru
 [void][Desk]::WaitVisible('Dock picture', 5000)
 "dock visible $($t.ElapsedMilliseconds) ms after starting the process"
 try {

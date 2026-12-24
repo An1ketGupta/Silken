@@ -76,7 +76,8 @@ Magnified icons need empty space above the dock, and that space must not swallow
 | List and launch apps | `shell:AppsFolder`, `IApplicationActivationManager`, `ShellExecuteEx` | Covers desktop and Store apps |
 | Live previews | `DwmRegisterThumbnail` | Limited styling. Minimised windows may need an icon instead |
 | Shortcuts | `RegisterHotKey` | Fails cleanly if already taken |
-| File search | Windows Search through OLE DB | Finds only indexed locations |
+| File search | Windows Search through OLE DB | Finds only indexed locations. 0.1-0.4 s per search on the development PC |
+| Start with Windows | `StartupTask` in a package, otherwise the `Run` registry key | If the user turned it off in Windows, only Windows can turn it back on |
 | Volume | Core Audio | Sends change events |
 | Battery | Power setting notifications | Sends change events |
 | Network status | Network List Manager | Sends change events |
@@ -105,7 +106,8 @@ An auto-hidden taskbar appears when the pointer touches its screen edge, so it c
 |---|---|
 | `settings.toml` | User settings, with a version number for upgrades |
 | `pins.toml` | Dock pins and their order |
-| `history.bin` | Launcher ranking; can be cleared in Settings |
+| `history.toml` | What was opened from the launcher, for ranking: app names and file paths, never searches. Can be cleared in Settings |
+| `apps.toml` | The last list of installed apps, because Windows can take 1 to 11 seconds to make one |
 | `licence.bin` | Trial start or activation, encrypted with Windows DPAPI |
 | `logs/` | Up to 5 MB, with no file names, window titles or searches |
 

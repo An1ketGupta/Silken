@@ -14,11 +14,11 @@ use windows::core::*;
 fn hwnd(h: Handle) -> HWND { HWND(h as _) }
 pub fn foreground() -> Handle { unsafe { GetForegroundWindow().0 as _ } }
 /// The app window in front and whether it is the desktop. None while a Windows panel,
-/// such as Quick Settings, or one of our own windows is in front.
+/// such as Quick Settings, or one of our own panels is in front.
 pub fn front() -> Option<(Handle, bool)> {
     unsafe {
         let h = GetForegroundWindow();
-        if h.is_invalid() || is_ours(h.0 as _) { return None }
+        if h.is_invalid() || (is_ours(h.0 as _) && !is_app_window(h)) { return None }
         if h == GetShellWindow() || ["Progman", "WorkerW"].contains(&class(h).as_str()) { return Some((h.0 as _, true)) }
         // A dialog belongs to the window that opened it.
         [GetAncestor(h, GA_ROOTOWNER), h].into_iter().find(|h| is_app_window(*h)).map(|h| (h.0 as _, false))
@@ -88,7 +88,7 @@ impl Known {
         extern "system" fn each(h: HWND, out: LPARAM) -> BOOL { unsafe { (*(out.0 as *mut Vec<HWND>)).push(h) } true.into() }
         let mut all: Vec<HWND> = vec![];
         unsafe { let _ = EnumWindows(Some(each), LPARAM(&mut all as *mut _ as isize)); }
-        all.retain(|h| is_app_window(*h) && !is_ours(h.0 as _));
+        all.retain(|h| is_app_window(*h));
         self.0.retain(|k, _| all.iter().any(|h| h.0 as Handle == *k));
         all.into_iter().filter_map(|h| {
             let handle = h.0 as Handle;
@@ -116,6 +116,7 @@ fn identify(h: HWND, pid: u32) -> Option<App> {
             if !v.is_empty() { aumid = Some(v) }
         }
     }
+    if pid == std::process::id() { return Some(App::new("Shell Layer", None, exe.as_deref())) }
     let exe_name = exe.as_deref().unwrap_or("").rsplit('\\').next().unwrap_or("").to_lowercase();
     if exe_name == "explorer.exe" { return Some(App::new("File Explorer", None, exe.as_deref())) }
     if exe_name == "applicationframehost.exe" { exe = None; aumid.as_ref()?; }
@@ -125,7 +126,7 @@ fn identify(h: HWND, pid: u32) -> Option<App> {
 }
 
 fn item(path: &str) -> Option<IShellItem2> { unsafe { SHCreateItemFromParsingName(PCWSTR(wide(path).as_ptr()), None).ok() } }
-fn take(p: PWSTR) -> Option<String> {
+pub(crate) fn take(p: PWSTR) -> Option<String> {
     unsafe { let s = p.to_string().ok(); CoTaskMemFree(Some(p.0 as _)); s.filter(|s| !s.trim().is_empty()) }
 }
 fn display(i: &IShellItem2) -> Option<String> { unsafe { i.GetDisplayName(SIGDN_NORMALDISPLAY).ok().and_then(take) } }

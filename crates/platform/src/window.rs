@@ -1,11 +1,11 @@
 use crate::events::{Event, Key, WinId, With, attach, post};
-use shell_core::fullscreen::Rect;
-use std::cell::RefCell;
+use shell_core::{fullscreen::Rect, shortcut::Shortcut};
+use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU32, Ordering};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
 use windows::Win32::System::{LibraryLoader::GetModuleHandleW, WinRT::*};
-use windows::Win32::UI::{Controls::WM_MOUSELEAVE, HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
+use windows::Win32::UI::{Controls::WM_MOUSELEAVE, HiDpi::*, Input::{Ime::*, KeyboardAndMouse::*}, WindowsAndMessaging::*};
 use windows::core::*;
 
 pub(crate) const APPBAR: u32 = WM_APP + 1;
@@ -13,7 +13,10 @@ const CLASS: PCWSTR = w!("ShellLayer.Surface");
 const CONTROL: PCWSTR = w!("ShellLayer.Control");
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static QUIT: AtomicU32 = AtomicU32::new(0);
+static SETTINGS: AtomicU32 = AtomicU32::new(0);
 thread_local!(static ON_END: RefCell<Option<Box<dyn FnMut()>>> = const { RefCell::new(None) });
+// The first half of a character that arrives in two messages, such as an emoji.
+thread_local!(static HALF: Cell<u16> = const { Cell::new(0) });
 
 /// Per-thread setup. Keep it alive for as long as the program runs.
 pub struct Session { _queue: windows::System::DispatcherQueueController, control: HWND, _lock: HANDLE }
@@ -22,6 +25,7 @@ pub struct Session { _queue: windows::System::DispatcherQueueController, control
 pub fn start() -> Result<Option<Session>> {
     unsafe {
         QUIT.store(RegisterWindowMessageW(w!("ShellLayer.Quit")), Ordering::Relaxed);
+        SETTINGS.store(RegisterWindowMessageW(w!("ShellLayer.Settings")), Ordering::Relaxed);
         let lock = windows::Win32::System::Threading::CreateMutexW(None, true, w!("Local\\ShellLayer.Running"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS { return Ok(None) }
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)?;
@@ -47,10 +51,14 @@ impl Session {
     pub fn id(&self) -> WinId { self.control.0 as _ }
 }
 
-/// Asks a running copy to exit cleanly. Returns whether one was found.
-pub fn ask_to_quit() -> bool {
+/// Asks a running copy to exit cleanly, or to show its settings. Returns whether one was found.
+pub fn ask_to_quit() -> bool { tell(w!("ShellLayer.Quit")) }
+pub fn ask_for_settings() -> bool { tell(w!("ShellLayer.Settings")) }
+fn tell(what: PCWSTR) -> bool {
     unsafe {
-        let m = RegisterWindowMessageW(w!("ShellLayer.Quit"));
+        let m = RegisterWindowMessageW(what);
+        // We were just started by the user, so we may pass on the right to come to the front.
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
         FindWindowW(CONTROL, None).is_ok_and(|h| PostMessageW(Some(h), m, WPARAM(0), LPARAM(0)).is_ok())
     }
 }
@@ -66,7 +74,8 @@ extern "system" fn control(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         WM_TIMECHANGE => post(Event::ClockChanged),
         WM_ENDSESSION if w.0 != 0 => ON_END.with(|o| if let Some(f) = o.borrow_mut().as_mut() { f() }),
         WM_TIMER => { unsafe { let _ = KillTimer(Some(h), w.0); } post(Event::Timer(w.0)) }
-        _ if m == TASKBAR_CREATED.load(Ordering::Relaxed) => post(Event::ExplorerRestarted),
+        _ if m == TASKBAR_CREATED.load(Ordering::Relaxed) => { crate::shell::ask_again(); post(Event::ExplorerRestarted) }
+        _ if m == SETTINGS.load(Ordering::Relaxed) => post(Event::ShowSettings),
         _ if m == QUIT.load(Ordering::Relaxed) => post(Event::Quit),
         _ => return unsafe { DefWindowProcW(h, m, w, l) },
     }
@@ -77,6 +86,11 @@ extern "system" fn surface(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let win = h.0 as WinId;
     let (x, y) = (l.0 as i16 as i32, (l.0 >> 16) as i16 as i32);
     unsafe {
+        // The watcher skips our own windows, so the titled ones report for themselves.
+        if matches!(m, WM_SHOWWINDOW | WM_ACTIVATE | WM_SIZE | WM_DESTROY) && GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_APPWINDOW.0 != 0 {
+            if m == WM_ACTIVATE { post(Event::Foreground) }
+            post(Event::WindowsChanged);
+        }
         match m {
             WM_MOUSEMOVE => {
                 let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
@@ -89,9 +103,37 @@ extern "system" fn surface(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             WM_RBUTTONUP => post(Event::RightUp { win, x, y }),
             WM_MOUSEACTIVATE if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0 != 0 => return LRESULT(MA_NOACTIVATE as _),
             WM_ACTIVATE if w.0 as u32 & 0xFFFF == WA_INACTIVE => post(Event::Deactivated { win }),
+            WM_KEYDOWN | WM_SYSKEYDOWN if keys(h) == Keys::Recording => {
+                let k = VIRTUAL_KEY(w.0 as u16);
+                // Modifiers alone aren't an answer yet. Tab and Escape keep their usual meaning.
+                if ![VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN].contains(&k) {
+                    let (ctrl, alt, shift) = (down(VK_CONTROL), down(VK_MENU), down(VK_SHIFT));
+                    let plain = |key| post(Event::Key { win, key, with: With { shift, ctrl } });
+                    match k {
+                        VK_ESCAPE => plain(Key::Escape),
+                        VK_TAB => plain(Key::Tab),
+                        _ => post(Event::Combo { win, shortcut: Shortcut::new(ctrl, alt, shift, down(VK_LWIN) || down(VK_RWIN), k.0) }),
+                    }
+                }
+            }
+            WM_CHAR | WM_SYSCHAR | WM_SYSKEYUP if keys(h) == Keys::Recording => {}
+            WM_CHAR if keys(h) == Keys::Typing => {
+                let c = w.0 as u16;
+                if (0xD800..0xDC00).contains(&c) { HALF.set(c); return LRESULT(0) }
+                let text = String::from_utf16_lossy(&[HALF.take(), c][(c & 0xFC00 != 0xDC00) as usize..]);
+                if !text.chars().any(char::is_control) { post(Event::Typed { win, text }) }
+            }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
-                let with = With { shift: down(VK_SHIFT), ctrl: down(VK_CONTROL) };
+                let (typing, with) = (keys(h) == Keys::Typing, With { shift: down(VK_SHIFT), ctrl: down(VK_CONTROL) });
                 let key = match VIRTUAL_KEY(w.0 as u16) {
+                    // Typed as a character, or Alt+Space for the window's own menu.
+                    VK_SPACE if typing || m == WM_SYSKEYDOWN => return DefWindowProcW(h, m, w, l),
+                    VK_BACK if typing => Key::Back,
+                    VK_DELETE if typing => Key::Delete,
+                    VK_A if typing && with.ctrl => Key::SelectAll,
+                    VK_C if typing && with.ctrl => Key::Copy,
+                    VK_X if typing && with.ctrl => Key::Cut,
+                    VK_V if typing && with.ctrl => Key::Paste,
                     VK_LEFT => Key::Left, VK_RIGHT => Key::Right, VK_UP => Key::Up, VK_DOWN => Key::Down, VK_HOME => Key::Home, VK_END => Key::End,
                     VK_RETURN | VK_SPACE => Key::Enter, VK_ESCAPE => Key::Escape, VK_APPS => Key::Menu, VK_TAB => Key::Tab,
                     _ => return DefWindowProcW(h, m, w, l),
@@ -99,12 +141,19 @@ extern "system" fn surface(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 post(Event::Key { win, key, with });
             }
             WM_MOUSEWHEEL => post(Event::Wheel { win, by: (w.0 >> 16) as i16 as f32 / 120. }),
+            // Closing is up to the feature that owns the window.
+            WM_CLOSE => post(Event::Close { win }),
+            WM_DPICHANGED if GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 => {
+                let r = &*(l.0 as *const RECT);
+                let _ = SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                post(Event::Rescaled { win, scale: (w.0 & 0xFFFF) as f32 / 96. });
+            }
             APPBAR => match w.0 as u32 {
                 windows::Win32::UI::Shell::ABN_FULLSCREENAPP => post(Event::Fullscreen { win, on: l.0 != 0 }),
                 windows::Win32::UI::Shell::ABN_POSCHANGED => post(Event::WorkAreaChanged { win }),
                 _ => {}
             },
-            WM_DPICHANGED => {} // We place windows ourselves after a display change.
+            WM_DPICHANGED => {} // We place the others ourselves after a display change.
             WM_ERASEBKGND => return LRESULT(1),
             _ => return DefWindowProcW(h, m, w, l),
         }
@@ -122,8 +171,14 @@ pub enum Kind {
     Panel,
     /// Like Panel, but becomes active, so it can take keys and close when it loses focus.
     Popup,
+    /// An ordinary window with a title bar, listed with the user's other apps.
+    Window,
 }
 
+/// What a window does with the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keys { Moving = 0, Typing = 1, Recording = 2 }
+fn keys(h: HWND) -> Keys { match unsafe { GetWindowLongPtrW(h, GWLP_USERDATA) } { 1 => Keys::Typing, 2 => Keys::Recording, _ => Keys::Moving } }
 fn down(k: VIRTUAL_KEY) -> bool { unsafe { GetKeyState(k.0 as i32) < 0 } }
 
 pub struct Surface { h: HWND }
@@ -131,13 +186,15 @@ pub struct Surface { h: HWND }
 impl Surface {
     pub fn new(kind: Kind, title: &str) -> Result<Self> {
         unsafe {
-            let mut ex = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
-            if kind != Kind::Popup { ex |= WS_EX_NOACTIVATE }
+            let titled = kind == Kind::Window;
+            let mut ex = WS_EX_NOREDIRECTIONBITMAP | if titled { WS_EX_APPWINDOW } else { WS_EX_TOPMOST | WS_EX_TOOLWINDOW };
+            if !titled && kind != Kind::Popup { ex |= WS_EX_NOACTIVATE }
             if kind == Kind::Picture { ex |= WS_EX_LAYERED | WS_EX_TRANSPARENT }
-            let h = CreateWindowExW(ex, CLASS, &HSTRING::from(title), WS_POPUP, 0, 0, 0, 0, None, None, Some(GetModuleHandleW(None)?.into()), None)?;
+            let h = CreateWindowExW(ex, CLASS, &HSTRING::from(title), if titled { WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX } else { WS_POPUP }, 0, 0, 0, 0, None, None, Some(GetModuleHandleW(None)?.into()), None)?;
             if kind == Kind::Picture { SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA)? }
             let on = TRUE;
             let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
+            if titled { return Ok(Self { h }) }
             // Keep our own surfaces out of Aero Peek and the like.
             let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
             Ok(Self { h })
@@ -148,9 +205,33 @@ impl Surface {
     pub fn place(&self, r: Rect) {
         unsafe { let _ = SetWindowPos(self.h, Some(HWND_TOPMOST), r.left, r.top, r.width(), r.height(), SWP_NOACTIVATE); }
     }
+    /// Places a titled window so that its inside is `r`.
+    pub fn place_inside(&self, r: Rect, scale: f32) {
+        unsafe {
+            let mut o = RECT { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+            let (style, ex) = (GetWindowLongPtrW(self.h, GWL_STYLE) as u32, GetWindowLongPtrW(self.h, GWL_EXSTYLE) as u32);
+            let _ = AdjustWindowRectExForDpi(&mut o, WINDOW_STYLE(style), false, WINDOW_EX_STYLE(ex), (scale * 96.) as u32);
+            let _ = SetWindowPos(self.h, None, o.left, o.top, o.right - o.left, o.bottom - o.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+    /// Size of the inside, in pixels.
+    pub fn inside(&self) -> (i32, i32) { let mut r = RECT::default(); unsafe { let _ = GetClientRect(self.h, &mut r); } (r.right, r.bottom) }
+    pub fn dark_title(&self, on: bool) { let on = BOOL::from(on); unsafe { let _ = DwmSetWindowAttribute(self.h, DWMWA_USE_IMMERSIVE_DARK_MODE, &on as *const _ as _, 4); } }
+    pub fn keys(&self, k: Keys) { unsafe { SetWindowLongPtrW(self.h, GWLP_USERDATA, k as isize); } }
+    /// Where an input method should show unfinished text.
+    pub fn typing_at(&self, x: i32, y: i32) {
+        unsafe {
+            let c = ImmGetContext(self.h);
+            if c.is_invalid() { return }
+            let _ = ImmSetCompositionWindow(c, &COMPOSITIONFORM { dwStyle: CFS_POINT, ptCurrentPos: POINT { x, y }, ..Default::default() });
+            let _ = ImmReleaseContext(self.h, c);
+        }
+    }
     pub fn show(&self, on: bool) { unsafe { let _ = ShowWindow(self.h, if on { SW_SHOWNOACTIVATE } else { SW_HIDE }); } }
     pub fn activate(&self) -> bool {
-        unsafe { let ok = SetForegroundWindow(self.h).as_bool(); let _ = SetFocus(Some(self.h)); ok }
+        unsafe {
+            if IsIconic(self.h).as_bool() { let _ = ShowWindow(self.h, SW_RESTORE); }
+            let ok = SetForegroundWindow(self.h).as_bool(); let _ = SetFocus(Some(self.h)); ok }
     }
     /// Limits where the window exists, in client pixels.
     pub fn region(&self, parts: &[Rect]) {
@@ -172,5 +253,11 @@ impl Drop for Surface { fn drop(&mut self) { unsafe { let _ = DestroyWindow(self
 pub fn timer(s: WinId, id: usize, ms: u32) { unsafe { SetTimer(Some(HWND(s as _)), id, ms, None); } }
 pub fn cancel_timer(s: WinId, id: usize) { unsafe { let _ = KillTimer(Some(HWND(s as _)), id); } }
 
-/// Ctrl+Alt+key. Fails if another app already owns the combination.
-pub fn hotkey(id: i32, key: char) -> bool { unsafe { RegisterHotKey(None, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, key as u32).is_ok() } }
+/// Asks for a shortcut that works everywhere, replacing the one with this id. Fails if another app already owns it.
+pub fn hotkey(id: i32, s: Shortcut) -> bool {
+    drop_hotkey(id);
+    let mut m = MOD_NOREPEAT;
+    for (on, k) in [(s.ctrl, MOD_CONTROL), (s.alt, MOD_ALT), (s.shift, MOD_SHIFT), (s.win, MOD_WIN)] { if on { m |= k } }
+    unsafe { RegisterHotKey(None, id, m, s.key as u32).is_ok() }
+}
+pub fn drop_hotkey(id: i32) { unsafe { let _ = UnregisterHotKey(None, id); } }

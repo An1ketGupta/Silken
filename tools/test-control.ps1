@@ -82,7 +82,10 @@ try {
   [Desk]::Keys(0x1B); Check 'Esc closes it' (Wait-For { -not (Find 'Focus*') })
 
   "memory: $((Get-Usage).PrivateMB) MB after using the panel"
-  Click-On (Find 'Main menu' 'Top bar'); $row = Get-Controls | Where-Object { $_.Type -eq 'MenuItem' -and $_.Name -like 'Use Control Center*' } | Select-Object -First 1; Click-On $row; Start-Sleep -Milliseconds 400
+  Click-On (Find 'Main menu' 'Top bar'); Click-On (Get-Controls | Where-Object { $_.Type -eq 'MenuItem' -and $_.Name -eq 'Settings' } | Select-Object -First 1)
+  function Switch-Row { Get-Controls | Where-Object { $_.Window -eq 'Shell Layer Settings' -and $_.Name -eq 'Control Center' -and $_.Type -eq 'Button' } | Select-Object -First 1 }
+  [void](Wait-For { Switch-Row }); Click-On (Switch-Row)
+  Check 'Settings turns it off' (Wait-For { Select-String "$data\settings.toml" -Pattern '^\[control_center\]' -Context 0, 1 | Where-Object { $_.Context.PostContext -match 'enabled = false' } })
   [Desk]::Keys(0x11, 0x12, 0x43); Start-Sleep -Milliseconds 500; Check 'turned off, it stays away' (-not (Find 'Focus*'))
 } finally {
   # Put everything back, even after a failure.

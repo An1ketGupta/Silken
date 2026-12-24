@@ -2,7 +2,8 @@
 use crate::events::{Event, WinId, post};
 use crate::window::{APPBAR, Surface};
 use shell_core::{fullscreen::Rect, settings::Edge};
-use std::sync::{Mutex, OnceLock, mpsc::{Sender, channel}};
+use std::cell::Cell;
+use std::sync::{Mutex, OnceLock, atomic::{AtomicU32, Ordering}, mpsc::{Sender, channel}};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::{Accessibility::*, HiDpi::*, Shell::*, WindowsAndMessaging::*};
@@ -10,6 +11,11 @@ use windows::core::BOOL;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Monitor { pub rect: Rect, pub work: Rect, pub scale: f32, pub primary: bool }
+
+impl Monitor {
+    /// Whether nothing we draw for would change. The work area doesn't count, as we change that ourselves.
+    pub fn same(&self, o: &Self) -> bool { (self.rect, self.scale, self.primary) == (o.rect, o.scale, o.primary) }
+}
 
 pub(crate) fn from(r: RECT) -> Rect { Rect::new(r.left, r.top, r.right, r.bottom) }
 
@@ -31,6 +37,17 @@ pub fn monitors() -> Vec<Monitor> {
     v
 }
 
+/// Where the user is working: the window in front, or else the pointer.
+pub fn here() -> (i32, i32) {
+    unsafe {
+        let mut r = RECT::default();
+        if let Some((h, false)) = crate::apps::front() && !crate::apps::minimized(h) && GetWindowRect(HWND(h as _), &mut r).is_ok() { return ((r.left + r.right) / 2, (r.top + r.bottom) / 2) }
+        let mut p = POINT::default();
+        let _ = GetCursorPos(&mut p);
+        (p.x, p.y)
+    }
+}
+
 pub mod taskbar {
     use super::*;
     pub fn auto_hides() -> bool {
@@ -48,9 +65,15 @@ pub mod taskbar {
 ///
 /// Explorer can take a second to answer these calls, so a thread of their own makes them,
 /// in order, and the dock and bar keep reacting meanwhile.
-pub struct AppBar { win: WinId }
+pub struct AppBar { win: WinId, asked: Cell<Option<(Option<Space>, u32)>> }
+
+/// Counts the times all reserved space has to be asked for again.
+static ROUND: AtomicU32 = AtomicU32::new(0);
+/// Makes the next `reserve` calls ask again even if nothing changed, because Explorer forgot them or their order matters.
+pub fn ask_again() { ROUND.fetch_add(1, Ordering::Relaxed); }
 
 enum Ask { Register(WinId, Option<Space>), Remove(WinId, Sender<()>) }
+#[derive(Clone, Copy, PartialEq)]
 struct Space { edge: Option<Edge>, monitor: Rect, size: i32 }
 
 fn ask(a: Ask) {
@@ -88,11 +111,16 @@ fn register(win: WinId, space: Option<Space>) {
 }
 
 impl AppBar {
-    pub fn new(s: &Surface) -> Self { Self { win: s.id() } }
+    pub fn new(s: &Surface) -> Self { Self { win: s.id(), asked: Cell::new(None) } }
+    /// Every change freezes all windows for half a second, so an unchanged request isn't repeated.
+    fn want(&self, s: Option<Space>) {
+        let now = Some((s, ROUND.load(Ordering::Relaxed)));
+        if self.asked.replace(now) != now { ask(Ask::Register(self.win, s)) }
+    }
     /// Reserves `size` pixels at an edge, or at the top without one. Also starts reports of fullscreen apps.
-    pub fn reserve(&self, edge: Option<Edge>, monitor: Rect, size: i32) { ask(Ask::Register(self.win, Some(Space { edge, monitor, size }))) }
+    pub fn reserve(&self, edge: Option<Edge>, monitor: Rect, size: i32) { self.want(Some(Space { edge, monitor, size })) }
     /// Takes no space, but still hears about fullscreen apps.
-    pub fn listen(&self) { ask(Ask::Register(self.win, None)) }
+    pub fn listen(&self) { self.want(None) }
 }
 impl Drop for AppBar {
     /// Waits, because the space must be free before the window or the program is gone.

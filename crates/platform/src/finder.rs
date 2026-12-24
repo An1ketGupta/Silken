@@ -1,0 +1,185 @@
+//! Installed apps, the Windows file index and result pictures, for the launcher.
+//! Two threads, so a slow index never holds up pictures. Both end when the last `Finder` goes.
+use crate::events::{Event, post};
+use crate::{apps, wide};
+use shell_core::{apps::App, search::Found};
+use std::mem::{ManuallyDrop, offset_of};
+use std::sync::{atomic::{AtomicBool, Ordering}, mpsc::{Sender, channel}};
+use windows::Win32::System::{Com::*, Search::*};
+use windows::Win32::UI::Shell::*;
+use windows::core::*;
+
+enum Ask { Picture(App, u32), Show(String) }
+
+#[derive(Clone)]
+pub struct Finder { quick: Sender<Ask>, files: Sender<String> }
+
+impl Finder {
+    pub fn start() -> Self {
+        let ((quick, asks), (files, queries)) = (channel(), channel::<String>());
+        std::thread::Builder::new().name("finder".into()).spawn(move || {
+            unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); }
+            for a in asks {
+                match a {
+                    Ask::Picture(app, size) => if let Some(pixels) = apps::icon(&app, size) { post(Event::Picture { key: app.key, size, pixels }) },
+                    Ask::Show(path) => show(&path),
+                }
+            }
+        }).expect("start finder thread");
+        std::thread::Builder::new().name("files".into()).spawn(move || {
+            unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+            let mut index = None;
+            while let Ok(first) = queries.recv() {
+                // Only what was typed last still matters.
+                let query = queries.try_iter().last().unwrap_or(first);
+                if index.is_none() { index = Index::open().ok() }
+                let found = index.as_ref().map(|i| i.find(&query));
+                // The search service may have restarted, so connect again next time.
+                if !matches!(found, Some(Ok(_))) { index = None }
+                post(Event::Found { query, files: found.and_then(|f| f.ok()).unwrap_or_default() });
+            }
+        }).expect("start files thread");
+        Self { quick, files }
+    }
+    /// Answers with [`Event::Apps`]. Windows takes 1 to 11 seconds, so this gets a thread to itself,
+    /// and callers should keep the last answer.
+    pub fn apps(&self) {
+        static BUSY: AtomicBool = AtomicBool::new(false);
+        if BUSY.swap(true, Ordering::Relaxed) { return }
+        let _ = std::thread::Builder::new().name("apps".into()).spawn(|| {
+            unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); }
+            let all = installed();
+            BUSY.store(false, Ordering::Relaxed);
+            // An empty list means Windows wasn't ready.
+            if !all.is_empty() { post(Event::Apps(all)) }
+        });
+    }
+    /// Answers with [`Event::Picture`], if there is one. For a file, use an app whose `exe` is its path.
+    pub fn picture(&self, a: App, size: u32) { let _ = self.quick.send(Ask::Picture(a, size)); }
+    /// Opens the folder a file is in, with the file selected.
+    pub fn show(&self, path: &str) { let _ = self.quick.send(Ask::Show(path.into())); }
+    pub fn files(&self, query: &str) { let _ = self.files.send(query.into()); }
+}
+
+fn show(path: &str) {
+    unsafe {
+        let id = ILCreateFromPathW(PCWSTR(wide(path).as_ptr()));
+        if !id.is_null() { let _ = SHOpenFolderAndSelectItems(id, None, 0); ILFree(Some(id)) }
+    }
+}
+
+/// Everything in the Start menu's app list.
+pub fn installed() -> Vec<App> {
+    let list = || -> Result<Vec<App>> {
+        unsafe {
+            let folder: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)?;
+            let all: IEnumShellItems = folder.BindToHandler(None, &BHID_EnumItems)?;
+            let mut out = vec![];
+            loop {
+                let (mut one, mut n) = ([None], 0);
+                if all.Next(&mut one, Some(&mut n)).is_err() || n == 0 { break }
+                let Some(i) = one[0].take() else { break };
+                let text = |kind| i.GetDisplayName(kind).ok().and_then(apps::take);
+                let (Some(name), Some(id)) = (text(SIGDN_NORMALDISPLAY), text(SIGDN_PARENTRELATIVEPARSING)) else { continue };
+                // Installers also add links to web pages and their own removal here.
+                let low = name.to_lowercase();
+                if id.starts_with("http") || low.starts_with("uninstall ") || low.ends_with(" uninstall") { continue }
+                out.push(App::new(&name, Some(&id), None));
+            }
+            Ok(out)
+        }
+    };
+    list().unwrap_or_default()
+}
+
+/// A connection to the Windows Search index.
+pub struct Index(IDBCreateCommand);
+
+#[repr(C)]
+struct Row { path_ok: u32, name_ok: u32, kind_ok: u32, date_ok: u32, date: f64, path: [u16; 1024], name: [u16; 300], kind: [u16; 64] }
+
+const MOST: usize = 40;
+/// DBGUID_DEFAULT: the provider's own language, which is SQL.
+const SQL: GUID = GUID::from_u128(0xc8b521fb_5cf3_11ce_ade5_00aa0044773d);
+
+impl Index {
+    pub fn open() -> Result<Self> {
+        unsafe {
+            let make: IDataInitialize = CoCreateInstance(&MSDAINITIALIZE, None, CLSCTX_INPROC_SERVER)?;
+            let mut source = None;
+            make.GetDataSource(None, CLSCTX_INPROC_SERVER.0, w!("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';"), &IDBInitialize::IID, &mut source)?;
+            let source: IDBInitialize = source.ok_or(Error::empty())?.cast()?;
+            source.Initialize()?;
+            Ok(Self(source.cast::<IDBCreateSession>()?.CreateSession(None, &IDBCreateCommand::IID)?.cast()?))
+        }
+    }
+
+    /// Files and folders whose names have a word starting with each word of `q`, newest first.
+    pub fn find(&self, q: &str) -> Result<Vec<Found>> {
+        // Only letters and digits get through, so nothing typed can change the query itself.
+        let words: Vec<String> = q.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(8).map(|w| format!("CONTAINS(System.FileName, '\"{w}*\"')")).collect();
+        if words.is_empty() { return Ok(vec![]) }
+        let sql = format!("SELECT TOP {MOST} System.ItemPathDisplay, System.FileName, System.ItemType, System.DateModified FROM SystemIndex WHERE SCOPE='file:' AND {} ORDER BY System.DateModified DESC", words.join(" AND "));
+        unsafe {
+            let command: ICommandText = self.0.CreateCommand(None, &ICommandText::IID)?.cast()?;
+            command.SetCommandText(&SQL, PCWSTR(wide(&sql).as_ptr()))?;
+            let mut rows = None;
+            command.Execute(None, &IRowset::IID, None, None, Some(&mut rows))?;
+            let rows: IRowset = rows.ok_or(Error::empty())?.cast()?;
+            let access: IAccessor = rows.cast()?;
+            let bind = |n: usize, value: usize, status: usize, kind: DBTYPEENUM, size: usize| DBBINDING {
+                iOrdinal: n, obValue: value, obLength: 0, obStatus: status, pTypeInfo: ManuallyDrop::new(None), pObject: std::ptr::null_mut(), pBindExt: std::ptr::null_mut(),
+                dwPart: (DBPART_VALUE.0 | DBPART_STATUS.0) as u32, dwMemOwner: DBMEMOWNER_CLIENTOWNED.0 as u32, eParamIO: DBPARAMIO_NOTPARAM.0 as u32, cbMaxLen: size, dwFlags: 0, wType: kind.0 as u16, bPrecision: 0, bScale: 0,
+            };
+            let binds = [
+                bind(1, offset_of!(Row, path), offset_of!(Row, path_ok), DBTYPE_WSTR, 2048),
+                bind(2, offset_of!(Row, name), offset_of!(Row, name_ok), DBTYPE_WSTR, 600),
+                bind(3, offset_of!(Row, kind), offset_of!(Row, kind_ok), DBTYPE_WSTR, 128),
+                bind(4, offset_of!(Row, date), offset_of!(Row, date_ok), DBTYPE_DATE, 8),
+            ];
+            let mut how = HACCESSOR::default();
+            access.CreateAccessor(DBACCESSOR_ROWDATA.0 as u32, binds.len(), binds.as_ptr(), size_of::<Row>(), &mut how, None)?;
+            let mut out = vec![];
+            let mut row = Box::new(Row { path_ok: 1, name_ok: 1, kind_ok: 1, date_ok: 1, date: 0., path: [0; 1024], name: [0; 300], kind: [0; 64] });
+            loop {
+                let (mut handle, mut got) = (0usize, 0usize);
+                if rows.GetNextRows(0, 0, &mut got, &mut [&mut handle]).is_err() || got == 0 { break }
+                let read = rows.GetData(handle, how, &mut *row as *mut Row as _);
+                let _ = rows.ReleaseRows(1, &handle, std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut());
+                // Status 0 means the whole value fitted.
+                if read.is_err() || row.path_ok != 0 || row.name_ok != 0 { continue }
+                let kind = if row.kind_ok == 0 { crate::text(&row.kind) } else { String::new() };
+                // Start menu shortcuts would repeat the apps.
+                if kind.eq_ignore_ascii_case(".lnk") { continue }
+                let age = if row.date_ok == 0 { (crate::system::days() - row.date) as f32 } else { 3650. };
+                out.push(Found { path: crate::text(&row.path), name: crate::text(&row.name), folder: kind == "Directory", age });
+            }
+            let _ = access.ReleaseAccessor(how, None);
+            Ok(out)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Reads this PC, so it only runs when asked: cargo test -p platform -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn reads_this_pc() {
+        unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+        let t = std::time::Instant::now();
+        let a = installed();
+        println!("{} apps in {:?}, {} without a name", a.len(), t.elapsed(), a.iter().filter(|x| x.name.is_empty()).count());
+        assert!(a.len() > 10);
+        let t = std::time::Instant::now();
+        let i = Index::open().unwrap();
+        println!("index opened in {:?}", t.elapsed());
+        for q in ["a", "re", "read", "report", "main rs", "it's \"%' --", "qzxqzx"] {
+            let t = std::time::Instant::now();
+            let f = i.find(q).unwrap();
+            let sane = f.iter().all(|x| x.path.to_lowercase().ends_with(&x.name.to_lowercase()) && x.age > -2.);
+            println!("{} letters: {} files, {} folders, {:?}, sane={sane}", q.len(), f.len(), f.iter().filter(|x| x.folder).count(), t.elapsed());
+        }
+    }
+}
