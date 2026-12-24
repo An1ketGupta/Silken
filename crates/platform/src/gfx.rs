@@ -25,6 +25,7 @@ pub struct Scene { pub root: ContainerVisual, _target: DesktopWindowTarget }
 pub struct Gfx {
     pub comp: Compositor,
     device: CompositionGraphicsDevice,
+    d3d: ID3D11DeviceContext,
     write: IDWriteFactory,
     formats: RefCell<HashMap<(Font, u32), IDWriteTextFormat>>,
 }
@@ -36,9 +37,10 @@ impl Gfx {
             let mut d3d = None;
             D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d3d), None, None)?;
             let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-            let d2d = factory.CreateDevice(&d3d.ok_or(Error::from_hresult(HRESULT(-1)))?.cast::<IDXGIDevice>()?)?;
+            let d3d = d3d.ok_or(Error::from_hresult(HRESULT(-1)))?;
+            let d2d = factory.CreateDevice(&d3d.cast::<IDXGIDevice>()?)?;
             let device = comp.cast::<ICompositorInterop>()?.CreateGraphicsDevice(&d2d)?;
-            Ok(Self { comp, device, write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, formats: Default::default() })
+            Ok(Self { comp, device, d3d: d3d.GetImmediateContext()?, write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, formats: Default::default() })
         }
     }
 
@@ -69,6 +71,9 @@ impl Gfx {
             dc.Clear(Some(&color([0.; 4])));
             let done = f(&Canvas { dc, gfx: self });
             it.EndDraw()?;
+            // Direct3D frees what was thrown away only when it flushes. Without this, every drawing that is
+            // replaced before it reaches the screen leaves memory behind for good.
+            self.d3d.Flush();
             done?;
         }
         let b = self.comp.CreateSurfaceBrushWithSurface(&surface)?;

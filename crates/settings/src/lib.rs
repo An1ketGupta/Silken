@@ -82,6 +82,13 @@ const FIRST: u64 = 100;
 
 impl Window {
     pub fn open(g: Rc<Gfx>, control: WinId, theme: Theme, set: Settings, monitor: Monitor, setup: bool, problem: String) -> Result<Self> {
+        let w = Self::build(g, control, theme, set, monitor, setup, problem)?;
+        w.surface.show(true);
+        w.surface.activate();
+        Ok(w)
+    }
+    /// Everything but showing it.
+    fn build(g: Rc<Gfx>, control: WinId, theme: Theme, set: Settings, monitor: Monitor, setup: bool, problem: String) -> Result<Self> {
         let surface = Surface::new(Kind::Window, if setup { "Set up Shell Layer" } else { "Shell Layer Settings" })?;
         let access = Access::new(&surface);
         let scene = g.scene(&surface)?;
@@ -101,8 +108,6 @@ impl Window {
         w.start_focus();
         w.draw()?;
         w.focus_next()?;
-        w.surface.show(true);
-        w.surface.activate();
         Ok(w)
     }
     pub fn id(&self) -> WinId { self.surface.id() }
@@ -561,5 +566,60 @@ impl Painting {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod leaks {
+    use super::*;
+    use platform::window::start;
+
+    /// Lets Windows finish what was started.
+    fn settle(control: WinId, ms: u32) { timer(control, 99, ms); platform::run(|e| !matches!(e, Event::Timer(99))) }
+    /// Private memory of this process, in KB.
+    fn memory() -> i64 {
+        let ask = format!("(Get-Process -Id {}).PrivateMemorySize64 / 1KB", std::process::id());
+        let out = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &ask]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().parse::<f64>().unwrap() as i64
+    }
+
+    /// Makes windows without showing them, and prints how much each kind of part leaves behind.
+    /// cargo test --profile fast -p settings leaks -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn closing_leaves_nothing() {
+        let session = start().unwrap().expect("another copy is running");
+        let (g, control) = (Rc::new(Gfx::new().unwrap()), session.id());
+        let theme = Theme::new(&platform::theme::read(), &Settings::default());
+        let m = platform::shell::monitors()[0];
+        let whole = || {
+            let mut w = Window::build(g.clone(), control, theme.clone(), Settings::default(), m, false, String::new()).unwrap();
+            for p in PAGES { w.act(Act::Go(p.0)).unwrap() }
+        };
+        let window = || drop(Surface::new(Kind::Window, "Leak test").unwrap());
+        let access = || { let s = Surface::new(Kind::Window, "Leak test").unwrap(); drop(Access::new(&s)) };
+        let scene = || { let s = Surface::new(Kind::Window, "Leak test").unwrap(); drop(g.scene(&s).unwrap()) };
+        let on = Surface::new(Kind::Window, "Leak test").unwrap();
+        let (kept, sprite) = (g.scene(&on).unwrap(), g.comp.CreateSpriteVisual().unwrap());
+        kept.root.Children().unwrap().InsertAtTop(&sprite).unwrap();
+        // Each one replaces the last before Windows has shown it.
+        let draw = || for _ in 0..7 { sprite.SetBrush(&g.draw(700., 700., |c| c.text("Some words", Font::Text, 17., [0., 0., 700., 40.], Align::Left, [1.; 4])).unwrap()).unwrap() };
+        let kinds: [(&str, &dyn Fn()); 5] = [("window", &window), ("window and access", &access), ("window and scene", &scene), ("drawing", &draw), ("whole", &whole)];
+        let mut worst: f32 = 0.;
+        for (name, make) in kinds {
+            let round = |n| for _ in 0..n { make(); settle(control, 15) };
+            round(20);
+            settle(control, 1000);
+            let mut at = vec![memory()];
+            // The whole window takes longest to level off.
+            for _ in 0..if name == "whole" { 8 } else { 2 } { round(40); settle(control, 1000); at.push(memory()) }
+            let n = at.len();
+            let each = (at[n - 1] - at[n / 2]) as f32 / (40 * (n - 1 - n / 2)) as f32;
+            println!("{name}: {each:.1} KB each at the end ({at:?} KB)");
+            worst = worst.max(each);
+        }
+        let time = |n: u32, f: &dyn Fn()| (0..n).map(|_| { let t = std::time::Instant::now(); f(); let t = t.elapsed(); settle(control, 15); t }).min().unwrap().as_secs_f32() * 1000.;
+        println!("7 drawings take {:.2} ms, a whole window and its pages {:.1} ms", time(40, &draw), time(20, &whole));
+        assert!(worst < 100., "something leaves {worst} KB behind each time");
     }
 }
