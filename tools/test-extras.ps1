@@ -46,11 +46,15 @@ try {
   $i = Find '*PowerShell*' 'Dock'; Go $i.X $i.Y; [void](Wait-For { Find 'Peek one' '* windows' } 2500); Go 960 420
   Check 'moving away closes them' (Wait-For { -not (Find 'Peek*' '* windows') } 1500)
 
-  # The bar keeps the app's name while a Windows panel is open
-  $name = (Get-Controls | Where-Object { $_.Window -eq 'Top bar' -and $_.Type -eq 'Text' }).Rect
+  # The bar keeps the app's name while our panel or a Windows one is open
+  function Name-Place { (Get-Controls | Where-Object { $_.Window -eq 'Top bar' -and $_.Type -eq 'Text' }).Rect }
+  $name = Name-Place
   $n = Find '*onnected*' 'Top bar'; Go $n.X $n.Y; [Desk]::Click($false)
-  $open = Wait-For { [Desk]::Front() -like 'Quick settings*' }; Start-Sleep -Milliseconds 400
-  $now = (Get-Controls | Where-Object { $_.Window -eq 'Top bar' -and $_.Type -eq 'Text' }).Rect
+  $open = Wait-For { [Desk]::Front() -eq 'Control Center' }; Start-Sleep -Milliseconds 400; $now = Name-Place
+  Check 'app name stays under the Control Center' ($open -and $now -eq $name) "$name -> $now, front $([Desk]::Front())"
+  if ($open) { [Desk]::Keys(0x1B) }; Check 'and Esc gives the app the keyboard back' (Wait-For { [Desk]::Front() -eq 'Peek one' }) ([Desk]::Front())
+  $n = Find "*$((Get-Date).ToString('d MMM'))*" 'Top bar'; Go $n.X $n.Y; [Desk]::Click($false)
+  $open = Wait-For { [Desk]::Front() -like 'Notification Cent*' }; Start-Sleep -Milliseconds 400; $now = Name-Place
   Check 'app name stays under a Windows panel' ($open -and $now -eq $name) "$name -> $now, front $([Desk]::Front())"
   [Desk]::EscPanel(); Start-Sleep -Milliseconds 500
   Stop-Process -Id $w.Id
