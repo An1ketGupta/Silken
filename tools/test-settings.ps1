@@ -31,7 +31,6 @@ try {
   # Settings, from the keyboard
   Start-Process $Exe "--data `"$data`""; Check 'starting it again shows the settings' (Wait-For { Find 'General' 'TabItem' } 4000)
   Check 'in front' (Wait-For { [Desk]::Front() -eq $title }) ([Desk]::Front())
-  $opened = (Get-Usage).PrivateMB
   Check 'its window is in the dock' (Wait-For { Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -like 'Shell Layer*' } } 4000)
   foreach ($p in 'Dock', 'Top bar', 'Launcher', 'Appearance', 'About') { Press 0x28; Check "Down shows $p" (Wait-For { Get-Controls | Where-Object { $_.Window -eq $title -and $_.Name -eq $p -and $_.Type -notin 'TabItem', 'Button' } }); Photo "settings-$($p -replace ' ', '-')" }
   1..5 | ForEach-Object { Press 0x26 }; Check 'and Up goes back' (Wait-For { (Focused) -eq 'General' }) (Focused); Photo 'settings-General'
@@ -61,7 +60,18 @@ try {
   Click-On 'Teal' 'RadioButton'; Check 'an accent applies at once' (Wait-For { Setting 'accent = "#0B7A75"' }); [void][Desk]::Calm(8000)
   Press @(0x12, 0x73); Check 'Alt+F4 closes only the window' ((Wait-For { [Desk]::FindWindowW('ShellLayer.Surface', $title) -eq 0 }) -and -not $Shell.HasExited)
   Check 'and leaves the dock' (Wait-For { -not (Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -like 'Shell Layer*' }) } 4000)
-  Start-Sleep 2; $m = (Get-Usage).PrivateMB; Check 'its memory is freed' ($m -lt $opened + 3) "$opened then $m MB"; "     memory $opened MB while open, $m MB after closing"
+  # By now everything has been used once, so from here only a leak can make memory grow. One reading can be off by a megabyte or so.
+  function Settled { Start-Sleep -Milliseconds 1500; (Get-Usage).PrivateMB }
+  $closed = @(Settled); $open = @()
+  foreach ($round in 1..5) {
+    Start-Process $Exe "--data `"$data`""; if (-not (Wait-For { [Desk]::Front() -eq $title } 4000)) { throw 'Settings did not open again' }
+    1..5 | ForEach-Object { Press 0x28 } # Every page
+    if ($round -eq 5) { $open += Settled }
+    Press @(0x12, 0x73); [void](Wait-For { [Desk]::FindWindowW('ShellLayer.Surface', $title) -eq 0 })
+    if ($round -in 1, 5) { $closed += Settled }
+  }
+  Check 'opening it again and again leaves nothing behind' ($closed[2] -lt $closed[1] + 2) "$closed MB"
+  "     memory after closing: $($closed[0]) MB, then $($closed[1]) after one more round and $($closed[2]) after five; $($open[0]) MB while open"
 } finally { Stop-Shell; Remove-Item 'HKCU:\Software\ShellLayerTest' -Recurse -ErrorAction SilentlyContinue }
 Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000)
 Check 'the desktop is as it was' ([Desk]::Taskbar() -eq $bar -and [Desk]::Work() -eq $work) "$([Desk]::Taskbar()) $([Desk]::Work())"

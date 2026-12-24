@@ -28,9 +28,9 @@ As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is 
 | Frames while hovering | 60 per second, none of 600 late, 99% within 19.1 ms | 99% under 16.7 ms |
 | Memory over 4 equal rounds of heavy use | Level at 12 MB | Under 5 MB growth in 24 hours |
 | Program size | 1.5 MB | 15 MB |
-| Launcher shortcut to visible (test build) | 13-15 ms over 5 tries | 100 ms |
-| Launcher work per key press (test build) | At most 3.4 ms | 50 ms |
-| Memory after using dock, bar and launcher (test build) | 22 MB | 60 MB |
+| Launcher shortcut to visible | 7-13 ms over 5 tries | 100 ms |
+| Launcher work per key press | At most 7.1 ms | 50 ms |
+| Memory after using dock, bar and launcher | 23 MB | 60 MB |
 | Mute to bar update | 0.3 s | 1 s |
 | New track to bar update | Under 0.3 s | 1 s |
 
@@ -40,18 +40,16 @@ Measured on one PC with 24 GB of memory, not the 8 GB PC the limits describe. At
 
 When screen space is reserved or released, Windows freezes every window for about half a second, sometimes over a second. A bare script without our app causes the same freeze, so we can't avoid it. It happens at start, on exit, and when the dock moves or its auto-hide changes.
 
-| Desktop suite, 24 December 2026 | Result |
+| Desktop suite, 24 December 2026 | Result on M3 combined with the M4 branch, release build |
 |---|---|
-| `test-dock`, `test-bar`, `test-looks`, `test-safety`, `test-media` | All 65 checks pass on the build before the last change to file drops |
-| `test-extras` | All 12 pass on the latest build |
-| `test-status` | All 4 pass on the build before the last change to file drops |
-| `test-launcher` | 24 of 25 pass. Once, the keyboard did not return to the app before; fixed but not run again |
-| `test-settings` | The first 21 checks pass, including its window in the dock. Then a click target was not found and the test ended. An earlier run passed 32 of 34 |
-| `test-bar`, repeated on the M3 build | 17 of 18 pass. In the other, another program's window took the keyboard, which rightly closed the restart question |
+| `test-launcher`, `test-dock`, `test-bar`, `test-looks`, `test-safety`, `test-extras` | All 97 checks pass (25, 21, 18, 6, 13 and 14) |
+| `test-settings` | 35 of 36 pass. The memory check failed: 19 MB just after opening, 24 MB after closing at the end. It compared unlike moments, so it now opens and closes Settings five more times and looks for growth. That has not run yet |
+| `test-status` | 1 check passed, then the mouse was moved. Last full pass was before M3 |
+| `test-media` | Not run since before M3 |
 
 **Still open**
 
-- M3: complete runs of `test-launcher`, `test-settings`, `test-dock`, `test-bar`, `test-looks`, `test-safety`, `test-extras`, `test-status` and `test-media` on the latest build. Launcher, settings and bar have each finished once on an earlier M3 build, and the others have not
+- M3: whether closing Settings frees all its memory, complete runs of `test-status` and `test-media`, and Narrator
 - No test covers icons moving under a file held still over the dock. Drops are refused then until the pointer moves
 - M0: trying Muelle and MyDockFinder
 - M1: a week of daily use
