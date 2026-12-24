@@ -13,7 +13,7 @@ try {
   Check 'right dock is below the bar' ($dock -and ($dock.Y | Measure-Object -Minimum).Minimum -gt ($bar.Y | Measure-Object -Maximum).Maximum)
 } finally { Stop-Shell }
 Remove-Item "$d\settings.toml"
-$script:Shell = Start-Process $Exe "--split --data `"$d`"" -PassThru; Start-Sleep -Milliseconds 600; [void][Desk]::Calm(8000)
+$script:Shell = Start-Process $Exe "--no-setup --split --data `"$d`"" -PassThru; Start-Sleep -Milliseconds 600; [void][Desk]::Calm(8000)
 try {
   $m = @(Get-Controls | Where-Object Name -eq 'Main menu')
   Check 'one bar per monitor' ($m.Count -eq 2) $m.Count
@@ -25,7 +25,7 @@ try {
   [Desk]::Shot(0, 0, 1920, 400, "$Root\scratch\split.png"); [Desk]::Keys(0x1B)
 } finally { Stop-Shell }
 # High contrast colours without animations. Windows' own theme isn't touched.
-$script:Shell = Start-Process $Exe "--look contrast,still --data `"$d`"" -PassThru; Start-Sleep -Milliseconds 600; [void][Desk]::Calm(8000)
+$script:Shell = Start-Process $Exe "--no-setup --look contrast,still --data `"$d`"" -PassThru; Start-Sleep -Milliseconds 600; [void][Desk]::Calm(8000)
 try {
   $r = Get-Controls | Where-Object Name -like 'Recycle Bin*' | Select-Object -First 1
   [Desk]::Glide(960, 500, $r.X, $r.Y, 12); Start-Sleep -Milliseconds 300

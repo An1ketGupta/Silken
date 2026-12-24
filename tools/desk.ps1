@@ -67,7 +67,7 @@ if (-not $global:DeskReady) {
 [void][Desk]::Calm(8000) # The test before this one may have just closed the app.
 $Root = Split-Path $PSScriptRoot
 $Exe = if ($env:SHELL_EXE) { $env:SHELL_EXE } else { "$Root\target\$(if ($env:SHELL_PROFILE) { $env:SHELL_PROFILE } else { 'fast' })\shell-layer.exe" }
-function Start-Shell([string]$Data = "$Root\scratch\data") { $script:Shell = Start-Process $Exe "--data `"$Data`"" -PassThru; [void][Desk]::WaitVisible('Dock picture', 5000); Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000) }
+function Start-Shell([string]$Data = "$Root\scratch\data") { $script:Shell = Start-Process $Exe "--no-setup --data `"$Data`"" -PassThru; [void][Desk]::WaitVisible('Dock picture', 5000); Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000) }
 function Stop-Shell { Start-Process $Exe '--quit' -Wait; if (-not $Shell.WaitForExit(3000)) { 'did not exit in time'; Stop-Process -Id $Shell.Id } }
 # Buttons and menu items our process exposes, with screen rectangles.
 function Get-Controls {

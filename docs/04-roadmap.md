@@ -17,7 +17,7 @@ Control Center and the window overview come before the first sale because a [fre
 
 ## Progress
 
-As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
+As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. The launcher, settings and first-run setup (M3) are also built and pass the offline checks, but have not been run on screen yet. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
 
 | Measured on the release build | Result | Limit |
 |---|---|---|
@@ -45,6 +45,7 @@ When screen space is reserved or released, Windows freezes every window for abou
 
 **Still open**
 
+- M3: running `test-launcher` and `test-settings`, checking the look, measuring launcher speed and memory, and repeating the older suites, because shared code changed
 - No test covers icons moving under a file held still over the dock. Drops are refused then until the pointer moves
 - M0: trying Muelle and MyDockFinder
 - M1: a week of daily use

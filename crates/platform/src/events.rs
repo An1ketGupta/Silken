@@ -1,4 +1,4 @@
-use shell_core::apps::{App, Window};
+use shell_core::{apps::{App, Window}, search::Found, shortcut::Shortcut};
 use std::collections::VecDeque;
 use std::sync::{Mutex, atomic::{AtomicU32, Ordering}};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
@@ -8,7 +8,14 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub type WinId = isize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key { Left, Right, Up, Down, Home, End, Enter, Escape, Menu, Tab }
+pub enum Key { Left, Right, Up, Down, Home, End, Enter, Escape, Menu, Tab, Back, Delete, SelectAll, Copy, Cut, Paste }
+
+/// What an assistive tool asked a control to become.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value { Text(String), Number(f64), Step(i32) }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct With { pub shift: bool, pub ctrl: bool }
 
 #[derive(Debug)]
 pub enum Event {
@@ -18,7 +25,18 @@ pub enum Event {
     Down { win: WinId, x: i32, y: i32 },
     Up { win: WinId, x: i32, y: i32 },
     RightUp { win: WinId, x: i32, y: i32 },
-    Key { win: WinId, key: Key },
+    /// `with` tells which of Shift and Ctrl were down.
+    Key { win: WinId, key: Key, with: With },
+    /// Text from the keyboard or an input method, in a window that is `Keys::Typing`.
+    Typed { win: WinId, text: String },
+    /// A combination pressed in a window that is `Keys::Recording`. None if it can't be a shortcut.
+    Combo { win: WinId, shortcut: Option<Shortcut> },
+    /// Wheel turns, upwards positive.
+    Wheel { win: WinId, by: f32 },
+    /// The close button or Alt+F4. The window is still there.
+    Close { win: WinId },
+    /// A titled window moved to a screen with different scaling.
+    Rescaled { win: WinId, scale: f32 },
     Deactivated { win: WinId },
     /// Files are being dragged over a window that accepts them.
     DragOver { win: WinId, x: i32, y: i32 },
@@ -28,6 +46,7 @@ pub enum Event {
     ClockChanged,
     /// An assistive tool acted on a control.
     Access { win: WinId, id: u64, focus: bool },
+    Set { win: WinId, id: u64, value: Value },
     /// Top-level windows changed; ask the worker for a new list.
     WindowsChanged,
     WindowList(Vec<Window>),
@@ -41,6 +60,13 @@ pub enum Event {
     Hotkey(i32),
     Icon { app: App, size: u32, pixels: Vec<u8> },
     Status(crate::status::Status),
+    Startup(crate::startup::Startup),
+    /// Answers for the launcher.
+    Apps(Vec<App>),
+    Found { query: String, files: Vec<Found> },
+    Picture { key: String, size: u32, pixels: Vec<u8> },
+    /// The program was started again while running.
+    ShowSettings,
     Quit,
 }
 

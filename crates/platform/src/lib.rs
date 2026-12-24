@@ -4,17 +4,20 @@
 //! and [`run`] hands events over one at a time, so features never see re-entrancy.
 pub mod access;
 pub mod apps;
+pub mod clipboard;
 pub mod events;
 pub mod files;
+pub mod finder;
 pub mod gfx;
 pub mod shell;
+pub mod startup;
 pub mod status;
 pub mod system;
 pub mod theme;
 pub mod window;
 pub mod worker;
 
-pub use events::{Event, Key, WinId, run};
+pub use events::{Event, Key, Value, WinId, With, run};
 pub use shell_core::fullscreen::Rect;
 pub use windows::Foundation as foundation;
 pub use windows::UI::Composition as comp;

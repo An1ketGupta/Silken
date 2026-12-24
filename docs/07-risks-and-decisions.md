@@ -57,5 +57,10 @@
 | 2026-12-24 | Draw first, then reserve screen space on a separate thread | Windows freezes every window for about half a second when reserved space changes | Confirmed by measurement |
 | 2026-12-24 | Open dropped files in Store apps through the Windows "Open with" list | Direct activation fails for Store apps such as Paint. Files an app doesn't support are ignored | Proposed |
 | 2026-12-24 | Window previews are on by default, with a switch in the dock's menu | Same live pictures as the taskbar, and no extra memory was measured | Proposed |
+| 2026-12-24 | Keep the last list of installed apps on disk and refresh it in the background | Windows took between 1 and 11 seconds to list 228 apps | Confirmed by measurement |
+| 2026-12-24 | Launcher history is a readable text file, `history.toml` | Same format as the other files, and the user can see what is kept | Proposed |
+| 2026-12-24 | The user picks the web search engine: Google (default), Bing or DuckDuckGo | Windows has no supported way to ask which one the browser uses | Proposed |
+| 2026-12-24 | Settings is an ordinary window, and starting the program again opens it | Works with Alt+Tab and Narrator like any app, and is a way in if the dock and bar are off | Proposed |
+| 2026-12-24 | Pieces only redraw and ask for screen space when something they use changed | Each request freezes all windows for half a second, which would make Settings unpleasant | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

@@ -1,0 +1,262 @@
+//! What the launcher finds, and in which order.
+use crate::{apps::App, calc, pages::PAGES};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Open {
+    Copy(String),
+    App(App),
+    Page(&'static str),
+    File { path: String, folder: bool },
+    Web(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hit { pub open: Open, pub name: String, pub detail: String }
+
+impl Hit {
+    /// Stays the same while the list around it changes.
+    pub fn id(&self) -> String {
+        match &self.open {
+            Open::Copy(_) => "calc".into(),
+            Open::App(a) => format!("app:{}", a.key),
+            Open::Page(p) => (*p).into(),
+            Open::File { path, .. } => format!("file:{}", path.to_lowercase()),
+            Open::Web(_) => "web".into(),
+        }
+    }
+}
+
+/// A file or folder from the Windows index. `age` is in days since it last changed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found { pub path: String, pub name: String, pub folder: bool, pub age: f32 }
+
+/// How often each result was opened. Kept only on this PC.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct History { used: BTreeMap<String, Use> }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Use { score: f32, day: u32 }
+
+/// Days after which an old visit counts half.
+const HALF: f32 = 30.;
+const MOST: usize = 300;
+
+impl History {
+    fn now(&self, id: &str, day: u32) -> f32 {
+        self.used.get(id).filter(|u| u.score.is_finite()).map_or(0., |u| u.score * 0.5f32.powf(day.saturating_sub(u.day) as f32 / HALF))
+    }
+    pub fn note(&mut self, id: &str, day: u32) {
+        let score = self.now(id, day) + 1.;
+        self.used.insert(id.into(), Use { score, day });
+        while self.used.len() > MOST {
+            let least = self.used.keys().min_by(|a, b| self.now(a, day).total_cmp(&self.now(b, day))).unwrap().clone();
+            self.used.remove(&least);
+        }
+    }
+    /// Enough to lift a favourite over a slightly better match, but not over an exact name.
+    fn bonus(&self, id: &str, day: u32) -> f32 { (12. * self.now(id, day).ln_1p()).min(30.) }
+}
+
+/// Text as part of a web address.
+pub fn encode(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// Lower case, with common accents removed, so "cafe" finds "Café".
+fn fold(s: &str) -> String {
+    s.chars().flat_map(char::to_lowercase).map(|c| match c {
+        'à'..='å' => 'a', 'ç' => 'c', 'è'..='ë' => 'e', 'ì'..='ï' => 'i', 'ñ' => 'n', 'ò'..='ö' | 'ø' => 'o', 'ù'..='ü' => 'u', 'ý' | 'ÿ' => 'y', _ => c,
+    }).collect()
+}
+
+/// Splits "OneNote for Windows10" into one, note, for, windows, 10.
+fn words(s: &str) -> Vec<String> {
+    let (mut out, mut word, mut last) = (vec![], String::new(), ' ');
+    for c in s.chars() {
+        let starts = !c.is_alphanumeric() || (c.is_uppercase() && last.is_lowercase()) || (c.is_numeric() != last.is_numeric() && last.is_alphanumeric());
+        if starts && !word.is_empty() { out.push(fold(&std::mem::take(&mut word))) }
+        if c.is_alphanumeric() { word.push(c) }
+        last = c;
+    }
+    if !word.is_empty() { out.push(fold(&word)) }
+    out
+}
+
+/// Whether `q` is the start of `word`, allowing one mistake, or two in long words.
+/// A mistake is a wrong, missing, extra or swapped letter.
+fn nearly_starts(q: &[char], word: &[char]) -> bool {
+    let most = match q.len() { 0..=3 => return false, 4..=7 => 1, _ => 2 };
+    if word.len() + most < q.len() { return false }
+    let word = &word[..word.len().min(q.len() + most)];
+    let mut rows = vec![(0..=word.len()).collect::<Vec<usize>>()];
+    for i in 1..=q.len() {
+        let mut row = vec![i];
+        for j in 1..=word.len() {
+            let mut d = (rows[i - 1][j - 1] + (q[i - 1] != word[j - 1]) as usize).min(rows[i - 1][j] + 1).min(row[j - 1] + 1);
+            if i > 1 && j > 1 && q[i - 1] == word[j - 2] && q[i - 2] == word[j - 1] { d = d.min(rows[i - 2][j - 2] + 1) }
+            row.push(d);
+        }
+        rows.push(row);
+    }
+    rows[q.len()].iter().min().is_some_and(|d| *d <= most)
+}
+
+/// A search, prepared once and compared with many names.
+struct Query { whole: String, words: Vec<String> }
+
+impl Query {
+    fn new(q: &str) -> Self { let whole = fold(q.trim()); Self { words: whole.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(Into::into).collect(), whole } }
+
+    /// How well a name fits, from 0 to 90, or 130 for the exact name.
+    fn score(&self, name: &str) -> Option<f32> {
+        let (full, q) = (fold(name), self.whole.as_str());
+        if q.is_empty() { return None }
+        // Among equal matches, shorter names come first.
+        let short = (full.chars().count() as f32 * 0.1).min(5.);
+        // Beyond the reach of any favourite.
+        if full == q { return Some(130.) }
+        if full.starts_with(q) { return Some(90. - short) }
+        if self.words.is_empty() { return full.contains(q).then_some(55. - short) }
+        let names = words(name);
+        // Each typed word must start a different word of the name, in any order.
+        let all = |fits: &dyn Fn(&str, &str) -> bool| {
+            let mut left: Vec<&String> = names.iter().collect();
+            self.words.iter().all(|w| left.iter().position(|n| fits(w, n)).map(|i| left.remove(i)).is_some())
+        };
+        if all(&|w, n| n.starts_with(w)) { return Some(75. - short) }
+        let initials: String = names.iter().filter_map(|w| w.chars().next()).collect();
+        if q.chars().count() > 1 && initials.starts_with(q) { return Some(70. - short) }
+        if q.chars().count() > 1 && full.contains(q) { return Some(55. - short) }
+        let joined: Vec<char> = names.concat().chars().collect();
+        let near = |w: &str, n: &str| n.starts_with(w) || nearly_starts(&w.chars().collect::<Vec<_>>(), &n.chars().collect::<Vec<_>>());
+        if all(&near) || nearly_starts(&q.chars().filter(|c| c.is_alphanumeric()).collect::<Vec<_>>(), &joined) { return Some(40. - short) }
+        None
+    }
+}
+
+/// Most results of each kind. The calculator and web search add one each.
+const APPS: usize = 4;
+const SETTINGS: usize = 2;
+
+fn best<T>(all: impl Iterator<Item = (f32, T)>, most: usize) -> Vec<T> {
+    let mut v: Vec<_> = all.collect();
+    v.sort_by(|a, b| b.0.total_cmp(&a.0));
+    v.into_iter().take(most).map(|x| x.1).collect()
+}
+
+/// Everything that is known at once, before the file index answers.
+pub fn instant(q: &str, apps: &[App], history: &History, day: u32) -> Vec<Hit> {
+    let text = q.trim();
+    if text.is_empty() { return vec![] }
+    let query = Query::new(text);
+    let mut out = vec![];
+    if let Some(a) = calc::answer(text) { out.push(Hit { open: Open::Copy(a.copy), name: format!("= {}", a.shown), detail: "Enter to copy".into() }) }
+    out.extend(best(apps.iter().filter_map(|a| Some((query.score(&a.name)?, a))).map(|(s, a)| {
+        let h = Hit { name: a.name.clone(), detail: "App".into(), open: Open::App(a.clone()) };
+        (s + history.bonus(&h.id(), day), h)
+    }), APPS));
+    out.extend(best(PAGES.iter().filter_map(|p| {
+        // Extra words count for less than the page's own name, and need three letters.
+        let extra = || (query.whole.len() > 2 && query.words.iter().all(|w| p.words.split(' ').chain(p.name.split(' ')).any(|x| fold(x).starts_with(w)))).then_some(35.);
+        let s = query.score(p.name).filter(|s| *s > 50. || query.whole.len() > 3).or_else(extra)?;
+        Some((s + history.bonus(p.address, day), Hit { name: p.name.into(), detail: "Windows settings".into(), open: Open::Page(p.address) }))
+    }), SETTINGS));
+    out.push(Hit { name: format!("Search the web for \u{201C}{text}\u{201D}"), detail: "Default browser".into(), open: Open::Web(text.into()) });
+    out
+}
+
+/// Adds up to `most` files. They go below everything but the web search, or below that too
+/// if it is `chosen`, so the result the user is on never moves.
+pub fn with_files(q: &str, mut hits: Vec<Hit>, files: &[Found], history: &History, day: u32, chosen: Option<&str>, most: usize) -> Vec<Hit> {
+    let query = Query::new(q);
+    let more = best(files.iter().filter_map(|f| {
+        let s = query.score(&f.name)?;
+        let folder = std::path::Path::new(&f.path).parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let h = Hit { name: f.name.clone(), detail: folder, open: Open::File { path: f.path.clone(), folder: f.folder } };
+        Some((s + history.bonus(&h.id(), day) + 10. * 0.5f32.powf(f.age.max(0.) / HALF), h))
+    }), most);
+    let web = hits.iter().position(|h| matches!(h.open, Open::Web(_))).unwrap_or(hits.len());
+    let at = if chosen == Some("web") { hits.len() } else { web };
+    hits.splice(at..at, more);
+    hits
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn apps() -> Vec<App> {
+        ["Google Chrome", "Visual Studio Code", "Notepad", "Notepad++", "Paint", "OneNote", "Calculator", "Word", "WordPad", "Café Player", "Settings", "Windows Terminal"].iter().map(|n| App::new(n, Some(n), None)).collect()
+    }
+    fn names(q: &str, h: &History) -> Vec<String> { instant(q, &apps(), h, 100).into_iter().filter(|x| matches!(x.open, Open::App(_))).map(|x| x.name).collect() }
+    fn first(q: &str) -> String { names(q, &History::default()).first().cloned().unwrap_or_default() }
+
+    #[test]
+    fn finds_apps_the_way_people_type() {
+        for (q, a) in [
+            ("chr", "Google Chrome"), ("CHROME", "Google Chrome"), ("vsc", "Visual Studio Code"), ("code", "Visual Studio Code"), ("studio vis", "Visual Studio Code"), ("note", "Notepad"), ("notepad+", "Notepad++"),
+            ("word", "Word"), ("cafe", "Café Player"), ("onenote", "OneNote"), ("one note", "OneNote"), ("t", "Windows Terminal"),
+        ] { assert_eq!(first(q), a, "{q}") }
+    }
+    #[test]
+    fn web_addresses_are_safe() { assert_eq!(encode("a b&c=é?"), "a%20b%26c%3D%C3%A9%3F") }
+    #[test]
+    fn small_typos_are_forgiven() {
+        for (q, a) in [("chrmoe", "Google Chrome"), ("chrom3", "Google Chrome"), ("notpad", "Notepad"), ("noteepad", "Notepad"), ("claculator", "Calculator"), ("terminl", "Windows Terminal"), ("visul stduio", "Visual Studio Code")] { assert_eq!(first(q), a, "{q}") }
+        for q in ["pqint3d", "xyz", "zzzzzz", "wrod3x"] { assert_eq!(first(q), "", "{q}") }
+    }
+    #[test]
+    fn favourites_rise_but_exact_names_win() {
+        let mut h = History::default();
+        for _ in 0..5 { h.note("app:notepad++", 100) }
+        assert_eq!(names("note", &h)[0], "Notepad++");
+        assert_eq!(names("notepad", &h)[0], "Notepad");
+        assert!(h.now("app:notepad++", 160) < h.now("app:notepad++", 100) / 3.);
+    }
+    #[test]
+    fn history_stays_small_and_survives_saving() {
+        let mut h = History::default();
+        for i in 0..400 { h.note(&format!("file:c:\\a \"b\"\\{i}.txt"), i) }
+        assert!(h.used.len() == MOST && h.now("file:c:\\a \"b\"\\399.txt", 399) == 1.);
+        assert_eq!(toml::from_str::<History>(&toml::to_string(&h).unwrap()).unwrap(), h);
+    }
+    #[test]
+    fn order_and_the_web_as_a_last_resort() {
+        let h = History::default();
+        let kinds = |q| instant(q, &apps(), &h, 0).iter().map(|x| match x.open { Open::Copy(_) => 'c', Open::App(_) => 'a', Open::Page(_) => 'p', Open::File { .. } => 'f', Open::Web(_) => 'w' }).collect::<String>();
+        assert_eq!(kinds("2+2"), "cw");
+        assert_eq!(kinds("qqqq"), "w");
+        assert_eq!(kinds("  "), "");
+        assert_eq!(kinds("blu"), "ppw");
+    }
+    #[test]
+    fn settings_pages_by_name_and_by_meaning() {
+        let page = |q: &str| instant(q, &[], &History::default(), 0)[0].name.clone();
+        for (q, p) in [("wifi", "Wi-Fi"), ("wi-fi", "Wi-Fi"), ("brightness", "Display"), ("uninstall", "Installed apps"), ("dark mode", "Colours"), ("blutooth", "Bluetooth and devices"), ("update", "Windows Update")] { assert_eq!(page(q), p, "{q}") }
+    }
+    #[test]
+    fn late_files_never_move_the_chosen_result() {
+        let h = History::default();
+        let f = |n: &str, age| Found { path: format!("C:\\Work\\{n}"), name: n.into(), folder: false, age };
+        let files = [f("old report.txt", 900.), f("report.docx", 1.), f("unrelated.txt", 0.)];
+        let base = instant("report", &apps(), &h, 0);
+        let names = |v: Vec<Hit>| v.into_iter().map(|x| x.name).collect::<Vec<_>>();
+        assert_eq!(names(with_files("report", base.clone(), &files, &h, 0, None, 4))[..2], ["report.docx", "old report.txt"]);
+        let web = with_files("report", base, &files, &h, 0, Some("web"), 1);
+        assert!(web.len() == 2 && web[0].id() == "web" && web[1].detail == "Work");
+    }
+    #[test]
+    fn fast_with_many_apps() {
+        let many: Vec<App> = (0..1000).map(|i| App::new(&format!("Some Application Number {i}"), None, None)).collect();
+        let run = || {
+            let t = std::time::Instant::now();
+            for q in ["a", "aplication", "number 77", "zzzzzzzz"] { instant(q, &many, &History::default(), 0); }
+            t.elapsed()
+        };
+        // The best of a few, because another program can take the processor during any one of them.
+        let best = (0..5).map(|_| run()).min().unwrap();
+        assert!(best.as_millis() < 400, "{best:?}");
+    }
+}

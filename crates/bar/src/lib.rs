@@ -26,10 +26,10 @@ const MARGIN: f32 = 8.;
 const ICON: f32 = 16.;
 const TEXT: f32 = 13.;
 
-pub enum Request { Settings(Settings), Exit }
+pub enum Request { Settings(Settings), OpenSettings, OpenLauncher, Exit }
 
 #[derive(Clone)]
-enum Act { Dock, AllMonitors, NowPlaying, WindowsSettings, Ask(Power), Do(Power), Exit, Nothing }
+enum Act { Search, Settings, Dock, AllMonitors, NowPlaying, WindowsSettings, Ask(Power), Do(Power), Exit, Nothing }
 
 struct Button { part: Part, label: String, left: f32, right: f32 }
 
@@ -87,6 +87,8 @@ impl Bar {
     pub fn requests(&mut self) -> Vec<Request> { std::mem::take(&mut self.out) }
 
     pub fn update(&mut self, theme: Theme, set: Settings, monitors: &[Monitor]) -> Result<()> {
+        let wanted = if set.bar.all_monitors { monitors.len() } else { 1 };
+        if self.theme == theme && self.set.bar == set.bar && self.strips.len() == wanted && self.strips.iter().zip(monitors).all(|(s, m)| s.monitor.same(m)) { self.set = set; return Ok(()) }
         if set.bar.now_playing != self.set.bar.now_playing { self.watch.show_media(set.bar.now_playing) }
         (self.theme, self.set, self.menu, self.focus) = (theme, set, None, None);
         self.build(monitors)
@@ -178,9 +180,10 @@ impl Bar {
             Event::Access { id, focus, .. } if id > 0 && (id as usize) <= s.buttons.len() => {
                 if focus { s.light(&self.g, &self.theme, Some(id as usize - 1), true)? } else { self.press(i, id as usize - 1, true)? }
             }
-            Event::Key { key, .. } if self.focus == Some(i) => {
+            Event::Key { key, with, .. } if self.focus == Some(i) => {
                 let (n, at) = (s.buttons.len(), s.lit.unwrap_or(0));
                 match key {
+                    Key::Tab if with.shift => s.light(&self.g, &self.theme, Some((at + n - 1) % n), true)?,
                     Key::Right | Key::Tab => s.light(&self.g, &self.theme, Some((at + 1) % n), true)?,
                     Key::Left => s.light(&self.g, &self.theme, Some((at + n - 1) % n), true)?,
                     Key::Home => s.light(&self.g, &self.theme, Some(0), true)?,
@@ -210,7 +213,9 @@ impl Bar {
 
     fn main_menu(&mut self, strip: usize, keyboard: bool) -> Result<()> {
         let b = &self.set.bar;
-        let mut rows = vec![Row::check("Show dock", self.set.dock.enabled, Act::Dock), Row::check("Show what's playing", b.now_playing, Act::NowPlaying), Row::check("Show bar on all monitors", b.all_monitors, Act::AllMonitors)];
+        let mut rows = vec![Row::new("Settings", Act::Settings), Row::Line];
+        if self.set.launcher.enabled { rows.insert(0, Row::new("Search", Act::Search)) }
+        rows.extend([Row::check("Show dock", self.set.dock.enabled, Act::Dock), Row::check("Show what's playing", b.now_playing, Act::NowPlaying), Row::check("Show bar on all monitors", b.all_monitors, Act::AllMonitors)]);
         rows.extend([
             Row::Line, Row::new("Windows Settings", Act::WindowsSettings), Row::Line,
             Row::new("Lock", Act::Do(Power::Lock)), Row::new("Sleep", Act::Do(Power::Sleep)), Row::new("Restart...", Act::Ask(Power::Restart)), Row::new("Shut down...", Act::Ask(Power::ShutDown)),
@@ -233,6 +238,8 @@ impl Bar {
     fn act(&mut self, a: Act) -> Result<()> {
         let mut s = self.set.clone();
         match a {
+            Act::Search => { self.out.push(Request::OpenLauncher); return Ok(()) }
+            Act::Settings => { self.out.push(Request::OpenSettings); return Ok(()) }
             Act::Dock => s.dock.enabled ^= true,
             Act::AllMonitors => s.bar.all_monitors ^= true,
             Act::NowPlaying => s.bar.now_playing ^= true,
@@ -351,10 +358,10 @@ impl Strip {
 
     fn tell(&mut self) {
         let s = self.monitor.scale;
-        let c: Vec<_> = self.buttons.iter().enumerate().map(|(i, b)| Control {
-            id: i as u64 + 1, label: b.label.clone(), role: if b.part == Part::Name { Role::Label } else { Role::Button },
-            rect: Rect::new(b.left as i32, (MARGIN * s) as i32, b.right as i32, ((MARGIN + HEIGHT) * s) as i32),
-        }).collect();
+        let c: Vec<_> = self.buttons.iter().enumerate().map(|(i, b)| Control::new(
+            i as u64 + 1, b.label.clone(), if b.part == Part::Name { Role::Label } else { Role::Button },
+            Rect::new(b.left as i32, (MARGIN * s) as i32, b.right as i32, ((MARGIN + HEIGHT) * s) as i32),
+        )).collect();
         self.access.set("Top bar", Role::Toolbar, &c, self.lit.map_or(0, |i| i as u64 + 1));
     }
 

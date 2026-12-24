@@ -9,6 +9,7 @@
       <uap:VisualElements DisplayName="Shell Layer (local test)" Description="Local test package" BackgroundColor="transparent" Square150x150Logo="logo.png" Square44x44Logo="logo.png" />
       <Extensions>
         <uap5:Extension Category="windows.appExecutionAlias"><uap5:AppExecutionAlias><uap5:ExecutionAlias Alias="shell-layer-test.exe" /></uap5:AppExecutionAlias></uap5:Extension>
+        <uap5:Extension Category="windows.startupTask"><uap5:StartupTask TaskId="ShellLayerStartup" Enabled="false" DisplayName="Shell Layer (local test)" /></uap5:Extension>
       </Extensions>
     </Application>
   </Applications>

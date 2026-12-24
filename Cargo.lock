@@ -41,8 +41,10 @@ version = "0.1.0"
 dependencies = [
  "bar",
  "dock",
+ "launcher",
  "platform",
  "serde",
+ "settings",
  "shell-core",
  "ui",
 ]
@@ -94,6 +96,15 @@ checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown",
+]
+
+[[package]]
+name = "launcher"
+version = "0.1.0"
+dependencies = [
+ "platform",
+ "shell-core",
+ "ui",
 ]
 
 [[package]]
@@ -163,6 +174,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "settings"
+version = "0.1.0"
+dependencies = [
+ "platform",
+ "shell-core",
+ "ui",
 ]
 
 [[package]]

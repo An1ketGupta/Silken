@@ -1,0 +1,76 @@
+# Opening the launcher, searching, choosing and closing it. Types on the keyboard and moves the mouse.
+. "$PSScriptRoot\desk.ps1"
+$data = "$Root\scratch\test-launcher"; Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $data | Out-Null
+# Starts with a list of apps, as on every run but the very first. Making one can take Windows ten seconds.
+"[[apps]]`nkey = 'charmap'`nname = 'Character Map'`nexe = '$env:SystemRoot\System32\charmap.exe'" | Set-Content "$data\apps.toml" -Encoding ascii
+$script:fail = 0
+function Check($n, $ok, $d = '') { if ($ok) { "PASS $n" } else { $script:fail++; "FAIL $n $d" } }
+function Wait-For([scriptblock]$t, [int]$ms = 3000) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.ElapsedMilliseconds -lt $ms) { if (& $t) { return $true }; Start-Sleep -Milliseconds 40 }; $false }
+function Results { @(Get-Controls | Where-Object { $_.Window -eq 'Launcher' -and $_.Type -eq 'ListItem' }) }
+function Is-Open { [Desk]::IsWindowVisible([Desk]::FindWindowW('ShellLayer.Surface', 'Launcher')) }
+function Open-It { [Desk]::Keys(0x12, 0x20); Wait-For { (Is-Open) -and [Desk]::Front() -eq 'Launcher' } 2000 }
+# Only types while the launcher has the keyboard, so nothing can land in another app.
+function Type-It($s) {
+  foreach ($c in $s.ToUpper().ToCharArray()) {
+    if ([Desk]::Front() -ne 'Launcher') { throw 'STOPPED: the launcher lost the keyboard' }
+    $k = switch ($c) { '+' { 0x6B } '*' { 0x6A } '.' { 0x6E } default { [int]$c } }
+    [Desk]::Keys([byte]$k)
+  }
+}
+function Chosen { # The name of the selected result
+  $w = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Launcher')))
+  foreach ($x in $w.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)))) {
+    $p = $null; if ($x.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p) -and $p.Current.IsSelected) { return $x.Current.Name }
+  }
+}
+$script:Shell = Start-Process $Exe "--no-setup --timing --data `"$data`"" -PassThru; [void][Desk]::WaitVisible('Dock picture', 5000); Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000)
+$before = [Desk]::Front(); $mine = @(Get-Process charmap -ErrorAction SilentlyContinue).Id
+try {
+  if (Get-Content "$data\logs\shell.log" | Where-Object { $_ -like "*launcher's shortcut is taken*" }) { throw 'Alt+Space is taken by another app on this PC' }
+  Check 'the shortcut opens it' (Open-It) ([Desk]::Front())
+  [Desk]::Shot(560, 180, 800, 200, "$Root\scratch\launcher-empty.png")
+  Type-It '2+3*4'
+  Check 'calculates' (Wait-For { (Results)[0].Name -like '= 14,*' }) ((Results).Name -join ' / ')
+  [Desk]::Shot(560, 180, 800, 300, "$Root\scratch\launcher-sum.png")
+  [Desk]::Keys(0x1B); Check 'Escape clears the text first' ((Wait-For { (Results).Count -eq 0 }) -and (Is-Open))
+  Type-It '10 KM TO MILES'; Check 'converts units' (Wait-For { (Results)[0].Name -like '= 6.21*miles*' })
+  [Desk]::Keys(0x1B)
+  Type-It 'CHARCTER'
+  Check 'finds an app despite a typo' (Wait-For { (Results)[0].Name -eq 'Character Map, App' }) ((Results)[0].Name)
+  Check 'web search comes last' ((Results)[-1].Name -like 'Search the web for*Default browser')
+  Check 'the first result is chosen' ((Chosen) -eq 'Character Map, App') (Chosen)
+  $all = (Results).Name
+  [Desk]::Keys(0x28); Check 'Down moves on' (Wait-For { (Chosen) -eq $all[1] }) (Chosen)
+  [Desk]::Keys(0x26); Check 'Up moves back' (Wait-For { (Chosen) -eq $all[0] }) (Chosen)
+  Start-Sleep -Milliseconds 300; [Desk]::Shot(560, 180, 800, 400, "$Root\scratch\launcher-app.png")
+  $r = (Results)[-1]; [Desk]::Glide(960, 700, $r.X, $r.Y, 10); Check 'the pointer chooses too' (Wait-For { (Chosen) -like 'Search the web*' }) (Chosen)
+  [Desk]::Keys(0x26); [Desk]::Keys(0x26); [Desk]::Keys(0x28); [Desk]::Keys(0x1B)
+  Type-It 'CHARACTER MAP'; [void](Wait-For { (Results)[0].Name -eq 'Character Map, App' }); [Desk]::Keys(0x0D)
+  Check 'Enter opens it' (Wait-For { Get-Process charmap -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $mine -and $_.MainWindowHandle -ne 0 } } 6000)
+  Check 'and closes the launcher' (Wait-For { -not (Is-Open) })
+  Get-Process charmap -ErrorAction SilentlyContinue | Where-Object Id -notin $mine | Stop-Process; Start-Sleep -Milliseconds 500
+  Check 'remembers it' (Test-Path "$data\history.toml")
+
+  $front = [Desk]::GetForegroundWindow(); [void](Open-It)
+  # Real file names on this PC aren't printed or photographed.
+  Type-It 'READ'; Check 'finds files in the index' (Wait-For { @(Results | Where-Object { $_.Name -notlike '*, App' -and $_.Name -notlike '*, Windows settings' -and $_.Name -notlike 'Search the web*' }).Count -gt 0 } 4000)
+  Check 'fits on the screen' ((Results | ForEach-Object Y | Measure-Object -Maximum).Maximum -lt [Desk]::GetSystemMetrics(1) - 10)
+  [Desk]::Keys(0x1B); Type-It 'BLUETOOTH'; Check 'finds a settings page' (Wait-For { (Results).Name -contains 'Bluetooth and devices, Windows settings' })
+  [Desk]::Keys(0x1B); [Desk]::Keys(0x1B)
+  Check 'Escape again closes it' (Wait-For { -not (Is-Open) })
+  Check 'the keyboard goes back to the app before' (Wait-For { [Desk]::GetForegroundWindow() -eq $front }) ([Desk]::Front())
+  [void](Open-It); [Desk]::Keys(0x12, 0x20); Check 'the shortcut also closes it' (Wait-For { -not (Is-Open) })
+  $n = Get-Controls | Where-Object Name -eq 'Main menu'; [Desk]::Glide(960, 700, $n.X, $n.Y, 16); [Desk]::Click($false)
+  [void](Wait-For { Get-Controls | Where-Object Name -eq 'Search' }); $n = Get-Controls | Where-Object { $_.Name -eq 'Search' -and $_.Type -eq 'MenuItem' }; [Desk]::Glide(40, 40, $n.X, $n.Y, 8); [Desk]::Click($false)
+  Check 'opens from the bar menu' (Wait-For { Is-Open }); [Desk]::Keys(0x1B)
+  Check 'a real list of apps arrives' (Wait-For { @(Select-String -Path "$data\apps.toml" -Pattern '^\[\[apps\]\]').Count -gt 20 } 15000)
+} finally {
+  Stop-Shell; Get-Process charmap -ErrorAction SilentlyContinue | Where-Object Id -notin $mine | Stop-Process
+}
+$log = Get-Content "$data\logs\shell.log"
+function Worst($what) { $v = $log | ForEach-Object { if ($_ -match "$what in ([\d.]+) ms") { [double]$Matches[1] } }; if ($v) { ($v | Measure-Object -Maximum).Maximum } else { 9999 } }
+$o, $a, $f = (Worst 'launcher toggled'), (Worst 'launcher answered'), (Worst 'launcher added files')
+Check 'opens within 100 ms' ($o -lt 100) "$o ms"; Check 'answers each key within 50 ms' ($a -lt 50) "$a ms"
+"     slowest: open $o ms, key $a ms, adding files $f ms"
+Check 'nothing else was logged' (-not ($log | Where-Object { $_ -notmatch '^\s*\d+ ms ' })) (($log | Where-Object { $_ -notmatch '^\s*\d+ ms ' }) -join ' / ')
+"$fail failed"
