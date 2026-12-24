@@ -52,7 +52,7 @@ try {
   $open = Wait-For { [Desk]::Front() -like 'Quick settings*' }; Start-Sleep -Milliseconds 400
   $now = (Get-Controls | Where-Object { $_.Window -eq 'Top bar' -and $_.Type -eq 'Text' }).Rect
   Check 'app name stays under a Windows panel' ($open -and $now -eq $name) "$name -> $now, front $([Desk]::Front())"
-  [Desk]::Keys(0x1B); Start-Sleep -Milliseconds 500
+  [Desk]::EscPanel(); Start-Sleep -Milliseconds 500
   Stop-Process -Id $w.Id
 
   # Dropping files

@@ -40,10 +40,16 @@ public class Desk{
  static bool Typed(){var i=new LI();i.cb=8;GetLastInputInfo(ref i);return begun&&unchecked((int)i.t-ours)>50;}
  // Once a person moves the mouse, nothing more is clicked, typed or moved.
  static void Mine(){Aware();P2 p;GetCursorPos(out p);if(stopped||(mx>=0&&(Math.Abs(p.x-mx)>3||Math.Abs(p.y-my)>3))||Typed()){if(!stopped)mouse_event(4u,0,0,0,IntPtr.Zero);stopped=true;throw new Exception(string.Format("STOPPED: someone else used the mouse or keyboard (pointer expected {0},{1}, found {2},{3}, last input {4:0.00} s ago)",mx,my,p.x,p.y,IdleSeconds()));}}
- public static void Glide(int x0,int y0,int x,int y,int n){if(x<=0&&y<=0){stopped=true;throw new Exception("STOPPED: the target was not found");}Mine();for(int i=1;i<=n;i++){if(i>1)Mine();SetCursorPos(x0+(x-x0)*i/n,y0+(y-y0)*i/n);P2 q;GetCursorPos(out q);mx=q.x;my=q.y;System.Threading.Thread.Sleep(12);}}
+ public static void Glide(int x0,int y0,int x,int y,int n){if(x<=0&&y<=0)throw new Exception("NOT FOUND: there is nothing to point at. Only this test ends");Mine();for(int i=1;i<=n;i++){if(i>1)Mine();SetCursorPos(x0+(x-x0)*i/n,y0+(y-y0)*i/n);P2 q;GetCursorPos(out q);mx=q.x;my=q.y;System.Threading.Thread.Sleep(12);}}
  public static void Click(bool right){Mine();mouse_event(right?8u:2u,0,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(40);mouse_event(right?16u:4u,0,0,0,IntPtr.Zero);Ours();}
  public static void Button(bool down){if(down)Mine();mouse_event(down?2u:4u,0,0,0,IntPtr.Zero);Ours();}
- public static void Keys(params byte[] k){Mine();foreach(var x in k)keybd_event(x,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(30);for(int i=k.Length-1;i>=0;i--)keybd_event(k[i],0,2,IntPtr.Zero);Ours();System.Threading.Thread.Sleep(80);}
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassNameW(IntPtr h,StringBuilder s,int n);
+ // A key on its own, other than mute, is only ever meant for our windows. If another app came to the front, it must not get it.
+ static void ForUs(byte[] k){if(k.Length>1||k[0]==0xAD)return;var s=new StringBuilder(100);GetClassNameW(GetForegroundWindow(),s,100);if(s.ToString()!="ShellLayer.Surface"){stopped=true;throw new Exception("STOPPED: someone else's window came to the front");}}
+ // Esc for a Windows panel, such as Quick Settings, that a test has just opened.
+ public static void EscPanel(){Mine();string n="";try{n=System.Diagnostics.Process.GetProcessById((int)FrontPid()).ProcessName;}catch{}if(Array.IndexOf(new[]{"ShellExperienceHost","ShellHost","explorer","StartMenuExperienceHost"},n)<0){stopped=true;throw new Exception("STOPPED: someone else's window came to the front ("+n+")");}Tap(0x1B);}
+ static void Tap(byte k){keybd_event(k,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(30);keybd_event(k,0,2,IntPtr.Zero);Ours();System.Threading.Thread.Sleep(80);}
+ public static void Keys(params byte[] k){Mine();ForUs(k);foreach(var x in k)keybd_event(x,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(30);for(int i=k.Length-1;i>=0;i--)keybd_event(k[i],0,2,IntPtr.Zero);Ours();System.Threading.Thread.Sleep(80);}
  // Presses keys and returns how many milliseconds later a window of ours is visible, or -1.
  public static long Opens(string t,params byte[] k){Mine();var s=System.Diagnostics.Stopwatch.StartNew();foreach(var x in k)keybd_event(x,0,0,IntPtr.Zero);long at=WaitVisible(t,2000);if(at>=0)at=s.ElapsedMilliseconds;for(int i=k.Length-1;i>=0;i--)keybd_event(k[i],0,2,IntPtr.Zero);Ours();System.Threading.Thread.Sleep(80);return at;}
  public static void Shot(int x,int y,int w,int h,string f){Aware();using(var b=new Bitmap(w,h)){using(var g=Graphics.FromImage(b))g.CopyFromScreen(x,y,0,0,new Size(w,h));b.Save(f);}}

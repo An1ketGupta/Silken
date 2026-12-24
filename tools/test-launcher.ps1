@@ -51,7 +51,8 @@ try {
   Get-Process charmap -ErrorAction SilentlyContinue | Where-Object Id -notin $mine | Stop-Process; Start-Sleep -Milliseconds 500
   Check 'remembers it' (Test-Path "$data\history.toml")
 
-  $front = [Desk]::GetForegroundWindow()
+  # Right after a window closes there may be none in front for a moment.
+  [void](Wait-For { [Desk]::GetForegroundWindow() -ne 0 -and [Desk]::Front() -ne 'Launcher' }); $front = [Desk]::GetForegroundWindow(); $fp = [Desk]::FrontPid()
   $times = 1..5 | ForEach-Object { [Desk]::Opens('Launcher', 0x12, 0x20); [void](Wait-For { [Desk]::Front() -eq 'Launcher' }); [Desk]::Keys(0x1B); [void](Wait-For { -not (Is-Open) }) }
   Check 'shows within 100 ms of the key press' (($times | Measure-Object -Maximum).Maximum -lt 100 -and $times -notcontains -1) "$times"; "     shown after $times ms"
   [void](Open-It)
@@ -61,7 +62,7 @@ try {
   [Desk]::Keys(0x1B); Type-It 'BLUETOOTH'; Check 'finds a settings page' (Wait-For { (Results).Name -contains 'Bluetooth and devices, Windows settings' })
   [Desk]::Keys(0x1B); [Desk]::Keys(0x1B)
   Check 'Escape again closes it' (Wait-For { -not (Is-Open) })
-  Check 'the keyboard goes back to the app before' (Wait-For { [Desk]::GetForegroundWindow() -eq $front }) ([Desk]::Front())
+  Check 'the keyboard goes back to the app before' (Wait-For { [Desk]::GetForegroundWindow() -eq $front }) "expected window $front of $((Get-Process -Id $fp -ErrorAction SilentlyContinue).ProcessName), found $([Desk]::GetForegroundWindow()) of $((Get-Process -Id ([Desk]::FrontPid())).ProcessName)"
   [void](Open-It); [Desk]::Keys(0x12, 0x20); Check 'the shortcut also closes it' (Wait-For { -not (Is-Open) })
   $n = Get-Controls | Where-Object Name -eq 'Main menu'; [Desk]::Glide(960, 700, $n.X, $n.Y, 16); [Desk]::Click($false)
   [void](Wait-For { Get-Controls | Where-Object Name -eq 'Search' }); $n = Get-Controls | Where-Object { $_.Name -eq 'Search' -and $_.Type -eq 'MenuItem' }; [Desk]::Glide(40, 40, $n.X, $n.Y, 8); [Desk]::Click($false)
