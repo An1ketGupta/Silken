@@ -17,7 +17,7 @@ Control Center and the window overview come before the first sale because a [fre
 
 ## Progress
 
-As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. The launcher, settings and first-run setup (M3) are also built and have had one run on screen. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
+As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. The launcher, settings and first-run setup (M3) are also built and pass their tests on screen. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
 
 | Measured on the release build | Result | Limit |
 |---|---|---|
@@ -31,6 +31,7 @@ As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is 
 | Launcher shortcut to visible | 7-13 ms over 5 tries | 100 ms |
 | Launcher work per key press | At most 7.1 ms | 50 ms |
 | Memory after using dock, bar and launcher | 23 MB | 60 MB |
+| Memory after opening and closing Settings (test build) | 22.4 MB, 22.6 after one more round, 23.3 after five | Under 2 MB growth over the last four |
 | Mute to bar update | 0.3 s | 1 s |
 | New track to bar update | Under 0.3 s | 1 s |
 
@@ -43,13 +44,13 @@ When screen space is reserved or released, Windows freezes every window for abou
 | Desktop suite, 24 December 2026 | Result on M3 combined with the M4 branch, release build |
 |---|---|
 | `test-launcher`, `test-dock`, `test-bar`, `test-looks`, `test-safety`, `test-extras` | All 97 checks pass (25, 21, 18, 6, 13 and 14) |
-| `test-settings` | 35 of 36 pass. The memory check failed: 19 MB just after opening, 24 MB after closing at the end. It compared unlike moments, so it now opens and closes Settings five more times and looks for growth. That has not run yet |
+| `test-settings` | All 36 pass on M3 alone, test build. The combined version passed 35 with an older, flawed memory check |
 | `test-status` | 1 check passed, then the mouse was moved. Last full pass was before M3 |
 | `test-media` | Not run since before M3 |
 
 **Still open**
 
-- M3: whether closing Settings frees all its memory, complete runs of `test-status` and `test-media`, and Narrator
+- M3: complete runs of `test-status` and `test-media`, and Narrator. Settings grew 0.7 MB over four rounds, which is within the variation of single readings but too few rounds to rule out a small leak; the 24-hour memory check should include opening it many times
 - No test covers icons moving under a file held still over the dock. Drops are refused then until the pointer moves
 - M0: trying Muelle and MyDockFinder
 - M1: a week of daily use
