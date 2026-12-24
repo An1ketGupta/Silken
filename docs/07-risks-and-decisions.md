@@ -66,6 +66,6 @@
 | 2026-12-24 | Never show a switch or slider value until Windows confirms it, except for up to 0.7 seconds after the user moves a slider | Windows can report success for a brightness change it then loses | Proposed |
 | 2026-12-24 | Focus opens `ms-settings:quiethours` | It is the documented link; Microsoft lists none for the newer Focus page | Proposed |
 | 2026-12-24 | `Ctrl+Alt+C` opens the Control Center | Matches `Ctrl+Alt+D` and `Ctrl+Alt+B`, and works without the bar | Proposed |
-| 2026-12-24 | Flush Direct3D after every drawing | Drawings replaced before being shown were never freed. A hidden Settings window left 12.7 MB each time, and now nothing measurable. Drawing did not get slower | Confirmed by measurement, not yet on screen |
+| 2026-12-24 | Flush Direct3D after every drawing | The drawings of a window that closes before Windows has shown them piled up without limit, about 13 MB for a Settings window. That is rare in real use; at a normal pace nothing piled up even before. Drawing did not get slower | Confirmed by measurement with hidden windows |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

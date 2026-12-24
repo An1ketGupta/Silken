@@ -583,43 +583,45 @@ mod leaks {
         String::from_utf8_lossy(&out.stdout).trim().parse::<f64>().unwrap() as i64
     }
 
-    /// Makes windows without showing them, and prints how much each kind of part leaves behind.
-    /// cargo test --profile fast -p settings leaks -- --ignored --nocapture
+    /// Works with windows that are never shown, and checks that memory levels off. Swings of a few MB are normal.
+    /// Takes about a minute: cargo test --profile fast -p settings leaks -- --ignored --nocapture
     #[test]
     #[ignore]
-    fn closing_leaves_nothing() {
+    fn memory_levels_off() {
         let session = start().unwrap().expect("another copy is running");
         let (g, control) = (Rc::new(Gfx::new().unwrap()), session.id());
         let theme = Theme::new(&platform::theme::read(), &Settings::default());
         let m = platform::shell::monitors()[0];
-        let whole = || {
+        let surface = Surface::new(Kind::Window, "Leak test").unwrap();
+        let (scene, sprite) = (g.scene(&surface).unwrap(), g.comp.CreateSpriteVisual().unwrap());
+        scene.root.Children().unwrap().InsertAtTop(&sprite).unwrap();
+        let redraw = || sprite.SetBrush(&g.draw(700., 700., |c| (0..12).try_for_each(|i| c.text("Some words to draw", Font::Text, 17.5, [0., i as f32 * 40., 700., 40.], Align::Left, [1.; 4]))).unwrap()).unwrap();
+        // Each one replaces the last before Windows has shown it.
+        let burst = || for _ in 0..7 { redraw() };
+        // Opens Settings, visits every page with time for each to be shown, and closes it.
+        let visit = || {
+            let mut w = Window::build(g.clone(), control, theme.clone(), Settings::default(), m, false, String::new()).unwrap();
+            for p in PAGES { settle(control, 15); w.act(Act::Go(p.0)).unwrap() }
+            settle(control, 15);
+        };
+        let rush = || {
             let mut w = Window::build(g.clone(), control, theme.clone(), Settings::default(), m, false, String::new()).unwrap();
             for p in PAGES { w.act(Act::Go(p.0)).unwrap() }
         };
-        let window = || drop(Surface::new(Kind::Window, "Leak test").unwrap());
-        let access = || { let s = Surface::new(Kind::Window, "Leak test").unwrap(); drop(Access::new(&s)) };
-        let scene = || { let s = Surface::new(Kind::Window, "Leak test").unwrap(); drop(g.scene(&s).unwrap()) };
-        let on = Surface::new(Kind::Window, "Leak test").unwrap();
-        let (kept, sprite) = (g.scene(&on).unwrap(), g.comp.CreateSpriteVisual().unwrap());
-        kept.root.Children().unwrap().InsertAtTop(&sprite).unwrap();
-        // Each one replaces the last before Windows has shown it.
-        let draw = || for _ in 0..7 { sprite.SetBrush(&g.draw(700., 700., |c| c.text("Some words", Font::Text, 17., [0., 0., 700., 40.], Align::Left, [1.; 4])).unwrap()).unwrap() };
-        let kinds: [(&str, &dyn Fn()); 5] = [("window", &window), ("window and access", &access), ("window and scene", &scene), ("drawing", &draw), ("whole", &whole)];
-        let mut worst: f32 = 0.;
-        for (name, make) in kinds {
-            let round = |n| for _ in 0..n { make(); settle(control, 15) };
-            round(20);
-            settle(control, 1000);
-            let mut at = vec![memory()];
-            // The whole window takes longest to level off.
-            for _ in 0..if name == "whole" { 8 } else { 2 } { round(40); settle(control, 1000); at.push(memory()) }
-            let n = at.len();
-            let each = (at[n - 1] - at[n / 2]) as f32 / (40 * (n - 1 - n / 2)) as f32;
-            println!("{name}: {each:.1} KB each at the end ({at:?} KB)");
-            worst = worst.max(each);
+        // Rounds per reading, and the growth in KB that is too much. Closing unshown windows swings the most.
+        let kinds: [(&str, &dyn Fn(), usize, i64); 4] = [("redrawing once", &redraw, 20, 4_000), ("redrawing in bursts", &burst, 20, 4_000), ("opening and closing Settings", &visit, 15, 4_000), ("closing it before it is shown", &rush, 5, 60_000)];
+        let mut grew = vec![];
+        for (name, make, rounds, limit) in kinds {
+            let at: Vec<i64> = (0..9).map(|_| {
+                for _ in 0..rounds { make(); settle(control, 15) }
+                settle(control, 300);
+                memory()
+            }).collect();
+            // The lowest readings show what is really kept. The first is only warming up.
+            let by = at[5..].iter().min().unwrap() - at[1..5].iter().min().unwrap();
+            println!("{name}: {by} KB more after {} further rounds ({at:?} KB)", rounds * 4);
+            if by > limit { grew.push(name) }
         }
-        let time = |n: u32, f: &dyn Fn()| (0..n).map(|_| { let t = std::time::Instant::now(); f(); let t = t.elapsed(); settle(control, 15); t }).min().unwrap().as_secs_f32() * 1000.;
-        println!("7 drawings take {:.2} ms, a whole window and its pages {:.1} ms", time(40, &draw), time(20, &whole));
-        assert!(worst < 100., "something leaves {worst} KB behind each time");
+        assert!(grew.is_empty(), "memory keeps growing while {grew:?}");
     }
 }

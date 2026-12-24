@@ -44,10 +44,10 @@ When screen space is reserved or released, Windows freezes every window for abou
 | Desktop suite, 24 December 2026, release build with M3 and M4 | Result |
 |---|---|
 | `test-launcher`, `test-extras`, `test-dock`, `test-bar`, `test-looks`, `test-safety` | All 97 checks pass |
-| `test-settings` | 35 of 36 pass. Memory after closing Settings went from 23.1 MB to 25.7 after one more round and 28.9 after five, over the 2 MB allowance. M3 alone went from 22.4 to 23.3 (test build), so the cause may be in M4 |
+| `test-settings` | All 36 checks pass, with the memory fix. Memory after closing Settings: 22.4 MB, 23.1 after one more round, 23.9 after five. Before the fix: 23.1, 25.7 and 28.9 |
 | `test-status` | All 4 pass |
 | `test-media` | All 7 pass. A track shows 27-44 ms after Windows has it |
-| `test-control -Bluetooth` | The first 11 checks pass, including Bluetooth turned off elsewhere, shown after 84 ms. Then the pointer moved and the run stopped |
+| `test-control -Bluetooth` | The first 11 checks pass, including Bluetooth switched elsewhere, shown after 19-84 ms. Then two runs stopped at the same step, probably by a false alarm: the pointer was read back one step behind where the test had put it |
 
 **M4** is built on the branch `m4-control-center`, together with M3. `test-control` passed all 16 checks on the release build on 24 December 2026, before M3 was added. Its figures are from that build too.
 
@@ -61,16 +61,16 @@ When screen space is reserved or released, Windows freezes every window for abou
 
 **Still open for M4**
 
-- Memory grows each time Settings is opened. `tools\leak-settings.ps1` compares it with the Control Center on and off, and has not been run yet
-- The rest of `test-control -Bluetooth`: switching Bluetooth from the panel, the keyboard, and turning the Control Center off in Settings
+- Memory still grows by about 0.1 MB each time Settings is opened, over 15 openings on the release build (`tools\leak-settings.ps1`): 0.08 MB with everything on, 0.13 without the Control Center and 0.13 without the dock. So the Control Center is not the cause
+- The rest of `test-control -Bluetooth`: switching Bluetooth from the panel, the keyboard, and turning the Control Center off in Settings. The guard in `tools\desk.ps1` stops it first
 - Switching Wi-Fi. Only its current state was checked
 - How the panel looks in light mode, in high contrast and with something playing
 - The `radios` capability inside a package, and Narrator
 
 **Still open**
 
-- M3: repeating the desktop tests after the memory fix, and Narrator. `test-status` (4) and `test-media` (7) passed on the combined version before the fix
-- Memory: on the combined version, closing Settings left 23.1 MB, then 25.7 and 28.9 MB after one and five more rounds. A leak in shared drawing code was found and fixed; the same rounds on screen still have to confirm it. The dock, bar and menus draw the same way, so older memory readings need repeating too
+- M3: repeating the other desktop tests after the memory fix (`test-settings` passed), and Narrator
+- Memory: before the fix for discarded drawings, closing Settings left 23.1 MB, then 25.7 and 28.9 MB after one and five more rounds. With it, the same test gives 22.4, 23.1 and 23.9. The old build was not measured again in the same way, so it is not proven that the fix made the difference. That fix only matters when a window closes before it has been shown. Opening and closing Settings 660 times with hidden windows stays level at about 20 MB of private memory
 - No test covers icons moving under a file held still over the dock. Drops are refused then until the pointer moves
 - M0: trying Muelle and MyDockFinder
 - M1: a week of daily use
