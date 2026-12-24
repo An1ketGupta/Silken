@@ -280,10 +280,14 @@ impl Panel {
                 self.pictures.push(v);
             }
             all.InsertAtTop(&self.glow)?;
+            let active = |items: &[Item]| -> Vec<Part> { items.iter().filter(|i| i.active()).map(|i| i.part).collect() };
+            let (old, new) = (active(&self.items), active(&items));
             self.items = items;
             let (lit, keyboard) = (self.lit.take(), self.keyboard);
             self.glow.SetIsVisible(false)?;
-            self.light(g, t, lit.filter(|l| self.items.iter().any(|i| i.part == *l && i.active())), keyboard)?;
+            // If what had the keyboard is gone, whatever is in its place gets it.
+            let near = || old.iter().position(|p| Some(*p) == lit).filter(|_| keyboard).and_then(|i| new.get(i).or(new.last())).copied();
+            self.light(g, t, lit.filter(|l| new.contains(l)).or_else(near), keyboard)?;
         }
         self.tell();
         Ok(())
@@ -404,6 +408,40 @@ mod tests {
                 assert!(c >= 4.5, "dark={dark} wall={}: {c}", wall[0]);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod keyboard {
+    use super::*;
+    use platform::radio::Radio;
+    use platform::status::Media;
+
+    /// Uses a panel that is never shown.
+    #[test]
+    fn the_keyboard_keeps_its_place_when_items_come_and_go() {
+        let Some(_session) = platform::window::start().unwrap() else { println!("skipped: another copy is running"); return };
+        let g = Gfx::new().unwrap();
+        let t = Theme::new(&platform::theme::read(), &Default::default());
+        let monitor = platform::shell::monitors()[0];
+        let mut p = Panel::new(&g, &t, Place { monitor, top: 8., keyboard: true, back: 0 }).unwrap();
+        let show = |p: &mut Panel, s: &Status| { let (items, height) = layout(s, None); p.fill(&g, &t, items, height).unwrap() };
+        // Opened before Windows has told us about the Wi-Fi switch.
+        let early = Status::default();
+        let radio = Status { wifi: Some(Radio { on: true, ..Default::default() }), ..Default::default() };
+        show(&mut p, &early);
+        p.light(&g, &t, Some(Part::Network), true).unwrap();
+        show(&mut p, &radio);
+        assert_eq!((p.lit, p.keyboard), (Some(Part::Wifi), true));
+        // The track ends while its button has the keyboard.
+        show(&mut p, &Status { media: Some(Media { title: "A song".into(), artist: String::new(), playing: true, previous: true, next: true }), ..radio.clone() });
+        p.light(&g, &t, Some(Part::Play), true).unwrap();
+        show(&mut p, &radio);
+        assert!(p.lit.is_some() && p.keyboard);
+        // The pointer has no place to keep.
+        p.light(&g, &t, Some(Part::Wifi), false).unwrap();
+        show(&mut p, &early);
+        assert_eq!(p.lit, None);
     }
 }
 
