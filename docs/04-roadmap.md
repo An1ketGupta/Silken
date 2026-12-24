@@ -45,13 +45,13 @@ When screen space is reserved or released, Windows freezes every window for abou
 | `test-dock`, `test-bar`, `test-looks`, `test-safety`, `test-media` | All 65 checks pass on the build before the last change to file drops |
 | `test-extras` | All 12 pass on the latest build |
 | `test-status` | All 4 pass on the build before the last change to file drops |
-| `test-launcher` | 25 of 26 pass. Once, the keyboard did not return to the app before; fixed but not run again |
+| `test-launcher` | 24 of 25 pass. Once, the keyboard did not return to the app before; fixed but not run again |
 | `test-settings` | The first 21 checks pass, including its window in the dock. Then a click target was not found and the test ended. An earlier run passed 32 of 34 |
 | `test-bar`, repeated on the M3 build | 17 of 18 pass. In the other, another program's window took the keyboard, which rightly closed the restart question |
 
 **Still open**
 
-- M3: complete runs of `test-launcher`, `test-settings`, `test-dock`, `test-bar`, `test-looks`, `test-safety`, `test-extras`, `test-status` and `test-media` on the latest build. Only launcher and bar have finished on an M3 build so far
+- M3: complete runs of `test-launcher`, `test-settings`, `test-dock`, `test-bar`, `test-looks`, `test-safety`, `test-extras`, `test-status` and `test-media` on the latest build. Launcher, settings and bar have each finished once on an earlier M3 build, and the others have not
 - No test covers icons moving under a file held still over the dock. Drops are refused then until the pointer moves
 - M0: trying Muelle and MyDockFinder
 - M1: a week of daily use
