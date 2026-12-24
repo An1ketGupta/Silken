@@ -35,7 +35,7 @@ public class Desk{
 '@ }
 [Desk]::Aware()
 $Root = Split-Path $PSScriptRoot
-$Exe = "$Root\target\$(if ($env:SHELL_PROFILE) { $env:SHELL_PROFILE } else { 'fast' })\shell-layer.exe"
+$Exe = if ($env:SHELL_EXE) { $env:SHELL_EXE } else { "$Root\target\$(if ($env:SHELL_PROFILE) { $env:SHELL_PROFILE } else { 'fast' })\shell-layer.exe" }
 function Start-Shell([string]$Data = "$Root\scratch\data") { $script:Shell = Start-Process $Exe "--data `"$Data`"" -PassThru; Start-Sleep -Milliseconds 1800 }
 function Stop-Shell { Start-Process $Exe '--quit' -Wait; if (-not $Shell.WaitForExit(3000)) { 'did not exit in time'; Stop-Process -Id $Shell.Id } }
 # Buttons and menu items our process exposes, with screen rectangles.

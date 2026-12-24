@@ -53,5 +53,6 @@
 | 2026-12-24 | Glass tint is 72% in both modes, not 65% and 60% | Text needs 4.5:1 contrast on any wallpaper | Proposed |
 | 2026-12-24 | The now-playing group hides when the screen is too narrow for it | It would overlap the other groups | Proposed |
 | 2026-12-24 | Start M1 and M2 before the package test and the competitor comparison | You asked to continue overnight. Both still need you | Open |
+| 2026-12-24 | The dock and bar work inside an MSIX package | All desktop checks passed from a locally registered package | Confirmed in M0 |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

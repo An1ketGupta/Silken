@@ -9,6 +9,6 @@ Throwaway tests for the riskiest ideas. Run on 24 December 2026 on Windows 11 26
 | Does the hidden taskbar slide over the dock? | **Only at the last pixel row.** Never when the input window reaches the screen edge | Extend the input window to the edge. The taskbar still opens elsewhere along the edge |
 | Idle memory of an empty window with drawing | **4.3 MB** drawing in software (WARP), **31.8 MB** through the Intel driver. 0 ms CPU in 12 s for both | Draw icons and text with WARP. The compositor still animates on the GPU |
 | Can assistive tools read custom-drawn controls? | **Yes.** A UI Automation client found, named and pressed both buttons. Not yet tried with Narrator itself | Use AccessKit |
-| Does it all work inside an MSIX package? | **Not tested.** Needs Developer Mode, which is the user's decision | Test before M6 |
+| Does it all work inside an MSIX package? | **Yes.** The M2 build passed all 57 desktop checks as a locally registered package. Four failed on the first run and passed on the repeat, probably because the mouse was in use | MSIX is workable. Store certification is still untested |
 
 Run with `cargo run --release -- blur` (or `clicks`, `taskbar`, `memory`, `memory warp`, `a11y`). `clicks` and `taskbar` move the mouse pointer.

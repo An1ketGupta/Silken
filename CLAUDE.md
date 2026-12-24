@@ -11,6 +11,7 @@ A desktop layer for Windows 11 in native Rust. Requirements, design, limits and 
 | Run | `target\release\shell-layer.exe` |
 | Stop, and restore the desktop | `target\release\shell-layer.exe --quit` |
 | Desktop tests | `tools\test-dock.ps1`, `test-bar.ps1`, `test-looks.ps1`, `test-safety.ps1`, `test-status.ps1` |
+| Desktop tests from an installed package (needs Developer Mode) | `tools\test-package.ps1` |
 | Cost of idling and hovering | `tools\stress-dock.ps1` |
 
 The desktop tests move the real mouse, so run them one at a time and leave the PC alone. They use the `fast` build unless `$env:SHELL_PROFILE = 'release'`.

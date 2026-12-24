@@ -31,7 +31,7 @@ Measured on one PC with 24 GB of memory, not the 8 GB PC the limits describe.
 
 **Still open**
 
-- M0: MSIX package test (needs Developer Mode), and trying Muelle and MyDockFinder
+- M0: trying Muelle and MyDockFinder
 - M1: a week of daily use, frame-rate measurement, and the slow first start
 - M2: a real second monitor. Mixed scaling was only simulated on one screen
 - Not tested: Narrator, high contrast, a real Explorer restart (only its message was simulated), sleep and wake, 24-hour memory growth, clicking volume and battery, and the Lock, Sleep, Restart and Shut down actions
