@@ -17,6 +17,7 @@ bar = { path = "crates/bar" }
 control-center = { path = "crates/control-center" }
 launcher = { path = "crates/launcher" }
 settings = { path = "crates/settings" }
+overview = { path = "crates/overview" }
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
 accesskit = "0.25"

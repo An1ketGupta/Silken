@@ -5,6 +5,7 @@ pub mod calc;
 pub mod edit;
 pub mod fullscreen;
 pub mod layout;
+pub mod overview;
 pub mod pages;
 pub mod panel;
 pub mod pointer;

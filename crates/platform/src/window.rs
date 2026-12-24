@@ -129,7 +129,7 @@ extern "system" fn surface(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                     // Typed as a character, or Alt+Space for the window's own menu.
                     VK_SPACE if typing || m == WM_SYSKEYDOWN => return DefWindowProcW(h, m, w, l),
                     VK_BACK if typing => Key::Back,
-                    VK_DELETE if typing => Key::Delete,
+                    VK_DELETE => Key::Delete,
                     VK_A if typing && with.ctrl => Key::SelectAll,
                     VK_C if typing && with.ctrl => Key::Copy,
                     VK_X if typing && with.ctrl => Key::Cut,

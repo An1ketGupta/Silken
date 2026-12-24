@@ -1,0 +1,181 @@
+//! Where each window goes in the overview, and which one the arrow keys reach next.
+use crate::apps::Handle;
+
+/// Left, top, width and height.
+pub type Area = [f32; 4];
+
+/// The space on one monitor.
+#[derive(Clone, Copy, Debug)]
+pub struct Room {
+    pub area: Area,
+    pub gap: f32,
+    /// Height of the line with the title, below each picture.
+    pub caption: f32,
+    /// Leaves room for a readable title, however small the window is.
+    pub narrowest: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tile { /** Picture and title. */ pub whole: Area, pub picture: Area }
+
+/// Shares the space between windows of these sizes, in order, as large as they can be.
+///
+/// All shrink alike, so a large window still looks larger. Small ones shrink less, or they would be unreadable.
+pub fn arrange(sizes: &[(f32, f32)], room: &Room) -> Vec<Tile> {
+    if sizes.is_empty() { return vec![] }
+    let [left, top, wide, high] = room.area;
+    let sizes: Vec<_> = sizes.iter().map(|&(w, h)| {
+        let (w, h) = (w.max(1.), h.max(1.));
+        let k = (0.45 * high / h).max(1.).min(wide / w).min(high / h);
+        (w * k, h * k)
+    }).collect();
+    let cell = |s: &(f32, f32), k: f32| (s.0 * k).max(room.narrowest);
+    let rows = |k: f32, limit: f32| {
+        let (mut out, mut from, mut used) = (vec![], 0, 0.);
+        for (i, s) in sizes.iter().enumerate() {
+            let w = cell(s, k);
+            if i == from { used = w } else if used + room.gap + w > limit { out.push(from..i); (from, used) = (i, w) } else { used += room.gap + w }
+        }
+        out.push(from..sizes.len());
+        out
+    };
+    let tallest = |r: &std::ops::Range<usize>, k: f32| sizes[r.clone()].iter().fold(0f32, |m, s| m.max(s.1 * k));
+    let total = |rows: &[std::ops::Range<usize>], k: f32| rows.iter().map(|r| tallest(r, k) + room.caption).sum::<f32>() + room.gap * (rows.len() - 1) as f32;
+    let fits = |k: f32| total(&rows(k, wide), k) <= high;
+
+    // Too many windows for titles this size.
+    const SMALLEST: f32 = 0.02;
+    if !fits(SMALLEST) && room.caption > 1. { return arrange_tighter(&sizes, room) }
+    let (mut k, mut over) = (SMALLEST, 1.);
+    if fits(1.) { k = 1. } else { for _ in 0..20 { let mid = (k + over) / 2.; if fits(mid) { k = mid } else { over = mid } } }
+
+    // The same number of rows, but about equally long, so the last one isn't left with a single window.
+    let full = rows(k, wide);
+    let long = |r: &std::ops::Range<usize>| sizes[r.clone()].iter().map(|s| cell(s, k)).sum::<f32>() + room.gap * (r.len() - 1) as f32;
+    let (mut even, mut from, mut left_over) = (vec![], 0, sizes.iter().map(|s| cell(s, k)).sum::<f32>());
+    for after in (0..full.len()).rev() {
+        let (share, mut to, mut used) = (left_over / (after + 1) as f32, from + 1, cell(&sizes[from], k));
+        while to < sizes.len() - after && (after == 0 || used + cell(&sizes[to], k) / 2. <= share) { used += cell(&sizes[to], k); to += 1 }
+        even.push(from..to);
+        (from, left_over) = (to, left_over - used);
+    }
+    let rows = if even.iter().all(|r| long(r) <= wide) && total(&even, k) <= high { even } else { full };
+
+    let mut out = Vec::with_capacity(sizes.len());
+    let mut y = top + (high - total(&rows, k)) / 2.;
+    for r in &rows {
+        let tall = tallest(r, k);
+        let mut x = left + (wide - long(r)) / 2.;
+        for s in &sizes[r.clone()] {
+            let (w, pw, ph) = (cell(s, k), s.0 * k, s.1 * k);
+            // Pictures stand on one line, so the titles do too.
+            let up = y + tall - ph;
+            out.push(Tile { whole: [x, up, w, ph + room.caption], picture: [x + (w - pw) / 2., up, pw, ph] });
+            x += w + room.gap;
+        }
+        y += tall + room.caption + room.gap;
+    }
+    out
+}
+fn arrange_tighter(sizes: &[(f32, f32)], r: &Room) -> Vec<Tile> { arrange(sizes, &Room { area: r.area, gap: r.gap * 0.7, caption: r.caption * 0.7, narrowest: r.narrowest * 0.7 }) }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way { Left, Right, Up, Down }
+
+/// The window an arrow key goes to. Areas may be on several monitors.
+pub fn toward(all: &[Area], from: usize, way: Way) -> Option<usize> {
+    // Windows in one row share their bottom edge, not their middle.
+    let point = |a: &Area| (a[0] + a[2] / 2., a[1] + a[3]);
+    let here = point(all.get(from)?);
+    all.iter().enumerate().filter(|(i, _)| *i != from).filter_map(|(i, a)| {
+        let (dx, dy) = (point(a).0 - here.0, point(a).1 - here.1);
+        let (ahead, aside) = match way { Way::Left => (-dx, dy.abs()), Way::Right => (dx, dy.abs()), Way::Up => (-dy, dx.abs()), Way::Down => (dy, dx.abs()) };
+        // Along a row, stay in it. Between rows, take the next one, then whatever is nearest in it.
+        let far = if matches!(way, Way::Left | Way::Right) { ahead + 3. * aside } else { 3. * ahead + aside };
+        (ahead > 1.).then_some((i, far))
+    }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0)
+}
+
+/// Updates the windows shown. Those already there stay where they are, so nothing jumps while the user is choosing.
+pub fn keep_order(shown: &[Handle], now: &[Handle]) -> Vec<Handle> {
+    shown.iter().filter(|h| now.contains(h)).chain(now.iter().filter(|h| !shown.contains(h))).copied().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const ROOM: Room = Room { area: [50., 40., 1820., 960.], gap: 28., caption: 36., narrowest: 150. };
+    const FULL: (f32, f32) = (1920., 1040.);
+
+    fn check(sizes: &[(f32, f32)], r: &Room) -> Vec<Tile> {
+        let t = arrange(sizes, r);
+        assert_eq!(t.len(), sizes.len());
+        for (i, a) in t.iter().enumerate() {
+            let [x, y, w, h] = a.whole;
+            assert!(x >= r.area[0] - 0.5 && y >= r.area[1] - 0.5 && x + w <= r.area[0] + r.area[2] + 0.5 && y + h <= r.area[1] + r.area[3] + 0.5, "{} of {} is outside: {:?}", i, t.len(), a.whole);
+            assert!(a.picture[2] > 0. && a.picture[3] > 0.);
+            let (was, now) = (sizes[i].0 / sizes[i].1, a.picture[2] / a.picture[3]);
+            assert!((was / now - 1.).abs() < 0.01, "changed shape");
+            for b in &t[i + 1..] {
+                let apart = x + w <= b.whole[0] || b.whole[0] + b.whole[2] <= x || y + h <= b.whole[1] || b.whole[1] + b.whole[3] <= y;
+                assert!(apart, "overlap: {:?} {:?}", a.whole, b.whole);
+            }
+        }
+        t
+    }
+
+    #[test]
+    fn any_number_of_windows_fits_without_overlap() {
+        for n in 0..=60 { check(&vec![FULL; n], &ROOM); }
+        for n in [100, 250] { check(&vec![FULL; n], &ROOM); }
+        // A tall monitor, and windows of every shape.
+        let mixed: Vec<_> = (0..23).map(|i| [FULL, (400., 900.), (1500., 120.), (300., 200.), (900., 700.)][i % 5]).collect();
+        check(&mixed, &ROOM);
+        check(&mixed, &Room { area: [0., 0., 1000., 1800.], ..ROOM });
+    }
+    #[test]
+    fn twenty_windows_stay_recognisable() {
+        let t = check(&[FULL; 20], &ROOM);
+        assert!(t.iter().all(|t| t.picture[2] > 250.), "{:?}", t[0].picture);
+    }
+    #[test]
+    fn rows_are_even() {
+        for n in 1..=40 {
+            let mut rows: Vec<(f32, usize)> = vec![];
+            for x in &check(&vec![FULL; n], &ROOM) { match rows.iter_mut().find(|r| (r.0 - x.whole[1]).abs() < 1.) { Some(r) => r.1 += 1, None => rows.push((x.whole[1], 1)) } }
+            let (few, many) = (rows.iter().map(|r| r.1).min().unwrap(), rows.iter().map(|r| r.1).max().unwrap());
+            assert!(many - few <= 1, "{n} windows: {rows:?}");
+        }
+    }
+    #[test]
+    fn small_windows_shrink_less_but_stay_smaller() {
+        let t = check(&[FULL, (400., 300.), FULL, FULL], &ROOM);
+        assert!(t[1].picture[3] / 300. > t[0].picture[3] / 1040.);
+        assert!(t[1].picture[3] < t[0].picture[3]);
+    }
+    #[test]
+    fn arrows_follow_the_eye() {
+        // Three above, two below in between them.
+        let all = [[0., 0., 100., 80.], [150., 20., 100., 60.], [300., 0., 100., 80.], [75., 120., 100., 80.], [225., 120., 100., 80.]];
+        assert_eq!(toward(&all, 0, Way::Right), Some(1));
+        assert_eq!(toward(&all, 1, Way::Right), Some(2));
+        assert_eq!(toward(&all, 1, Way::Left), Some(0));
+        assert_eq!(toward(&all, 0, Way::Down), Some(3));
+        assert_eq!(toward(&all, 2, Way::Down), Some(4));
+        assert_eq!(toward(&all, 4, Way::Up).map(|i| i == 1 || i == 2), Some(true));
+        assert_eq!((toward(&all, 0, Way::Left), toward(&all, 1, Way::Up), toward(&all, 3, Way::Down)), (None, None, None));
+        assert_eq!(toward(&[], 0, Way::Left), None);
+    }
+    #[test]
+    fn arrows_cross_to_the_next_monitor() {
+        let all = [[0., 0., 400., 300.], [450., 0., 400., 300.], [0., 400., 400., 300.], [450., 400., 400., 300.], [2000., 30., 400., 300.]];
+        assert_eq!(toward(&all, 1, Way::Right), Some(4));
+        assert_eq!(toward(&all, 4, Way::Left), Some(1));
+        assert_eq!(toward(&all, 1, Way::Down), Some(3), "stays on the same monitor");
+    }
+    #[test]
+    fn windows_stay_in_place_when_others_come_and_go() {
+        assert_eq!(keep_order(&[3, 1, 2], &[2, 9, 3]), [3, 2, 9]);
+        assert_eq!(keep_order(&[], &[2, 1]), [2, 1]);
+    }
+}

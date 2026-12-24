@@ -8,7 +8,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
 use windows::Win32::Storage::{EnhancedStorage::*, Packaging::Appx::GetApplicationUserModelId};
 use windows::Win32::System::{Com::{CoTaskMemFree, IDataObject}, Threading::*};
-use windows::Win32::UI::{Shell::{PropertiesSystem::*, *}, WindowsAndMessaging::*};
+use windows::Win32::UI::{Input::KeyboardAndMouse::IsWindowEnabled, Shell::{PropertiesSystem::*, *}, WindowsAndMessaging::*};
 use windows::core::*;
 
 fn hwnd(h: Handle) -> HWND { HWND(h as _) }
@@ -44,6 +44,19 @@ pub fn focus(h: Handle) {
 }
 pub fn minimize(h: Handle) { unsafe { let _ = ShowWindowAsync(hwnd(h), SW_MINIMIZE); } }
 pub fn close(h: Handle) { unsafe { let _ = PostMessageW(Some(hwnd(h)), WM_SYSCOMMAND, WPARAM(SC_CLOSE as _), LPARAM(0)); } }
+
+/// Where a window is, or where it returns to if it is minimised.
+pub fn place(h: Handle) -> Rect {
+    unsafe {
+        let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+        if minimized(h) && GetWindowPlacement(hwnd(h), &mut p).is_ok() { return from(p.rcNormalPosition) }
+        let mut r = RECT::default();
+        let _ = GetWindowRect(hwnd(h), &mut r);
+        from(r)
+    }
+}
+/// Whether a window waits for an answer in another window of its app, such as "Save changes?".
+pub fn asking(h: Handle) -> bool { unsafe { IsWindow(Some(hwnd(h))).as_bool() && !IsWindowEnabled(hwnd(h)).as_bool() } }
 
 /// Whether the app in front covers all of `monitor`.
 pub fn fullscreen_on(monitor: Rect) -> bool {

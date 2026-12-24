@@ -67,6 +67,21 @@ When screen space is reserved or released, Windows freezes every window for abou
 - Repeating `test-panel` and `test-control` after the last fix. The pictures showed that a pointer resting where the panel opens took over from the keyboard, so Enter would have pressed the wrong tile. Now only real movement does, as in the launcher. `test-panel` has a new check for it, which has not run yet
 - The `radios` capability inside a package, and Narrator
 
+**M5** is built on the branch `m5-overview`, on top of M4. It has only been checked without the screen so far:
+
+| Checked with hidden windows | Result |
+|---|---|
+| Laying out and drawing 20 windows on two monitors | 14-20 ms |
+| Every window can be reached with Tab, and with the arrow keys alone | Yes, across monitors too |
+| Memory after opening it 225 times | Level at 13-16 MB |
+| Any number of windows up to 60, then 100 and 250 | Fit without overlapping |
+
+**Still open for M5**
+
+- `test-overview`, which has not run yet, and with it whether opening looks smooth
+- Repeating the other desktop tests, as the menus and Settings have a new entry
+- Narrator, and a real second monitor
+
 **Still open**
 
 - M3: repeating the other desktop tests after the memory fix (`test-settings` passed), and Narrator

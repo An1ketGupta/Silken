@@ -30,6 +30,7 @@ pub enum Request {
     Settings(Settings),
     OpenSettings,
     OpenLauncher,
+    OpenOverview,
     /// Open the Control Center, or close it if it is open. `back` is the app that gets the keyboard afterwards.
     ControlCenter { monitor: Monitor, keyboard: bool, back: Handle },
     Exit,
@@ -39,7 +40,7 @@ pub enum Request {
 pub const BELOW: f32 = 2. * MARGIN + HEIGHT;
 
 #[derive(Clone)]
-enum Act { Search, Settings, Dock, AllMonitors, NowPlaying, WindowsSettings, Ask(Power), Do(Power), Exit, Nothing }
+enum Act { Search, Overview, Settings, Dock, AllMonitors, NowPlaying, WindowsSettings, Ask(Power), Do(Power), Exit, Nothing }
 
 struct Button { part: Part, label: String, left: f32, right: f32 }
 
@@ -228,6 +229,7 @@ impl Bar {
     fn main_menu(&mut self, strip: usize, keyboard: bool) -> Result<()> {
         let b = &self.set.bar;
         let mut rows = vec![Row::new("Settings", Act::Settings), Row::Line];
+        if self.set.overview.enabled { rows.insert(0, Row::new("Window overview", Act::Overview)) }
         if self.set.launcher.enabled { rows.insert(0, Row::new("Search", Act::Search)) }
         rows.extend([Row::check("Show dock", self.set.dock.enabled, Act::Dock), Row::check("Show what's playing", b.now_playing, Act::NowPlaying), Row::check("Show bar on all monitors", b.all_monitors, Act::AllMonitors)]);
         rows.extend([
@@ -253,6 +255,7 @@ impl Bar {
         let mut s = self.set.clone();
         match a {
             Act::Search => { self.out.push(Request::OpenLauncher); return Ok(()) }
+            Act::Overview => { self.out.push(Request::OpenOverview); return Ok(()) }
             Act::Settings => { self.out.push(Request::OpenSettings); return Ok(()) }
             Act::Dock => s.dock.enabled ^= true,
             Act::AllMonitors => s.bar.all_monitors ^= true,

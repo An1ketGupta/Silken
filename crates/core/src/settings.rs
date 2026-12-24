@@ -34,6 +34,7 @@ pub struct Settings {
     pub bar: Bar,
     pub launcher: Launcher,
     pub control_center: ControlCenter,
+    pub overview: Overview,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -52,14 +53,19 @@ pub struct Launcher { pub enabled: bool, pub shortcut: String, pub files: bool, 
 #[serde(default)]
 pub struct ControlCenter { pub enabled: bool }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Overview { pub enabled: bool }
+
 pub const VERSION: u32 = 1;
 
 impl Default for Settings {
-    fn default() -> Self { Self { version: VERSION, welcomed: false, hide_taskbar: false, mode: Mode::Auto, accent: None, dock: Dock::default(), bar: Bar::default(), launcher: Launcher::default(), control_center: ControlCenter::default() } }
+    fn default() -> Self { Self { version: VERSION, welcomed: false, hide_taskbar: false, mode: Mode::Auto, accent: None, dock: Dock::default(), bar: Bar::default(), launcher: Launcher::default(), control_center: ControlCenter::default(), overview: Overview::default() } }
 }
 impl Default for Dock { fn default() -> Self { Self { enabled: true, edge: Edge::Bottom, size: 48., magnify: true, auto_hide: false, previews: true } } }
 impl Default for Bar { fn default() -> Self { Self { enabled: true, all_monitors: true, now_playing: true } } }
 impl Default for ControlCenter { fn default() -> Self { Self { enabled: true } } }
+impl Default for Overview { fn default() -> Self { Self { enabled: true } } }
 impl Default for Launcher { fn default() -> Self { Self { enabled: true, shortcut: shortcut::DEFAULT.into(), files: true, engine: Engine::Google } } }
 
 impl Settings {
@@ -89,7 +95,7 @@ mod tests {
     fn missing_fields_use_defaults() {
         let s: Settings = toml::from_str("[dock]\nedge = \"left\"").unwrap();
         assert_eq!(s.dock.edge, Edge::Left);
-        assert!(s.dock.magnify && s.bar.enabled && s.control_center.enabled && !s.hide_taskbar);
+        assert!(s.dock.magnify && s.bar.enabled && s.control_center.enabled && s.overview.enabled && !s.hide_taskbar);
     }
     #[test]
     fn round_trip() {

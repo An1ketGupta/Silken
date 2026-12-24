@@ -46,18 +46,7 @@ impl Glass {
         follow(c, &clip, "Right", "v.Size.X", &[("v", &me)], &[])?;
         follow(c, &clip, "Bottom", "v.Size.Y", &[("v", &me)], &[])?;
         body.SetClip(&clip)?;
-        let layer = |brush: &CompositionBrush| -> Result<()> {
-            let s = c.CreateSpriteVisual()?;
-            s.SetRelativeSizeAdjustment(v2(1., 1.))?;
-            s.SetBrush(brush)?;
-            body.Children()?.InsertAtTop(&s)
-        };
-        if t.glass {
-            layer(&c.CreateHostBackdropBrush()?.cast()?)?;
-            layer(&g.solid(t.tint)?.cast()?)?;
-        } else {
-            layer(&g.solid(t.solid)?.cast()?)?;
-        }
+        fill(g, t, &body)?;
         root.Children()?.InsertAtTop(&body)?;
         root.Children()?.InsertAtTop(&frame)?;
         Ok(Self { root })
@@ -66,4 +55,24 @@ impl Glass {
         self.root.SetOffset(v3(x, y))?;
         self.root.SetSize(v2(w, h))
     }
+}
+
+/// Covers everything behind: blurred and tinted, or in one colour when transparency is off.
+pub fn backdrop(g: &Gfx, t: &Theme) -> Result<ContainerVisual> {
+    let v = g.comp.CreateContainerVisual()?;
+    v.SetRelativeSizeAdjustment(v2(1., 1.))?;
+    fill(g, t, &v)?;
+    Ok(v)
+}
+
+fn fill(g: &Gfx, t: &Theme, on: &ContainerVisual) -> Result<()> {
+    let layer = |brush: &CompositionBrush| -> Result<()> {
+        let s = g.comp.CreateSpriteVisual()?;
+        s.SetRelativeSizeAdjustment(v2(1., 1.))?;
+        s.SetBrush(brush)?;
+        on.Children()?.InsertAtTop(&s)
+    };
+    if !t.glass { return layer(&g.solid(t.solid)?.cast()?) }
+    layer(&g.comp.CreateHostBackdropBrush()?.cast()?)?;
+    layer(&g.solid(t.tint)?.cast()?)
 }

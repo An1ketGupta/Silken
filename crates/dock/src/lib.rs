@@ -31,7 +31,7 @@ const MARGIN: f32 = 8.;
 const AMP: f32 = 0.5;
 
 /// What the dock asks the app to do.
-pub enum Request { Settings(Settings), Pins(Vec<App>), OpenSettings, Exit }
+pub enum Request { Settings(Settings), Pins(Vec<App>), OpenSettings, OpenOverview, Exit }
 
 #[derive(Clone)]
 enum Act {
@@ -42,6 +42,7 @@ enum Act {
     /// Swaps a pinned app with a neighbour.
     Shift(App, isize),
     OpenSettings,
+    OpenOverview,
     Close(Vec<Handle>),
     Edge(Edge),
     Magnify,
@@ -493,13 +494,14 @@ impl Dock {
         let d = &self.set.dock;
         let edge = |l, e| Row::check(l, d.edge == e, Act::Edge(e));
         let mode = |l, m| Row::check(l, self.set.mode == m, Act::Mode(m));
-        let rows = vec![
+        let mut rows = vec![
             edge("Bottom", Edge::Bottom), edge("Left", Edge::Left), edge("Right", Edge::Right), Row::Line,
             Row::new("Larger icons", Act::Resize(8.)), Row::new("Smaller icons", Act::Resize(-8.)),
             Row::check("Magnification", d.magnify, Act::Magnify), Row::check("Hide dock automatically", d.auto_hide, Act::AutoHide), Row::check("Window previews", d.previews, Act::Previews), Row::Line,
             mode("Match Windows colours", Mode::Auto), mode("Light", Mode::Light), mode("Dark", Mode::Dark), Row::Line,
             Row::check("Show top bar", self.set.bar.enabled, Act::TopBar), Row::check("Auto-hide Windows taskbar", self.set.hide_taskbar, Act::Taskbar), Row::Line, Row::new("All settings", Act::OpenSettings), Row::new("Exit", Act::Exit),
         ];
+        if self.set.overview.enabled { rows.insert(0, Row::Line); rows.insert(0, Row::new("Window overview", Act::OpenOverview)) }
         self.open_menu("Dock settings", at, rows, keyboard)
     }
 
@@ -545,6 +547,7 @@ impl Dock {
                 pin_at(&mut self.pins, app, n.saturating_add_signed(by));
                 return self.pins_changed();
             }
+            Act::OpenOverview => { self.out.push(Request::OpenOverview); return Ok(()) }
             Act::OpenSettings => { self.out.push(Request::OpenSettings); return Ok(()) }
             Act::Unpin(app) => { self.pins.retain(|p| p.key != app.key); return self.pins_changed() }
             Act::Exit => { self.out.push(Request::Exit); return Ok(()) }

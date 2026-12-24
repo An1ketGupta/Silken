@@ -6,6 +6,7 @@
 //!   shell-layer --split        treat the screen as two monitors with different scaling, for testing
 //!   shell-layer --look <list>  pretend Windows uses `contrast` and/or `still` (no animations), for testing
 //!   shell-layer --no-setup     skip the first-run questions, for testing
+//!   shell-layer --only <text>  show only windows whose title starts with this in the overview, for testing
 //!   shell-layer --timing       log how long each step of starting took
 #![windows_subsystem = "windows"]
 #![forbid(unsafe_code)]
@@ -14,6 +15,7 @@ use bar::Bar;
 use control_center::{ControlCenter, Place};
 use dock::Dock;
 use launcher::Launcher;
+use overview::Overview;
 use platform::shell::{Monitor, Watcher, here, taskbar};
 use platform::status::Watch;
 use platform::window::{ask_for_settings, ask_to_quit, drop_hotkey, hotkey, start, timer};
@@ -25,7 +27,7 @@ use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc};
 use ui::Theme;
 
 /// These work with Ctrl+Alt.
-const FIXED: [(i32, char); 3] = [(dock::HOTKEY, 'D'), (bar::HOTKEY, 'B'), (control_center::HOTKEY, 'C')];
+const FIXED: [(i32, char); 4] = [(dock::HOTKEY, 'D'), (bar::HOTKEY, 'B'), (control_center::HOTKEY, 'C'), (overview::HOTKEY, 'W')];
 const TIMER_WINDOWS: usize = 1;
 const TIMER_REBUILD: usize = 2;
 const TIMER_RESERVE: usize = 3;
@@ -108,6 +110,7 @@ struct Shell<'a> {
     dock: Option<Dock>,
     bar: Option<Bar>,
     panel: Option<ControlCenter>,
+    overview: Option<Overview>,
     launcher: Option<Launcher>,
     window: Option<settings::Window>,
     dir: PathBuf,
@@ -137,6 +140,11 @@ impl Shell<'_> {
             // Added once the rest is on screen, like the launcher.
             (None, true) => {}
         }
+        match (&mut self.overview, self.set.overview.enabled) {
+            (Some(o), true) => o.update(Theme::new(&self.system, &self.set), &self.screens),
+            (_, false) => self.overview = None,
+            (None, true) => {}
+        }
         match (&mut self.launcher, self.set.launcher.enabled) {
             (Some(l), true) => l.update(Theme::new(&self.system, &self.set), self.set.clone(), &self.screens)?,
             (_, false) => self.launcher = None,
@@ -153,6 +161,9 @@ impl Shell<'_> {
         self.reserve();
         if self.set.control_center.enabled && self.panel.is_none() {
             self.panel = Some(ControlCenter::new(self.g.clone(), self.worker.clone(), self.watch.clone(), self.control, Theme::new(&self.system, &self.set)));
+        }
+        if self.set.overview.enabled && self.overview.is_none() {
+            self.overview = Some(Overview::new(self.g.clone(), self.worker.clone(), self.control, Theme::new(&self.system, &self.set), &self.screens));
         }
         if self.set.launcher.enabled && self.launcher.is_none() {
             let (apps, history) = (store::load::<Installed>(&self.dir.join("apps.toml")).apps, store::load::<History>(&self.dir.join("history.toml")));
@@ -193,6 +204,10 @@ impl Shell<'_> {
         let top = if self.bar.is_some() { bar::BELOW } else { 8. };
         if let Some(p) = &mut self.panel { let r = p.toggle(Place { monitor, top, keyboard, back }); self.check("control center", r) }
     }
+    /// Shows all open windows, or goes back to the one in front.
+    fn toggle_overview(&mut self, keyboard: bool) {
+        if let Some(o) = &mut self.overview { let r = o.toggle(here(), platform::apps::front().map_or(0, |f| f.0), keyboard); self.check("overview", r) }
+    }
     fn check(&self, what: &str, r: Result<()>) { if let Err(e) = r { (self.note)(&format!("{what}: {e}")) } }
 }
 
@@ -222,7 +237,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     step("settings read");
     let g = Rc::new(Gfx::new()?);
     step("graphics ready");
-    let mut s = Shell { g, worker: Worker::start(), watch: Watch::start(), control: session.id(), system: look(), screens: monitors(), set, pins, dock: None, bar: None, panel: None, launcher: None, window: None, dir: dir.into(), problem: String::new(), note };
+    let mut s = Shell { g, worker: Worker::start(), watch: Watch::start(), control: session.id(), system: look(), screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, window: None, dir: dir.into(), problem: String::new(), note };
     s.build()?;
     step("on screen");
     let _windows = Watcher::new();
@@ -230,6 +245,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     s.take_shortcut(None);
     if !s.problem.is_empty() { note("the launcher's shortcut is taken by another app") }
 
+    let only = std::env::args().skip_while(|a| a != "--only").nth(1);
     let mut ask = setup && !s.set.welcomed;
     platform::run(|e| {
         let mut rebuild = false;
@@ -260,7 +276,15 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             _ => {}
         }
         if let Some(p) = &mut s.panel { let done = p.handle(&e); s.check("control center", done) }
-        let (mut wanted, mut show, mut search, mut panel) = (None, false, false, None);
+        if let Some(o) = &mut s.overview {
+            let done = match (&e, &only) {
+                (Event::WindowList(w), Some(t)) => o.handle(&Event::WindowList(w.iter().filter(|w| w.title.starts_with(t)).cloned().collect())),
+                _ => o.handle(&e),
+            };
+            s.check("overview", done)
+        }
+        let (mut wanted, mut show, mut search, mut panel, mut all) = (None, false, false, None, None);
+        if matches!(e, Event::Hotkey(overview::HOTKEY)) { all = Some(true) }
         if let Some(b) = &mut s.bar {
             let done = b.handle(&e);
             for r in b.requests() {
@@ -269,6 +293,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     bar::Request::Settings(n) => wanted = Some(n),
                     bar::Request::OpenSettings => show = true,
                     bar::Request::OpenLauncher => search = true,
+                    bar::Request::OpenOverview => all = Some(false),
                     bar::Request::ControlCenter { monitor, keyboard, back } => panel = Some((monitor, keyboard, back)),
                 }
             }
@@ -282,11 +307,17 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     dock::Request::Pins(p) => { s.pins.pins = p; if let Err(x) = store::save(&pins_file, &s.pins) { note(&format!("saving pins: {x}")) } }
                     dock::Request::Settings(n) => wanted = Some(n),
                     dock::Request::OpenSettings => show = true,
+                    dock::Request::OpenOverview => all = Some(false),
                 }
             }
             s.check("dock", done);
         }
         if let Some((monitor, keyboard, back)) = panel { s.toggle_panel(monitor, keyboard, back) }
+        if let Some(keyboard) = all {
+            let began = std::time::Instant::now();
+            s.toggle_overview(keyboard);
+            step(&format!("overview toggled in {:.1} ms", began.elapsed().as_secs_f32() * 1000.));
+        }
         if let Some(l) = &mut s.launcher {
             let began = std::time::Instant::now();
             let done = if search { l.toggle() } else { l.handle(&e) };

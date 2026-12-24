@@ -14,7 +14,7 @@ pub const STEPS: usize = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
-    Go(Page), Dock, Bar, Launcher, ControlCenter, Edge(Edge), Size(f32), Magnify, AutoHide, Previews, AllMonitors, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
+    Go(Page), Dock, Bar, Launcher, ControlCenter, Overview, Edge(Edge), Size(f32), Magnify, AutoHide, Previews, AllMonitors, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
     Files, Engine(Engine), Record, Forget, Startup, StartupApps, Setup, Exit, Next, Back, Skip,
 }
 
@@ -52,6 +52,7 @@ impl Facts<'_> {
             switch("Top bar", "The app in front, what's playing, and status", self.set.bar.enabled, Act::Bar),
             switch("Launcher", "Search for apps and files, and calculate", self.set.launcher.enabled, Act::Launcher),
             switch("Control Center", "Wi-Fi, Bluetooth, brightness, volume and media", self.set.control_center.enabled, Act::ControlCenter),
+            switch("Window overview", "All open windows at once. Press Ctrl+Alt+W", self.set.overview.enabled, Act::Overview),
         ]
     }
     fn startup(&self) -> Item {
@@ -140,6 +141,7 @@ pub fn apply(s: &mut Settings, a: Act) -> bool {
         Act::Bar => s.bar.enabled ^= true,
         Act::Launcher => s.launcher.enabled ^= true,
         Act::ControlCenter => s.control_center.enabled ^= true,
+        Act::Overview => s.overview.enabled ^= true,
         Act::Edge(e) => s.dock.edge = e,
         Act::Size(n) => s.dock.size = n,
         Act::Magnify => s.dock.magnify ^= true,

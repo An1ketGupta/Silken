@@ -35,11 +35,11 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 | `platform` | Windows API wrappers | The only crate allowed to use `unsafe` |
 | `core` | App state, window grouping, search ranking, settings | No Windows calls, so it can be fully unit-tested |
 | `ui` | Layout, drawing, input, animation, accessibility | Knows nothing about docks or launchers |
-| `dock`, `bar`, `launcher`, `control-center`, `settings` | One feature each | Don't depend on each other |
+| `dock`, `bar`, `launcher`, `control-center`, `overview`, `settings` | One feature each | Don't depend on each other |
 | `licence` | Trial, activation, validation | The only crate that contacts the payment provider |
 | `app` | Starts and stops the enabled features | Contains no feature logic |
 
-`overview` and `preview` are added in M5 and M7 in the same way.
+`preview` is added in M7 in the same way.
 
 ## How it runs
 
@@ -74,7 +74,7 @@ Magnified icons need empty space above the dock, and that space must not swallow
 | List windows | `EnumWindows`, plus cloaked and owner checks | Rules must filter out hidden and helper windows |
 | Group windows by app | AppUserModelID, then executable path | Packaged apps need special handling |
 | List and launch apps | `shell:AppsFolder`, `IApplicationActivationManager`, `ShellExecuteEx` | Covers desktop and Store apps |
-| Live previews | `DwmRegisterThumbnail` | Limited styling. Minimised windows may need an icon instead |
+| Live previews | `DwmRegisterThumbnail` | Drawn above everything else in our window, can't fade, and has nothing for a minimised window, which gets its icon instead |
 | Shortcuts | `RegisterHotKey` | Fails cleanly if already taken |
 | File search | Windows Search through OLE DB | Finds only indexed locations. 0.1-0.4 s per search on the development PC |
 | Start with Windows | `StartupTask` in a package, otherwise the `Run` registry key | If the user turned it off in Windows, only Windows can turn it back on |

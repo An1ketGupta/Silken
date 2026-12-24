@@ -102,6 +102,17 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 - **Turning it off** is in Settings, under General. The three bar items then open the Windows controls.
 - A switch shows what Windows reports, never what the click hoped for. While a radio is changing, it says "Turning on" or "Turning off".
 
+### Window overview
+
+- **Opens** with `Ctrl+Alt+W`, or from the menu in the top bar or the dock. It covers every monitor with the blurred, tinted desktop.
+- **Each window is on its own monitor.** Those you can see come first, the most recent at the front, and minimised ones follow as a card with the app's icon, because Windows has no picture of them.
+- **One scale for all,** so a large window still looks larger. Small ones shrink less, or they would be unreadable.
+- **Titles and the close button are beside a picture,** never on it: Windows draws live pictures above everything else. For the same reason pictures appear at once, while the background fades in.
+- **Keys:** arrows to move, across monitors too, Enter to switch, Delete to close, Tab for the close buttons, Esc to go back.
+- **While it is open** windows keep their places. New ones go to the end, and closing one moves on to its neighbour.
+- **If a closing window asks something** in a dialog, the overview steps aside for it.
+- **Only the current virtual desktop's windows** are shown, as in the dock.
+
 ### Settings
 
 One window with these pages: General, Dock, Top bar, Launcher, Appearance, Licence, Privacy and About. Changes apply immediately, with no Save button. Licence and Privacy arrive in M6, with the things they control.
