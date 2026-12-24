@@ -48,7 +48,7 @@ When screen space is reserved or released, Windows freezes every window for abou
 | `test-status` | All 4 pass |
 | `test-media` | All 7 pass. A track shows 27-44 ms after Windows has it |
 | `test-control -Bluetooth` | All 21 checks pass, including switching Bluetooth from the panel, the keyboard, and turning the Control Center off in Settings. Changes made elsewhere show after 6-131 ms over four runs |
-| `test-panel` | Dark, light and high contrast are readable, also with a track playing and a title too long to fit. On the last run dark and light passed. In high contrast nothing had the keyboard, and the test itself then failed while the panel was closing |
+| `test-panel` | All 13 checks pass (25 December 2026). Dark, light and high contrast are readable, also with a track playing and a title too long to fit. The keyboard keeps its place under a resting pointer |
 
 **M4** is built on the branch `m4-control-center`, together with M3. `test-control` passed all 16 checks on the release build on 24 December 2026, before M3 was added. Its figures are from that build too.
 
@@ -64,7 +64,6 @@ When screen space is reserved or released, Windows freezes every window for abou
 
 - Memory still grows by about 0.1 MB each time Settings is opened, over 15 openings on the release build (`tools\leak-settings.ps1`): 0.08 MB with everything on, 0.13 without the Control Center and 0.13 without the dock. So the Control Center is not the cause
 - Switching Wi-Fi. Only its current state was checked
-- Repeating `test-panel` after its last fixes. A pointer resting where the panel opens no longer takes over from the keyboard; that passed on screen in dark and light. When an item is replaced, such as Network by Wi-Fi just after starting, the keyboard now moves to the item in its place instead of getting lost. A unit test covers that, and it is the likely reason for the failure in high contrast
 - The `radios` capability inside a package, and Narrator
 
 **M5** is built on the branch `m5-overview`, on top of M4. It has only been checked without the screen so far:
