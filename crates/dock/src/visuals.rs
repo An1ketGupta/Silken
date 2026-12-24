@@ -241,19 +241,21 @@ impl Visuals {
         i.picture.StartAnimation(h!("Offset"), &a)
     }
 
-    /// Shows the app's name beside its icon.
-    pub fn label(&self, g: &Gfx, t: &Theme, app: Option<&App>) -> Result<()> {
+    pub fn icon(&self, key: &str) -> Option<CompositionBrush> { self.icons.get(key).and_then(|i| i.picture.Brush().ok()) }
+
+    /// Shows `text` beside its icon.
+    pub fn label(&self, g: &Gfx, t: &Theme, app: Option<&App>, text: &str) -> Result<()> {
         let v = self.label.cast::<Visual>()?;
-        let Some((app, icon)) = app.and_then(|a| Some((a, self.icons.get(&a.key)?))) else { return fade(&g.comp, &v, 0., 80) };
+        let Some(icon) = app.and_then(|a| self.icons.get(&a.key)) else { return fade(&g.comp, &v, 0., 80) };
         let s = self.scale;
-        let w = (g.text_width(&app.name, Font::Text, 13. * s) + 22. * s).min(290. * s).ceil();
+        let w = (g.text_width(text, Font::Text, 13. * s) + 22. * s).min(290. * s).ceil();
         let high = 28. * s;
         self.label.SetSize(v2(w, high))?;
         self.label.SetAnchorPoint(self.anchor())?;
         self.label.SetBrush(&g.draw(w, high, |c| {
             c.fill([0., 0., w, high], 8. * s, t.solid)?;
             c.stroke([0.5, 0.5, w - 1., high - 1.], 8. * s, 1., t.fill)?;
-            c.text(&app.name, Font::Text, 13. * s, [11. * s, 0., w - 20. * s, high], Align::Left, t.text)
+            c.text(text, Font::Text, 13. * s, [11. * s, 0., w - 20. * s, high], Align::Left, t.text)
         })?)?;
         let away = 8. * s + self.metrics.pad + self.metrics.icon * (1. + self.metrics.amp) + 8. * s;
         self.stick(g, &self.label, &shifted("I.c"), away, Some(&icon.root))?;
@@ -262,7 +264,7 @@ impl Visuals {
 
     /// Keyboard focus ring.
     pub fn focus(&self, g: &Gfx, t: &Theme, app: Option<&App>) -> Result<()> {
-        self.label(g, t, app)?;
+        self.label(g, t, app, app.map_or("", |a| &a.name))?;
         self.ring.SetIsVisible(false)?;
         let Some(icon) = app.and_then(|a| self.icons.get(&a.key)) else { return Ok(()) };
         let (s, d) = (self.scale, self.metrics.icon + 8. * self.scale);

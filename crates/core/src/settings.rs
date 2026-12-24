@@ -23,7 +23,7 @@ pub struct Settings {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Dock { pub enabled: bool, pub edge: Edge, pub size: f32, pub magnify: bool, pub auto_hide: bool }
+pub struct Dock { pub enabled: bool, pub edge: Edge, pub size: f32, pub magnify: bool, pub auto_hide: bool, pub previews: bool }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -34,7 +34,7 @@ pub const VERSION: u32 = 1;
 impl Default for Settings {
     fn default() -> Self { Self { version: VERSION, hide_taskbar: false, mode: Mode::Auto, accent: None, dock: Dock::default(), bar: Bar::default() } }
 }
-impl Default for Dock { fn default() -> Self { Self { enabled: true, edge: Edge::Bottom, size: 48., magnify: true, auto_hide: false } } }
+impl Default for Dock { fn default() -> Self { Self { enabled: true, edge: Edge::Bottom, size: 48., magnify: true, auto_hide: false, previews: true } } }
 impl Default for Bar { fn default() -> Self { Self { enabled: true, all_monitors: true, now_playing: true } } }
 
 impl Settings {

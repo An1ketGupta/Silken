@@ -26,7 +26,8 @@ pub fn start() -> Result<Option<Session>> {
         if GetLastError() == ERROR_ALREADY_EXISTS { return Ok(None) }
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)?;
         attach();
-        windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED).ok()?;
+        // Like CoInitializeEx for a UI thread, plus drag and drop.
+        windows::Win32::System::Ole::OleInitialize(None)?;
         let queue = CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_NONE })?;
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
         let hi = GetModuleHandleW(None)?.into();
@@ -59,8 +60,10 @@ extern "system" fn control(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         WM_DISPLAYCHANGE => post(Event::Displays),
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_POWERBROADCAST => {
             post(Event::Theme);
+            if m == WM_POWERBROADCAST && w.0 as u32 == PBT_APMRESUMEAUTOMATIC { post(Event::ClockChanged) }
             if m == WM_POWERBROADCAST { return LRESULT(1) }
         }
+        WM_TIMECHANGE => post(Event::ClockChanged),
         WM_ENDSESSION if w.0 != 0 => ON_END.with(|o| if let Some(f) = o.borrow_mut().as_mut() { f() }),
         WM_TIMER => { unsafe { let _ = KillTimer(Some(h), w.0); } post(Event::Timer(w.0)) }
         _ if m == TASKBAR_CREATED.load(Ordering::Relaxed) => post(Event::ExplorerRestarted),

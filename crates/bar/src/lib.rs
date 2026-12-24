@@ -37,11 +37,12 @@ struct Group { side: Side, glass: Glass, picture: SpriteVisual, content: Vec<Con
 
 /// The bar on one monitor.
 struct Strip {
+    /// Must go before the window it belongs to.
+    bar: AppBar,
     surface: Surface,
     scene: Scene,
     access: Access,
     monitor: Monitor,
-    bar: Option<AppBar>,
     groups: Vec<Group>,
     buttons: Vec<Button>,
     glow: SpriteVisual,
@@ -62,6 +63,9 @@ pub struct Bar {
     clock: String,
     windows: Vec<Window>,
     front: Handle,
+    /// Name shown for the app in front.
+    name: String,
+    desktop: bool,
     menu: Option<Menu<Act>>,
     /// Strip the menu was opened from.
     menu_on: usize,
@@ -75,7 +79,8 @@ impl Bar {
         watch.show_media(set.bar.now_playing);
         watch.resend();
         worker.send(Job::ListWindows);
-        let mut b = Self { g, worker, watch, control, theme, set, strips: vec![], status: Status::default(), clock: String::new(), windows: vec![], front: apps::foreground(), menu: None, menu_on: 0, focus: None, out: vec![] };
+        let mut b = Self { g, worker, watch, control, theme, set, strips: vec![], status: Status::default(), clock: String::new(), windows: vec![], front: 0, name: "Desktop".into(), desktop: true, menu: None, menu_on: 0, focus: None, out: vec![] };
+        b.look_ahead();
         b.build(monitors)?;
         Ok(b)
     }
@@ -91,14 +96,14 @@ impl Bar {
         self.strips.clear();
         let n = if self.set.bar.all_monitors { monitors.len() } else { 1 };
         for m in monitors.iter().take(n) { self.strips.push(Strip::new(&self.g, &self.theme, *m)?) }
-        self.reserve();
+        for s in &self.strips { s.place() }
         self.tick();
         self.draw()?;
         self.refresh_fullscreen();
         Ok(())
     }
 
-    /// Also called after Explorer restarts, when Windows forgets reserved space.
+    /// Call after building, and after Explorer restarts, when Windows forgets reserved space.
     pub fn reserve(&mut self) { for s in &mut self.strips { s.reserve() } }
 
     fn tick(&mut self) {
@@ -107,9 +112,14 @@ impl Bar {
         timer(self.control, TIMER_CLOCK, wait);
     }
 
+    /// Notes which app is in front. Windows panels don't count, so the name stays put under them.
+    fn look_ahead(&mut self) { if let Some((f, desktop)) = apps::front() { (self.front, self.desktop) = (f, desktop) } }
+
     fn draw(&mut self) -> Result<()> {
-        let name = self.windows.iter().find(|w| w.handle == self.front).map_or("Desktop", |w| &w.app.name);
-        let g = groups(name, &self.status, &self.clock, self.set.bar.now_playing);
+        if self.desktop { self.name = "Desktop".into() }
+        // A new window isn't in the list yet; keep the old name until it is.
+        else if let Some(w) = self.windows.iter().find(|w| w.handle == self.front) { self.name = w.app.name.clone() }
+        let g = groups(&self.name, &self.status, &self.clock, self.set.bar.now_playing);
         for s in &mut self.strips { s.draw(&self.g, &self.theme, &g)? }
         Ok(())
     }
@@ -137,15 +147,14 @@ impl Bar {
         match e {
             Event::WindowList(w) => { self.windows = w.clone(); return self.draw() }
             Event::Status(s) => { self.status = s.clone(); return self.draw() }
-            Event::Timer(TIMER_CLOCK) => {
+            Event::Timer(TIMER_CLOCK) | Event::ClockChanged => {
                 self.tick();
                 // Wi-Fi strength has no change event, so look once a minute.
                 self.watch.refresh();
                 return self.draw();
             }
             Event::Foreground => {
-                let f = apps::foreground();
-                if f != 0 && !apps::is_ours(f) { self.front = f }
+                self.look_ahead();
                 self.refresh_fullscreen();
                 return self.draw();
             }
@@ -258,15 +267,17 @@ impl Strip {
             groups.push(Group { side, glass, picture, content: vec![], left: 0., width: 0. });
         }
         scene.root.Children()?.InsertAtTop(&glow)?;
-        Ok(Self { surface, scene, access, monitor, bar: None, groups, buttons: vec![], glow, lit: None, pressed: None, hidden: false })
+        let bar = AppBar::new(&surface);
+        Ok(Self { bar, surface, scene, access, monitor, groups, buttons: vec![], glow, lit: None, pressed: None, hidden: false })
     }
 
     fn reserve(&mut self) {
         let (r, s) = (self.monitor.rect, self.monitor.scale);
-        self.bar = None;
-        let mut bar = AppBar::new(&self.surface);
-        bar.reserve(None, r, ((HEIGHT + MARGIN * 1.5) * s) as i32);
-        self.bar = Some(bar);
+        self.bar.reserve(None, r, ((HEIGHT + MARGIN * 1.5) * s) as i32);
+        self.place();
+    }
+    fn place(&self) {
+        let (r, s) = (self.monitor.rect, self.monitor.scale);
         self.surface.place(Rect::new(r.left, r.top, r.right, r.top + ((HEIGHT + MARGIN * 1.5) * s) as i32));
     }
 

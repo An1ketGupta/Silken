@@ -43,3 +43,14 @@ unsafe fn allow_shutdown() -> Result<()> {
         done
     }
 }
+
+/// Milliseconds since Windows created this process.
+pub fn age() -> u64 {
+    use windows::Win32::{Foundation::FILETIME, System::SystemInformation::GetSystemTimePreciseAsFileTime};
+    let (mut born, mut a, mut b, mut c) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+    let n = |f: FILETIME| (f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64;
+    unsafe {
+        let _ = GetProcessTimes(GetCurrentProcess(), &mut born, &mut a, &mut b, &mut c);
+        n(GetSystemTimePreciseAsFileTime()).saturating_sub(n(born)) / 10_000
+    }
+}

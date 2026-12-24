@@ -1,7 +1,8 @@
 //! Monitors, the Windows taskbar, reserved screen space and window-change events.
-use crate::events::{Event, post};
+use crate::events::{Event, WinId, post};
 use crate::window::{APPBAR, Surface};
 use shell_core::{fullscreen::Rect, settings::Edge};
+use std::sync::{Mutex, OnceLock, mpsc::{Sender, channel}};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::{Accessibility::*, HiDpi::*, Shell::*, WindowsAndMessaging::*};
@@ -44,33 +45,63 @@ pub mod taskbar {
 }
 
 /// Screen space reserved at an edge. Released when dropped.
-pub struct AppBar { data: APPBARDATA }
+///
+/// Explorer can take a second to answer these calls, so a thread of their own makes them,
+/// in order, and the dock and bar keep reacting meanwhile.
+pub struct AppBar { win: WinId }
 
-impl AppBar {
-    pub fn new(s: &Surface) -> Self {
-        let mut data = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: s.hwnd(), uCallbackMessage: APPBAR, ..Default::default() };
-        unsafe { SHAppBarMessage(ABM_NEW, &mut data); }
-        Self { data }
-    }
-    /// Reserves `size` pixels, and returns the strip Windows gave us.
-    pub fn reserve(&mut self, edge: Option<Edge>, monitor: Rect, size: i32) -> Rect {
-        let d = &mut self.data;
-        d.uEdge = match edge { None => ABE_TOP, Some(Edge::Bottom) => ABE_BOTTOM, Some(Edge::Left) => ABE_LEFT, Some(Edge::Right) => ABE_RIGHT };
-        d.rc = RECT { left: monitor.left, top: monitor.top, right: monitor.right, bottom: monitor.bottom };
-        unsafe {
-            SHAppBarMessage(ABM_QUERYPOS, d);
-            match d.uEdge {
-                ABE_TOP => d.rc.bottom = d.rc.top + size,
-                ABE_BOTTOM => d.rc.top = d.rc.bottom - size,
-                ABE_LEFT => d.rc.right = d.rc.left + size,
-                _ => d.rc.left = d.rc.right - size,
+enum Ask { Register(WinId, Option<Space>), Remove(WinId, Sender<()>) }
+struct Space { edge: Option<Edge>, monitor: Rect, size: i32 }
+
+fn ask(a: Ask) {
+    static THREAD: OnceLock<Mutex<Sender<Ask>>> = OnceLock::new();
+    let tx = THREAD.get_or_init(|| {
+        let (tx, rx) = channel();
+        std::thread::Builder::new().name("space".into()).spawn(move || for a in rx {
+            match a {
+                Ask::Register(win, space) => { remove(win); register(win, space) }
+                Ask::Remove(win, done) => { remove(win); let _ = done.send(()); }
             }
-            SHAppBarMessage(ABM_SETPOS, d);
+        }).expect("start space thread");
+        Mutex::new(tx)
+    });
+    let _ = tx.lock().unwrap().send(a);
+}
+fn data(win: WinId) -> APPBARDATA { APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: HWND(win as _), uCallbackMessage: APPBAR, ..Default::default() } }
+fn remove(win: WinId) { unsafe { SHAppBarMessage(ABM_REMOVE, &mut data(win)); } }
+fn register(win: WinId, space: Option<Space>) {
+    let mut d = data(win);
+    unsafe { SHAppBarMessage(ABM_NEW, &mut d); }
+    let Some(Space { edge, monitor, size }) = space else { return };
+    d.uEdge = match edge { None => ABE_TOP, Some(Edge::Bottom) => ABE_BOTTOM, Some(Edge::Left) => ABE_LEFT, Some(Edge::Right) => ABE_RIGHT };
+    d.rc = RECT { left: monitor.left, top: monitor.top, right: monitor.right, bottom: monitor.bottom };
+    unsafe {
+        SHAppBarMessage(ABM_QUERYPOS, &mut d);
+        match d.uEdge {
+            ABE_TOP => d.rc.bottom = d.rc.top + size,
+            ABE_BOTTOM => d.rc.top = d.rc.bottom - size,
+            ABE_LEFT => d.rc.right = d.rc.left + size,
+            _ => d.rc.left = d.rc.right - size,
         }
-        from(d.rc)
+        SHAppBarMessage(ABM_SETPOS, &mut d);
     }
 }
-impl Drop for AppBar { fn drop(&mut self) { unsafe { SHAppBarMessage(ABM_REMOVE, &mut self.data); } } }
+
+impl AppBar {
+    pub fn new(s: &Surface) -> Self { Self { win: s.id() } }
+    /// Reserves `size` pixels at an edge, or at the top without one. Also starts reports of fullscreen apps.
+    pub fn reserve(&self, edge: Option<Edge>, monitor: Rect, size: i32) { ask(Ask::Register(self.win, Some(Space { edge, monitor, size }))) }
+    /// Takes no space, but still hears about fullscreen apps.
+    pub fn listen(&self) { ask(Ask::Register(self.win, None)) }
+}
+impl Drop for AppBar {
+    /// Waits, because the space must be free before the window or the program is gone.
+    fn drop(&mut self) {
+        let (tx, rx) = channel();
+        ask(Ask::Remove(self.win, tx));
+        let _ = rx.recv_timeout(std::time::Duration::from_secs(5));
+    }
+}
 
 /// Watches top-level windows. No code is loaded into other apps.
 pub struct Watcher(Vec<HWINEVENTHOOK>);

@@ -17,25 +17,32 @@ Control Center and the window overview come before the first sale because a [fre
 
 ## Progress
 
-As of 2026-12-24, M1 and M2 are built and their automated checks pass, but neither is finished by its "done when" list.
+As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
 
 | Measured on the release build | Result | Limit |
 |---|---|---|
 | Idle memory, dock and bar | 10-13 MB | 60 MB, launcher included |
-| Idle CPU over 5 minutes | 0.016% of one core | 0.1% |
-| Startup to visible dock | 0.6 s; 1.9 s on one first run after a build | 1 s |
+| Idle CPU over 5 minutes (before previews and file drop were added) | 0.016% of one core | 0.1% |
+| Startup to visible dock, new copy of the program | 0.4-0.6 s | 1 s |
+| Startup to visible dock, later starts | 0.3-0.4 s | 1 s |
+| Frames while hovering | 60 per second, none of 600 late, 99% within 19.1 ms | 99% under 16.7 ms |
+| Memory over 4 equal rounds of heavy use | Level at 12 MB | Under 5 MB growth in 24 hours |
 | Program size | 1.1 MB | 15 MB |
 | Mute to bar update | 0.3 s | 1 s |
 
-Measured on one PC with 24 GB of memory, not the 8 GB PC the limits describe.
+Measured on one PC with 24 GB of memory, not the 8 GB PC the limits describe. At 60 Hz a frame lasts 16.7 ms, so timing jitter alone breaks the frame limit as written; an idle desktop also measures 17-18 ms. The limit needs rewording.
+
+Explorer takes 0.01-1.8 s to reserve screen space. The app used to freeze meanwhile; those calls now run on their own thread. That change came after the measurements above and has not been tested on screen yet.
 
 **Still open**
 
+- **Next:** rerun `test-dock`, `test-bar`, `test-safety` and `test-extras` on the latest build, then `test-start`. The last `test-dock` run stopped partway because it couldn't find an icon, probably due to the freeze described above
 - M0: trying Muelle and MyDockFinder
-- M1: a week of daily use, frame-rate measurement, and the slow first start
+- M1: a week of daily use
 - M2: a real second monitor. Mixed scaling was only simulated on one screen
-- Not tested: Narrator, high contrast, a real Explorer restart (only its message was simulated), sleep and wake, 24-hour memory growth, clicking volume and battery, and the Lock, Sleep, Restart and Shut down actions
-- Known flaw: the bar shows "Desktop" as the app name while a Windows panel such as Quick Settings is open
+- Needs the user present: Narrator, sleep and wake, a real Explorer restart (it closes open folder windows; only its message was simulated), and the Lock, Sleep, Restart and Shut down actions
+- Needs time: 24-hour memory growth
+- High contrast and no-animation modes were tested with our own colours, not by switching Windows
 
 ## M0: Prove the risky parts
 

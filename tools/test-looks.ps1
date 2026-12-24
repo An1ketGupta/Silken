@@ -24,6 +24,16 @@ try {
   Check 'restart question opens on the monitor you used' ($q -and $q.X -gt 960) $q.X
   [Desk]::Shot(0, 0, 1920, 400, "$Root\scratch\split.png"); [Desk]::Keys(0x1B)
 } finally { Stop-Shell }
+# High contrast colours without animations. Windows' own theme isn't touched.
+$script:Shell = Start-Process $Exe "--look contrast,still --data `"$d`"" -PassThru; Start-Sleep -Milliseconds 1800
+try {
+  $r = Get-Controls | Where-Object Name -like 'Recycle Bin*' | Select-Object -First 1
+  [Desk]::Glide(960, 500, $r.X, $r.Y, 12); Start-Sleep -Milliseconds 300
+  Click-On (Get-Controls | Where-Object Name -eq 'Main menu' | Select-Object -First 1)
+  Check 'menu opens in high contrast' ([bool](Get-Controls | Where-Object Name -eq 'Lock'))
+  $lock = Get-Controls | Where-Object Name -eq 'Lock'; [Desk]::Glide(100, 100, $lock.X, ($lock.Y - 54), 8); Start-Sleep -Milliseconds 200
+  [Desk]::Shot(0, 0, 1920, 1080, "$Root\scratch\contrast.png"); [Desk]::Keys(0x1B)
+} finally { Stop-Shell }
 Check 'space is given back' ([Desk]::Work() -eq $work0) ([Desk]::Work())
 Check 'nothing was logged' (-not (Test-Path "$d\logs\shell.log")) (Get-Content "$d\logs\shell.log" -ErrorAction SilentlyContinue)
 "$fail failed"

@@ -20,6 +20,12 @@ pub enum Event {
     RightUp { win: WinId, x: i32, y: i32 },
     Key { win: WinId, key: Key },
     Deactivated { win: WinId },
+    /// Files are being dragged over a window that accepts them.
+    DragOver { win: WinId, x: i32, y: i32 },
+    DragLeave { win: WinId },
+    Files { win: WinId, x: i32, y: i32, paths: Vec<String> },
+    /// The PC woke up, or its clock or time zone was changed.
+    ClockChanged,
     /// An assistive tool acted on a control.
     Access { win: WinId, id: u64, focus: bool },
     /// Top-level windows changed; ask the worker for a new list.

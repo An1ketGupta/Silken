@@ -5,6 +5,7 @@
 pub mod access;
 pub mod apps;
 pub mod events;
+pub mod files;
 pub mod gfx;
 pub mod shell;
 pub mod status;

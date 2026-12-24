@@ -4,7 +4,7 @@ use shell_core::apps::App;
 use std::sync::mpsc::{Sender, channel};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
 
-pub enum Job { ListWindows, Icon(App, u32), Launch(App), Open(String) }
+pub enum Job { ListWindows, Icon(App, u32), Launch(App), Open(String), OpenWith(App, Vec<String>) }
 
 #[derive(Clone)]
 pub struct Worker(Sender<Job>);
@@ -20,6 +20,7 @@ impl Worker {
                     Job::ListWindows => post(Event::WindowList(known.list())),
                     Job::Icon(app, size) => if let Some(pixels) = apps::icon(&app, size) { post(Event::Icon { app, size, pixels }) },
                     Job::Launch(app) => { apps::launch(&app); }
+                    Job::OpenWith(app, files) => { apps::open_with(&app, &files); }
                     Job::Open(target) => { apps::open(&target); }
                 }
             }

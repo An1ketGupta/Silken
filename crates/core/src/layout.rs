@@ -67,6 +67,13 @@ pub fn hit(slots: &[Slot], r: &Rest, m: &Metrics, at: f32) -> Option<usize> {
 /// Where a dragged icon at `at` should land among icons with these centers.
 pub fn insertion(centers: &[f32], at: f32) -> usize { centers.iter().filter(|c| **c < at).count() }
 
+/// The largest box of the same shape as `size` that fits in `[x, y, w, h]`, centred. Never enlarges.
+pub fn contain(size: (f32, f32), [x, y, w, h]: [f32; 4]) -> [f32; 4] {
+    let k = (w / size.0).min(h / size.1).min(1.);
+    let (a, b) = (size.0 * k, size.1 * k);
+    [x + (w - a) / 2., y + (h - b) / 2., a, b]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,5 +132,10 @@ mod tests {
     fn insertion_points() {
         let c = [10., 20., 30.];
         assert_eq!((insertion(&c, 0.), insertion(&c, 15.), insertion(&c, 99.)), (0, 1, 3));
+    }
+    #[test]
+    fn previews_keep_their_shape() {
+        assert_eq!(contain((1600., 800.), [10., 0., 200., 200.]), [10., 50., 200., 100.]);
+        assert_eq!(contain((100., 50.), [0., 0., 200., 200.]), [50., 75., 100., 50.]);
     }
 }

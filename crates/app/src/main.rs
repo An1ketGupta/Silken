@@ -4,6 +4,8 @@
 //!   shell-layer --quit         ask the running copy to exit
 //!   shell-layer --data <dir>   keep settings somewhere else, for testing
 //!   shell-layer --split        treat the screen as two monitors with different scaling, for testing
+//!   shell-layer --look <list>  pretend Windows uses `contrast` and/or `still` (no animations), for testing
+//!   shell-layer --timing       log how long each step of starting took
 #![windows_subsystem = "windows"]
 #![forbid(unsafe_code)]
 
@@ -21,6 +23,7 @@ use ui::Theme;
 
 const TIMER_WINDOWS: usize = 1;
 const TIMER_REBUILD: usize = 2;
+const TIMER_RESERVE: usize = 3;
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -63,6 +66,15 @@ fn main() {
     if let Err(e) = run(&dir, &note) { note(&format!("stopped: {e}")); std::process::exit(1) }
 }
 
+/// What the user chose in Windows, plus anything `--look` asks for.
+fn look() -> platform::theme::System {
+    let mut s = platform::theme::read();
+    let asked = std::env::args().skip_while(|a| a != "--look").nth(1).unwrap_or_default();
+    if asked.contains("contrast") { s.contrast = Some([[0, 0, 0], [255, 255, 255], [26, 235, 255], [0, 0, 0]]) }
+    if asked.contains("still") { s.animations = false }
+    s
+}
+
 fn monitors() -> Vec<Monitor> {
     let all = platform::shell::monitors();
     if !std::env::args().any(|a| a == "--split") { return all }
@@ -93,7 +105,6 @@ impl Shell<'_> {
     fn build(&mut self) -> Result<()> {
         let theme = Theme::new(&self.system, &self.set);
         let Some(main) = self.screens.first().copied() else { return Ok(()) };
-        // The bar goes first, so a dock on the left or right starts below it.
         match (&mut self.bar, self.set.bar.enabled) {
             (Some(b), true) => b.update(theme.clone(), self.set.clone(), &self.screens)?,
             (None, true) => self.bar = Some(Bar::new(self.g.clone(), self.worker.clone(), self.watch.clone(), self.control, theme.clone(), self.set.clone(), &self.screens)?),
@@ -105,12 +116,21 @@ impl Shell<'_> {
             (_, false) => self.dock = None,
         }
         self.worker.send(Job::ListWindows);
+        timer(self.control, TIMER_RESERVE, 30);
         Ok(())
+    }
+    fn reserve(&mut self) {
+        // The bar goes first, so a dock on the left or right starts below it.
+        if let Some(b) = &mut self.bar { b.reserve() }
+        if let Some(d) = &mut self.dock { d.reserve() }
     }
     fn check(&self, what: &str, r: Result<()>) { if let Err(e) = r { (self.note)(&format!("{what}: {e}")) } }
 }
 
 fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
+    let timing = std::env::args().any(|a| a == "--timing");
+    let step = |s: &str| if timing { note(&format!("{:>5} ms {s}", platform::system::age())) };
+    step("main");
     let Some(session) = start()? else { return Ok(()) };
     let (settings_file, pins_file) = (dir.join("settings.toml"), dir.join("pins.toml"));
     let set = store::load::<Settings>(&settings_file).tidy();
@@ -121,8 +141,12 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     taskbar.borrow_mut().hide(set.hide_taskbar);
     { let t = taskbar.clone(); session.on_end(move || t.borrow_mut().restore()); }
 
-    let mut s = Shell { g: Rc::new(Gfx::new()?), worker: Worker::start(), watch: Watch::start(), control: session.id(), system: platform::theme::read(), screens: monitors(), set, pins, dock: None, bar: None, note };
+    step("settings read");
+    let g = Rc::new(Gfx::new()?);
+    step("graphics ready");
+    let mut s = Shell { g, worker: Worker::start(), watch: Watch::start(), control: session.id(), system: look(), screens: monitors(), set, pins, dock: None, bar: None, note };
     s.build()?;
+    step("on screen");
     let _windows = Watcher::new();
     for (id, key) in [(dock::HOTKEY, 'D'), (bar::HOTKEY, 'B')] { if !hotkey(id, key) { note(&format!("Ctrl+Alt+{key} is taken by another app")) } }
 
@@ -133,17 +157,17 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             // Windows sends these in bursts. Wait for them to settle.
             Event::WindowsChanged => timer(session.id(), TIMER_WINDOWS, 80),
             Event::Timer(TIMER_WINDOWS) => s.worker.send(Job::ListWindows),
+            Event::Timer(TIMER_RESERVE) => { s.reserve(); step("space asked for") }
             Event::Theme | Event::Displays => timer(session.id(), TIMER_REBUILD, 250),
             Event::Timer(TIMER_REBUILD) => {
-                let (now, seen) = (platform::theme::read(), monitors());
+                let (now, seen) = (look(), monitors());
                 let moved = seen.len() != s.screens.len() || seen.iter().zip(&s.screens).any(|(a, b)| (a.rect, a.scale, a.primary) != (b.rect, b.scale, b.primary));
                 rebuild = now != s.system || moved;
                 (s.system, s.screens) = (now, seen);
             }
             Event::ExplorerRestarted => {
                 taskbar.borrow_mut().hide(s.set.hide_taskbar);
-                if let Some(b) = &mut s.bar { b.reserve() }
-                if let Some(d) = &mut s.dock { d.reserve() }
+                s.reserve();
             }
             _ => {}
         }
@@ -171,7 +195,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             rebuild = true;
             if let Err(x) = store::save(&settings_file, &s.set) { note(&format!("saving settings: {x}")) }
         }
-        if rebuild { let r = s.build(); s.check("rebuild", r) }
+        if rebuild { step("rebuilding"); let r = s.build(); s.check("rebuild", r); step("rebuilt") }
         true
     });
     drop(s);

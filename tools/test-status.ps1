@@ -1,11 +1,12 @@
 # Clicks each status item and checks that Windows opens something. Changes no setting. Takes over the mouse.
 . "$PSScriptRoot\desk.ps1"
-# A Settings window that was already there isn't ours to change or close.
-$theirs = [bool](Get-Process SystemSettings -ErrorAction SilentlyContinue)
 $script:fail = 0
 function Check($n, $ok, $d = '') { if ($ok) { "PASS $n" } else { $script:fail++; "FAIL $n $d" } }
 function FrontName { $p = Get-Process -Id ([Desk]::FrontPid()) -ErrorAction SilentlyContinue; "$($p.ProcessName): $([Desk]::Front())" }
 Start-Shell "$Root\scratch\status"
+# A Settings window that is already open isn't ours to change or close. Windows also keeps a
+# sleeping copy after it is closed, so go by whether the dock sees a window.
+$theirs = [bool](Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -match '^Settings, (running|active)' })
 try {
   foreach ($i in @(@('*onnected*', 'network'), @('Volume*', 'volume'), @('Battery*', 'battery'), @("*$((Get-Date).ToString('d MMM'))*", 'clock'))) {
     $c = Get-Controls | Where-Object { $_.Type -eq 'Button' -and $_.Name -like $i[0] } | Select-Object -First 1
@@ -17,7 +18,7 @@ try {
     Start-Sleep -Milliseconds 900; $now = FrontName
     Check "$($i[1]) opens a Windows control" ($now -ne $before) "still $now"
     "     $before -> $now"
-    if ($now -like '*Settings*' -and -not $theirs) { Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process } elseif ($now -ne $before) { [Desk]::Keys(0x1B) }
+    if ($now -like 'ApplicationFrameHost: Settings*' -and -not $theirs) { [void](Get-Process ApplicationFrameHost | Where-Object MainWindowTitle -eq 'Settings').CloseMainWindow() } elseif ($now -ne $before) { [Desk]::Keys(0x1B) }
     Start-Sleep -Milliseconds 700
   }
 } finally { Stop-Shell }

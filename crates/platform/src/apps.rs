@@ -7,12 +7,24 @@ use std::collections::HashMap;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
 use windows::Win32::Storage::{EnhancedStorage::*, Packaging::Appx::GetApplicationUserModelId};
-use windows::Win32::System::{Com::CoTaskMemFree, Threading::*};
+use windows::Win32::System::{Com::{CoTaskMemFree, IDataObject}, Threading::*};
 use windows::Win32::UI::{Shell::{PropertiesSystem::*, *}, WindowsAndMessaging::*};
 use windows::core::*;
 
 fn hwnd(h: Handle) -> HWND { HWND(h as _) }
 pub fn foreground() -> Handle { unsafe { GetForegroundWindow().0 as _ } }
+/// The app window in front and whether it is the desktop. None while a Windows panel,
+/// such as Quick Settings, or one of our own windows is in front.
+pub fn front() -> Option<(Handle, bool)> {
+    unsafe {
+        let h = GetForegroundWindow();
+        if h.is_invalid() || is_ours(h.0 as _) { return None }
+        if h == GetShellWindow() || ["Progman", "WorkerW"].contains(&class(h).as_str()) { return Some((h.0 as _, true)) }
+        // A dialog belongs to the window that opened it.
+        [GetAncestor(h, GA_ROOTOWNER), h].into_iter().find(|h| is_app_window(*h)).map(|h| (h.0 as _, false))
+    }
+}
+pub fn minimized(h: Handle) -> bool { unsafe { IsIconic(hwnd(h)).as_bool() } }
 pub fn is_ours(h: Handle) -> bool {
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(hwnd(h), Some(&mut pid)); pid == GetCurrentProcessId() }
@@ -26,7 +38,8 @@ pub fn title(h: Handle) -> String {
 pub fn focus(h: Handle) {
     unsafe {
         if IsIconic(hwnd(h)).as_bool() { let _ = ShowWindowAsync(hwnd(h), SW_RESTORE); }
-        let _ = SetForegroundWindow(hwnd(h));
+        // If a dialog is open on top of the window, that is what should get the keyboard.
+        let _ = SetForegroundWindow(GetLastActivePopup(hwnd(h)));
     }
 }
 pub fn minimize(h: Handle) { unsafe { let _ = ShowWindowAsync(hwnd(h), SW_MINIMIZE); } }
@@ -169,9 +182,41 @@ pub fn icon(a: &App, size: u32) -> Option<Vec<u8>> {
 pub fn launch(a: &App) -> bool { shell_item(a).is_some_and(|(p, _)| open(&p)) }
 
 /// Opens a path, folder or settings address the way Explorer would.
-pub fn open(target: &str) -> bool {
-    let f = wide(target);
-    let mut i = SHELLEXECUTEINFOW { cbSize: size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC, lpFile: PCWSTR(f.as_ptr()), nShow: SW_SHOWNORMAL.0, ..Default::default() };
+pub fn open(target: &str) -> bool { run(target, "") }
+
+/// Opens files in a particular app.
+pub fn open_with(a: &App, files: &[String]) -> bool {
+    // Store apps can't be started with a path. Ask for them in Windows' "Open with" list,
+    // which holds only the apps that handle this type of file.
+    if let Some(id) = a.aumid.as_ref().filter(|i| i.contains('!')) && open_with_list(id, files).is_some() { return true }
+    a.exe.as_ref().is_some_and(|e| run(e, &arguments(files)))
+}
+fn open_with_list(id: &str, files: &[String]) -> Option<()> {
+    let kind = std::path::Path::new(files.first()?).extension()?.to_string_lossy();
+    unsafe {
+        let all = SHAssocEnumHandlers(PCWSTR(wide(&format!(".{kind}")).as_ptr()), ASSOC_FILTER_NONE).ok()?;
+        loop {
+            let (mut one, mut n) = ([None], 0);
+            all.Next(&mut one, Some(&mut n)).ok()?;
+            let h = one[0].take().filter(|_| n == 1)?;
+            let own = h.cast::<IObjectWithAppUserModelID>().and_then(|o| o.GetAppID()).ok().and_then(take);
+            if !own.is_some_and(|o| o.eq_ignore_ascii_case(id)) { continue }
+            let ids: Vec<_> = files.iter().map(|f| ILCreateFromPathW(PCWSTR(wide(f).as_ptr()))).filter(|i| !i.is_null()).collect();
+            let list: Vec<_> = ids.iter().map(|i| *i as *const _).collect();
+            let done = SHCreateShellItemArrayFromIDLists(&list).and_then(|a| a.BindToHandler::<_, IDataObject>(None, &BHID_DataObject)).and_then(|d| h.Invoke(&d));
+            ids.into_iter().for_each(|i| ILFree(Some(i)));
+            return done.ok();
+        }
+    }
+}
+/// Each path in quotes. A backslash before a closing quote would escape it.
+fn arguments(files: &[String]) -> String {
+    files.iter().map(|f| format!("\"{f}{}\"", if f.ends_with('\\') { "\\" } else { "" })).collect::<Vec<_>>().join(" ")
+}
+
+fn run(target: &str, args: &str) -> bool {
+    let (f, args) = (wide(target), wide(args));
+    let mut i = SHELLEXECUTEINFOW { cbSize: size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC, lpFile: PCWSTR(f.as_ptr()), lpParameters: PCWSTR(args.as_ptr()), nShow: SW_SHOWNORMAL.0, ..Default::default() };
     unsafe { ShellExecuteExW(&mut i).is_ok() }
 }
 
@@ -196,7 +241,11 @@ pub fn recycle_bin() -> App { App { key: "recycle-bin".into(), name: "Recycle Bi
 
 #[cfg(test)]
 mod tests {
-    use super::premultiply;
+    use super::{arguments, premultiply};
+    #[test]
+    fn paths_with_spaces_stay_whole() {
+        assert_eq!(arguments(&["C:\\My notes.txt".into(), "D:\\".into()]), r#""C:\My notes.txt" "D:\\""#);
+    }
     fn done(mut p: Vec<u8>) -> Vec<u8> { premultiply(&mut p); p }
     #[test]
     fn alpha_kinds() {

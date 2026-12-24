@@ -26,14 +26,38 @@ public class Desk{
  public static string Work(){Aware();R r=new R();SystemParametersInfoW(0x30,0,ref r,0);return r.l+","+r.t+","+r.r+","+r.b;}
  public static string Front(){var s=new StringBuilder(200);IntPtr h=GetForegroundWindow();GetWindowText(h,s,200);return s.ToString();}
  public static uint FrontPid(){uint p;GetWindowThreadProcessId(GetForegroundWindow(),out p);return p;}
- public static void Glide(int x0,int y0,int x,int y,int n){Aware();for(int i=1;i<=n;i++){SetCursorPos(x0+(x-x0)*i/n,y0+(y-y0)*i/n);System.Threading.Thread.Sleep(12);}}
- public static void Click(bool right){mouse_event(right?8u:2u,0,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(40);mouse_event(right?16u:4u,0,0,0,IntPtr.Zero);}
- public static void Button(bool down){mouse_event(down?2u:4u,0,0,0,IntPtr.Zero);}
- public static void Keys(params byte[] k){foreach(var x in k)keybd_event(x,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(30);for(int i=k.Length-1;i>=0;i--)keybd_event(k[i],0,2,IntPtr.Zero);System.Threading.Thread.Sleep(80);}
+ [StructLayout(LayoutKind.Sequential)]public struct P2{public int x,y;}
+ [StructLayout(LayoutKind.Sequential)]public struct LI{public uint cb,t;}
+ [DllImport("user32.dll")]public static extern bool GetCursorPos(out P2 p);
+ [DllImport("user32.dll")]public static extern bool GetLastInputInfo(ref LI i);
+ public static double IdleSeconds(){var i=new LI();i.cb=8;GetLastInputInfo(ref i);return unchecked((uint)Environment.TickCount-i.t)/1000.0;}
+ static int mx=-1,my=-1;static bool stopped=false;
+ // Once a person moves the mouse, nothing more is clicked, typed or moved.
+ static void Mine(){Aware();P2 p;GetCursorPos(out p);if(stopped||(mx>=0&&(Math.Abs(p.x-mx)>3||Math.Abs(p.y-my)>3))){if(!stopped)mouse_event(4u,0,0,0,IntPtr.Zero);stopped=true;throw new Exception(string.Format("STOPPED: the mouse was moved by someone else (expected {0},{1}, found {2},{3}, last input {4:0.00} s ago)",mx,my,p.x,p.y,IdleSeconds()));}}
+ public static void Glide(int x0,int y0,int x,int y,int n){if(x<=0&&y<=0){stopped=true;throw new Exception("STOPPED: the target was not found");}Mine();for(int i=1;i<=n;i++){if(i>1)Mine();SetCursorPos(x0+(x-x0)*i/n,y0+(y-y0)*i/n);P2 q;GetCursorPos(out q);mx=q.x;my=q.y;System.Threading.Thread.Sleep(12);}}
+ public static void Click(bool right){Mine();mouse_event(right?8u:2u,0,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(40);mouse_event(right?16u:4u,0,0,0,IntPtr.Zero);}
+ public static void Button(bool down){if(down)Mine();mouse_event(down?2u:4u,0,0,0,IntPtr.Zero);}
+ public static void Keys(params byte[] k){Mine();foreach(var x in k)keybd_event(x,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(30);for(int i=k.Length-1;i>=0;i--)keybd_event(k[i],0,2,IntPtr.Zero);System.Threading.Thread.Sleep(80);}
  public static void Shot(int x,int y,int w,int h,string f){Aware();using(var b=new Bitmap(w,h)){using(var g=Graphics.FromImage(b))g.CopyFromScreen(x,y,0,0,new Size(w,h));b.Save(f);}}
 }
 '@ }
 [Desk]::Aware()
+# An abort must end the whole test, not just one line.
+$ErrorActionPreference = 'Stop'
+# Never take over the screen while someone is in a call or using the PC.
+function Test-InCall {
+  foreach ($k in 'microphone', 'webcam', 'graphicsCaptureProgrammatic', 'graphicsCaptureWithoutBorder') {
+    foreach ($a in Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\$k" -Recurse -ErrorAction SilentlyContinue) {
+      $v = Get-ItemProperty $a.PSPath; if ($v.LastUsedTimeStart -and $v.LastUsedTimeStop -eq 0) { return $true }
+    }
+  }
+  $false
+}
+if (-not $global:DeskReady) {
+  if (Test-InCall) { throw 'NOT STARTED: the microphone, camera or screen sharing is in use' }
+  if ([Desk]::IdleSeconds() -lt 20) { throw 'NOT STARTED: the PC is in use. Leave it alone for 20 seconds first' }
+  $global:DeskReady = $true
+}
 $Root = Split-Path $PSScriptRoot
 $Exe = if ($env:SHELL_EXE) { $env:SHELL_EXE } else { "$Root\target\$(if ($env:SHELL_PROFILE) { $env:SHELL_PROFILE } else { 'fast' })\shell-layer.exe" }
 function Start-Shell([string]$Data = "$Root\scratch\data") { $script:Shell = Start-Process $Exe "--data `"$Data`"" -PassThru; Start-Sleep -Milliseconds 1800 }
