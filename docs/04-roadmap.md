@@ -39,13 +39,13 @@ When screen space is reserved or released, Windows freezes every window for abou
 
 | Desktop suite, 24 December 2026 | Result |
 |---|---|
-| `test-dock`, `test-bar`, `test-looks`, `test-safety`, `test-media` | All 65 checks pass on the latest build |
-| `test-extras` | All 12 passed on the build before. On the latest, which only changed media handling, 8 passed and then the test couldn't find a dock icon. Not explained yet |
-| `test-status` | All 4 passed on an earlier build |
+| `test-dock`, `test-bar`, `test-looks`, `test-safety`, `test-media` | All 65 checks pass on the build before the last change to file drops |
+| `test-extras` | 11 of 12. The test dropped a file on Paint instead of its own app, because the dock had re-centred since the test looked. The test now waits for icons to stop moving. Not rerun since |
+| `test-status` | All 4 pass on that same build |
 
 **Still open**
 
-- **Next:** rerun `test-extras`. It now reports what it saw when an icon is missing
+- **Next:** rerun `test-extras`. Drops are now refused if icons move under a file held still, which no test covers yet
 - M0: trying Muelle and MyDockFinder
 - M1: a week of daily use
 - M2: a real second monitor. Mixed scaling was only simulated on one screen

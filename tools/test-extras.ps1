@@ -5,10 +5,15 @@ $script:fail = 0
 function Check($n, $ok, $d = '') { if ($ok) { "PASS $n" } else { $script:fail++; "FAIL $n $d" } }
 function Wait-For([scriptblock]$t, [int]$ms = 5000) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.ElapsedMilliseconds -lt $ms) { if (& $t) { return $true }; Start-Sleep -Milliseconds 80 }; $false }
 function Find($like, $win = '*', $type = '*') { Get-Controls | Where-Object { $_.Name -like $like -and $_.Window -like $win -and $_.Type -like $type } | Select-Object -First 1 }
-# Icons to act on. Says so if one isn't there at once.
+# An icon's place once it has stopped moving. The dock re-centres when an app opens or closes.
 function Need($like) {
-  $w = [Diagnostics.Stopwatch]::StartNew()
-  while ($w.ElapsedMilliseconds -lt 4000) { if ($c = Find $like 'Dock') { if ($w.ElapsedMilliseconds -gt 1000) { Write-Host "NOTE: $like found only after $($w.ElapsedMilliseconds) ms" }; return $c }; $seen = (Get-Controls | ForEach-Object { "$($_.Window):$($_.Name)" }) -join ' / '; Write-Host "NOTE: $like missing at $($w.ElapsedMilliseconds) ms, front '$([Desk]::Front())', seen: $seen" }
+  $w = [Diagnostics.Stopwatch]::StartNew(); $x = $null; $since = 0
+  while ($w.ElapsedMilliseconds -lt 6000) {
+    $c = Find $like 'Dock'
+    if (-not $c -or $c.X -ne $x) { $x = $c.X; $since = $w.ElapsedMilliseconds } elseif ($w.ElapsedMilliseconds - $since -gt 700) { return $c }
+    Start-Sleep -Milliseconds 80
+  }
+  Write-Host "NOTE: $like missing or still moving, front '$([Desk]::Front())', seen: $((Get-Controls | ForEach-Object { "$($_.Window):$($_.Name)" }) -join ' / ')"
 }
 $script:at = @(960, 500)
 function Go($x, $y) { [Desk]::Glide($at[0], $at[1], $x, $y, 16); $script:at = @($x, $y); Start-Sleep -Milliseconds 150 }
@@ -58,6 +63,7 @@ try {
   Check 'dropped file opens in the app, name intact' (Wait-For { Get-Process Receiver -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq "Got $file" }) ((Get-Process Receiver -ErrorAction SilentlyContinue).MainWindowTitle)
   Get-Process Receiver -ErrorAction SilentlyContinue | Where-Object Id -notin $before | Stop-Process
   if ($paintFree) {
+    Get-Process mspaint -ErrorAction SilentlyContinue | Where-Object Id -notin $before | Stop-Process # Only this drop may count.
     $i = Need 'Paint*'; Drag-To $i.X $i.Y; [Desk]::Button($false)
     Check 'dropped file opens in a Store app' (Wait-For { Get-Process mspaint -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like 'my test picture*' } 9000) ((Get-Process mspaint -ErrorAction SilentlyContinue).MainWindowTitle)
     Get-Process mspaint -ErrorAction SilentlyContinue | Where-Object Id -notin $before | Stop-Process

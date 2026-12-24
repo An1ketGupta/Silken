@@ -324,6 +324,8 @@ impl Dock {
                 let next = items(&self.pins, w, &self.items);
                 let same = next.len() == self.items.len() && next.iter().zip(&self.items).all(|(a, b)| a.app.key == b.app.key && a.pinned == b.pinned);
                 self.items = next;
+                // The icon under a dragged file may have moved away: refuse drops until the pointer moves again.
+                if !same && self.files { self.drops.accept(false) }
                 if same { self.marks()?; if self.peek.is_some() { self.recheck_peek() } } else if self.press.is_none() { self.hover = None; self.close_peek(); self.v.label(&self.g, &self.theme, None, "")?; self.arrange(true)? }
             }
             Event::Foreground => {
