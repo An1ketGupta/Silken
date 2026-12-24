@@ -39,7 +39,8 @@ public class Desk{
  static void Ours(){ours=Environment.TickCount;begun=true;}
  static bool Typed(){var i=new LI();i.cb=8;GetLastInputInfo(ref i);return begun&&unchecked((int)i.t-ours)>50;}
  // Once a person moves the mouse, nothing more is clicked, typed or moved.
- static void Mine(){Aware();P2 p;GetCursorPos(out p);if(stopped||(mx>=0&&(Math.Abs(p.x-mx)>3||Math.Abs(p.y-my)>3))||Typed()){if(!stopped)mouse_event(4u,0,0,0,IntPtr.Zero);stopped=true;throw new Exception(string.Format("STOPPED: someone else used the mouse or keyboard (pointer expected {0},{1}, found {2},{3}, last input {4:0.00} s ago)",mx,my,p.x,p.y,IdleSeconds()));}}
+ // The last input is measured before the button is released, because the release counts as input too.
+ static void Mine(){Aware();P2 p;GetCursorPos(out p);if(stopped||(mx>=0&&(Math.Abs(p.x-mx)>3||Math.Abs(p.y-my)>3))||Typed()){double idle=IdleSeconds(),own=unchecked(Environment.TickCount-ours)/1000.0;if(!stopped)mouse_event(4u,0,0,0,IntPtr.Zero);stopped=true;throw new Exception(string.Format("STOPPED: someone else used the mouse or keyboard (pointer expected {0},{1}, found {2},{3}, last input {4:0.00} s ago, the test's own {5})",mx,my,p.x,p.y,idle,begun?own.ToString("0.00")+" s ago":"none"));}}
  public static void Glide(int x0,int y0,int x,int y,int n){if(x<=0&&y<=0)throw new Exception("NOT FOUND: there is nothing to point at. Only this test ends");Mine();for(int i=1;i<=n;i++){if(i>1)Mine();SetCursorPos(x0+(x-x0)*i/n,y0+(y-y0)*i/n);P2 q;GetCursorPos(out q);mx=q.x;my=q.y;System.Threading.Thread.Sleep(12);}}
  public static void Click(bool right){Mine();mouse_event(right?8u:2u,0,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(40);mouse_event(right?16u:4u,0,0,0,IntPtr.Zero);Ours();}
  public static void Button(bool down){if(down)Mine();mouse_event(down?2u:4u,0,0,0,IntPtr.Zero);Ours();}
