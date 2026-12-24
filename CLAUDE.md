@@ -13,8 +13,9 @@ A desktop layer for Windows 11 in native Rust. Requirements, design, limits and 
 | Desktop tests | `tools\test-dock.ps1`, `test-bar.ps1`, `test-looks.ps1`, `test-safety.ps1`, `test-status.ps1`, `test-extras.ps1`, `test-media.ps1`, `test-launcher.ps1`, `test-settings.ps1`, `test-control.ps1` (`-Bluetooth` also switches Bluetooth) |
 | Radios, brightness and volume without the desktop; moves the last two by 1% and back | `cargo test -p platform live -- --ignored --nocapture` |
 | Desktop tests from an installed package (needs Developer Mode) | `tools\test-package.ps1` |
-| Memory left behind by closed windows (about a minute, shows nothing on screen) | `cargo test --profile fast -p settings leaks -- --ignored --nocapture` |
+| Memory left behind by closed windows (about a minute, shows nothing on screen) | `cargo test --profile fast -p settings leaks -- --ignored --nocapture`, or `-p control-center` |
 | Cost of idling and hovering | `tools\stress-dock.ps1` |
+| Memory after opening Settings again and again on screen; takes the focus | `tools\leak-settings.ps1` |
 | Smoothness and memory growth, starting time | `tools\measure.ps1`, `tools\test-start.ps1` |
 
 The desktop tests move the real mouse, so run them one at a time and leave the PC alone. **Ask the user first, every time.** They refuse to start during a call or while the PC is in use, and stop if someone moves the mouse. Don't work around that. They use the `fast` build unless `$env:SHELL_PROFILE = 'release'`.

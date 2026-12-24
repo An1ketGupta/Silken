@@ -403,3 +403,53 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod leaks {
+    use super::*;
+    use platform::radio::Radio;
+    use platform::status::{Media, Volume};
+    use platform::window::start;
+
+    /// Lets Windows finish what was started.
+    fn settle(control: WinId, ms: u32) { timer(control, 99, ms); platform::run(|e| !matches!(e, Event::Timer(99))) }
+    /// Private memory of this process, in KB.
+    fn memory() -> i64 {
+        let ask = format!("(Get-Process -Id {}).PrivateMemorySize64 / 1KB", std::process::id());
+        let out = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &ask]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().parse::<f64>().unwrap() as i64
+    }
+
+    /// Makes panels without showing them: new ones each time, then one that keeps changing.
+    /// cargo test --profile fast -p control-center leaks -- --ignored --nocapture
+    #[test]
+    #[ignore = "takes about a minute, and no copy of the app may run"]
+    fn panels_leave_nothing() {
+        let session = start().unwrap().expect("another copy is running");
+        let (g, control) = (Gfx::new().unwrap(), session.id());
+        let theme = Theme::new(&platform::theme::read(), &Default::default());
+        let place = Place { monitor: platform::shell::monitors()[0], top: 8., keyboard: false, back: 0 };
+        let state = |n: u32| Status {
+            wifi: Some(Radio { on: true, ..Default::default() }), bluetooth: Some(Radio { on: n.is_multiple_of(2), ..Default::default() }),
+            brightness: Some((n % 100) as u8), volume: Some(Volume { percent: (n * 7 % 100) as u8, muted: false }),
+            // Comes and goes, so the panel also changes its height.
+            media: n.is_multiple_of(3).then(|| Media { title: "A song".into(), artist: "Someone".into(), playing: true, previous: true, next: true }),
+            ..Default::default()
+        };
+        let fill = |p: &mut Panel, n: u32| { let (items, height) = layout(&state(n), None); p.fill(&g, &theme, items, height).unwrap() };
+        let mut kept = Panel::new(&g, &theme, place).unwrap();
+        let mut opening = |n: u32| { let mut p = Panel::new(&g, &theme, place).unwrap(); fill(&mut p, n) };
+        let mut changing = |n: u32| for i in 0..4 { fill(&mut kept, n + i) };
+        let kinds: [(&str, &mut dyn FnMut(u32)); 2] = [("opening", &mut opening), ("changing", &mut changing)];
+        let mut worst: f32 = 0.;
+        for (name, make) in kinds {
+            let mut at = vec![];
+            for _ in 0..6 { for n in 0..60 { make(n); settle(control, 15) } settle(control, 800); at.push(memory()) }
+            // The first rounds fill caches.
+            let each = (at[5] - at[2]) as f32 / 180.;
+            println!("{name}: {each:.1} KB each at the end ({at:?} KB)");
+            worst = worst.max(each);
+        }
+        assert!(worst < 20., "something leaves {worst} KB behind each time");
+    }
+}
