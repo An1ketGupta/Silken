@@ -48,6 +48,7 @@ When screen space is reserved or released, Windows freezes every window for abou
 | `test-status` | All 4 pass |
 | `test-media` | All 7 pass. A track shows 27-44 ms after Windows has it |
 | `test-control -Bluetooth` | All 21 checks pass, including switching Bluetooth from the panel, the keyboard, and turning the Control Center off in Settings. Changes made elsewhere show after 6-131 ms over four runs |
+| `test-panel` | All 10 checks pass. Dark, light and high contrast are readable, also with a track playing and a title too long to fit |
 
 **M4** is built on the branch `m4-control-center`, together with M3. `test-control` passed all 16 checks on the release build on 24 December 2026, before M3 was added. Its figures are from that build too.
 
@@ -63,7 +64,7 @@ When screen space is reserved or released, Windows freezes every window for abou
 
 - Memory still grows by about 0.1 MB each time Settings is opened, over 15 openings on the release build (`tools\leak-settings.ps1`): 0.08 MB with everything on, 0.13 without the Control Center and 0.13 without the dock. So the Control Center is not the cause
 - Switching Wi-Fi. Only its current state was checked
-- How the panel looks in light mode, in high contrast and with something playing
+- Repeating `test-panel` and `test-control` after the last fix. The pictures showed that a pointer resting where the panel opens took over from the keyboard, so Enter would have pressed the wrong tile. Now only real movement does, as in the launcher. `test-panel` has a new check for it, which has not run yet
 - The `radios` capability inside a package, and Narrator
 
 **Still open**

@@ -48,6 +48,8 @@ struct Panel {
     pressed: Option<Part>,
     /// The slider being dragged.
     drag: Option<Part>,
+    /// Where the pointer was last seen.
+    pointer: Option<(i32, i32)>,
 }
 
 pub struct ControlCenter {
@@ -142,7 +144,11 @@ impl ControlCenter {
         match e {
             Event::Move { x, y, .. } => match p.drag {
                 Some(part) => { let v = p.value(part, *x); self.choose(part, v)? }
-                None => { let at = p.at(*x, *y); p.light(&g, &t, at, false)? }
+                None => {
+                    // The panel may open under a resting pointer. Only real movement takes over from the keyboard.
+                    let still = p.pointer.replace((*x, *y)).is_none_or(|was| was == (*x, *y));
+                    if !still { let at = p.at(*x, *y); p.light(&g, &t, at, false)? }
+                }
             },
             Event::Leave { .. } => if p.drag.is_none() { p.pressed = None; p.light(&g, &t, None, false)? },
             Event::Down { x, y, .. } => {
@@ -245,7 +251,7 @@ impl Panel {
         scene.root.Children()?.InsertAtTop(&glass.root)?;
         let glow = g.comp.CreateSpriteVisual()?;
         glow.SetIsVisible(false)?;
-        Ok(Self { surface, scene, access, glass, place, items: vec![], pictures: vec![], glow, lit: None, keyboard: false, pressed: None, drag: None })
+        Ok(Self { surface, scene, access, glass, place, items: vec![], pictures: vec![], glow, lit: None, keyboard: false, pressed: None, drag: None, pointer: None })
     }
 
     /// Shows these items, reusing what is already there.
