@@ -1,13 +1,14 @@
-# Does opening Settings leave memory behind? Opens and closes it 15 times with the Control Center on, then off.
-# Uses neither the mouse nor the keyboard, but its windows take the focus. About a minute and a half.
+# Does opening Settings leave memory behind? Opens and closes it 15 times with everything on, without the Control Center, and without the dock.
+# Uses neither the mouse nor the keyboard, but its windows take the focus. About two minutes.
 . "$PSScriptRoot\desk.ps1"
 Add-Type -Name Post -Namespace L -MemberDefinition '[DllImport("user32.dll")]public static extern bool PostMessageW(IntPtr h,uint m,IntPtr w,IntPtr l);' -ErrorAction SilentlyContinue
 function Win { [Desk]::FindWindowW('ShellLayer.Surface', 'Shell Layer Settings') }
 function Until([scriptblock]$t) { $w = [Diagnostics.Stopwatch]::StartNew(); while (-not (& $t)) { if ($w.ElapsedMilliseconds -gt 5000) { throw 'Settings did not open or close in time' }; Start-Sleep -Milliseconds 30 } }
-foreach ($on in 'true', 'false') {
-  $data = "$Root\scratch\leak-$on"; Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $data | Out-Null
-  [IO.File]::WriteAllText("$data\settings.toml", "welcomed = true`n[control_center]`nenabled = $on`n")
-  Start-Shell $data
+foreach ($off in 'nothing', 'control_center', 'dock') {
+  $data = "$Root\scratch\leak-$off"; Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $data | Out-Null
+  [IO.File]::WriteAllText("$data\settings.toml", "welcomed = true`n$(if ($off -ne 'nothing') { "[$off]`nenabled = false`n" })")
+  # Waits for the bar, because the dock may be off.
+  $script:Shell = Start-Process $Exe "--no-setup --data `"$data`"" -PassThru; [void][Desk]::WaitVisible('Top bar', 5000); [void][Desk]::Calm(8000)
   try {
     Start-Sleep 4; $seen = @((Get-Usage).PrivateMB)
     foreach ($n in 1..15) {
@@ -19,6 +20,6 @@ foreach ($on in 'true', 'false') {
     $u = Get-Usage; Start-Sleep 5
     # The average of three readings, because a single one can be off by a megabyte.
     $early = ($seen[3..5] | Measure-Object -Average).Average; $late = ($seen[13..15] | Measure-Object -Average).Average
-    "Control Center $on`: $($seen -join ' ') MB; grew {0:n2} MB each time after the third; {1} handles; $((Get-Usage).PrivateMB) MB after 5 s" -f (($late - $early) / 10), $u.Handles
+    "Off: $off. $($seen -join ' ') MB; grew {0:n2} MB each time after the third; {1} handles; $((Get-Usage).PrivateMB) MB after 5 s" -f (($late - $early) / 10), $u.Handles
   } finally { Stop-Shell }
 }
