@@ -63,5 +63,6 @@
 | 2026-12-24 | Settings is an ordinary window, and starting the program again opens it | Works with Alt+Tab and Narrator like any app, and is a way in if the dock and bar are off | Proposed |
 | 2026-12-24 | Pieces only redraw and ask for screen space when something they use changed | Each request freezes all windows for half a second, which would make Settings unpleasant | Proposed |
 | 2026-12-24 | Flush Direct3D after every drawing | The drawings of a window that closes before Windows has shown them piled up without limit, about 13 MB for a Settings window. That is rare in real use; at a normal pace nothing piled up even before. Drawing did not get slower | Confirmed by measurement with hidden windows |
+| 2026-12-24 | Menus ignore a pointer that has not moved | A menu opened from the keyboard under a resting pointer chose the row under it. Pressing Enter could then restart the PC although Cancel had been chosen | Confirmed by a test with a hidden menu, not yet on screen |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".
