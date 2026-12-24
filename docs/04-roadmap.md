@@ -52,7 +52,7 @@ When screen space is reserved or released, Windows freezes every window for abou
 
 - M3: repeating the desktop tests after the memory fix, and Narrator. `test-status` (4) and `test-media` (7) passed on the combined version before the fix
 - Memory: growth on the combined version is small now, but not shown to stop. Closing Settings leaves 22.4, 23.1, then 23.9 MB after one and five more rounds; before the drawing fix it was 23.1, 25.7 and 28.9. The old build was not measured again, so the fix is likely but not proven to be the reason. Over 15 openings on screen, growth after the third was 0.07 MB each with everything on, 0.12 without the Control Center and 0.13 without the dock, so neither causes it. With hidden windows, 660 openings stay level
-- Desktop tests: at least one stop for "someone else used the mouse" had the pointer exactly one step behind our own movement, and M4 saw the same twice. Windows had just recorded input each time we checked, so it may be a real device event rather than a person. Cause not known; the guard is unchanged
+- Desktop tests: at least one stop for "someone else used the mouse" had the pointer exactly one step behind our own movement, and M4 saw the same twice. The cause is not known. The "last input" time in the message does not help, because the guard releases the mouse button just before reading it. The guard is unchanged
 - No test covers icons moving under a file held still over the dock. Drops are refused then until the pointer moves
 - M0: trying Muelle and MyDockFinder
 - M1: a week of daily use
