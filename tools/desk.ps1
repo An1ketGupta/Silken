@@ -34,14 +34,16 @@ public class Desk{
  [DllImport("user32.dll")]public static extern bool GetCursorPos(out P2 p);
  [DllImport("user32.dll")]public static extern bool GetLastInputInfo(ref LI i);
  public static double IdleSeconds(){var i=new LI();i.cb=8;GetLastInputInfo(ref i);return unchecked((uint)Environment.TickCount-i.t)/1000.0;}
- static int mx=-1,my=-1;static bool stopped=false;static int ours=0;static bool begun=false;
+ static int mx=-1,my=-1,px=-1,py=-1;public static int Slips=0;static bool stopped=false;static int ours=0;static bool begun=false;
  // Our own clicks and keys count as input to Windows, so remember when they happened.
  static void Ours(){ours=Environment.TickCount;begun=true;}
  static bool Typed(){var i=new LI();i.cb=8;GetLastInputInfo(ref i);return begun&&unchecked((int)i.t-ours)>50;}
  // Once a person moves the mouse, nothing more is clicked, typed or moved.
+ // Sometimes the pointer slips back to exactly our previous step by itself. Only then, and only if Windows has had no input but ours, it is put back.
+ static bool PutBack(P2 p){if(stopped||!begun||px<0||p.x!=px||p.y!=py||Typed())return false;SetCursorPos(mx,my);System.Threading.Thread.Sleep(12);P2 q;GetCursorPos(out q);if(q.x!=mx||q.y!=my||Typed())return false;Slips++;return true;}
  // The last input is measured before the button is released, because the release counts as input too.
- static void Mine(){Aware();P2 p;GetCursorPos(out p);if(stopped||(mx>=0&&(Math.Abs(p.x-mx)>3||Math.Abs(p.y-my)>3))||Typed()){double idle=IdleSeconds(),own=unchecked(Environment.TickCount-ours)/1000.0;if(!stopped)mouse_event(4u,0,0,0,IntPtr.Zero);stopped=true;throw new Exception(string.Format("STOPPED: someone else used the mouse or keyboard (pointer expected {0},{1}, found {2},{3}, last input {4:0.00} s ago, the test's own {5})",mx,my,p.x,p.y,idle,begun?own.ToString("0.00")+" s ago":"none"));}}
- public static void Glide(int x0,int y0,int x,int y,int n){if(x<=0&&y<=0)throw new Exception("NOT FOUND: there is nothing to point at. Only this test ends");Mine();for(int i=1;i<=n;i++){if(i>1)Mine();SetCursorPos(x0+(x-x0)*i/n,y0+(y-y0)*i/n);P2 q;GetCursorPos(out q);mx=q.x;my=q.y;System.Threading.Thread.Sleep(12);}}
+ static void Mine(){Aware();P2 p;GetCursorPos(out p);bool moved=mx>=0&&(Math.Abs(p.x-mx)>3||Math.Abs(p.y-my)>3);if(stopped||(moved&&!PutBack(p))||Typed()){double idle=IdleSeconds(),own=unchecked(Environment.TickCount-ours)/1000.0;if(!stopped)mouse_event(4u,0,0,0,IntPtr.Zero);stopped=true;throw new Exception(string.Format("STOPPED: someone else used the mouse or keyboard (pointer expected {0},{1}, found {2},{3}, last input {4:0.00} s ago, the test's own {5})",mx,my,p.x,p.y,idle,begun?own.ToString("0.00")+" s ago":"none"));}}
+ public static void Glide(int x0,int y0,int x,int y,int n){if(x<=0&&y<=0)throw new Exception("NOT FOUND: there is nothing to point at. Only this test ends");Mine();for(int i=1;i<=n;i++){if(i>1)Mine();SetCursorPos(x0+(x-x0)*i/n,y0+(y-y0)*i/n);P2 q;GetCursorPos(out q);px=mx;py=my;mx=q.x;my=q.y;System.Threading.Thread.Sleep(12);}}
  public static void Click(bool right){Mine();mouse_event(right?8u:2u,0,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(40);mouse_event(right?16u:4u,0,0,0,IntPtr.Zero);Ours();}
  public static void Button(bool down){if(down)Mine();mouse_event(down?2u:4u,0,0,0,IntPtr.Zero);Ours();}
  [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassNameW(IntPtr h,StringBuilder s,int n);
@@ -77,7 +79,7 @@ if (-not $global:DeskReady) {
 $Root = Split-Path $PSScriptRoot
 $Exe = if ($env:SHELL_EXE) { $env:SHELL_EXE } else { "$Root\target\$(if ($env:SHELL_PROFILE) { $env:SHELL_PROFILE } else { 'fast' })\shell-layer.exe" }
 function Start-Shell([string]$Data = "$Root\scratch\data") { $script:Shell = Start-Process $Exe "--no-setup --data `"$Data`"" -PassThru; [void][Desk]::WaitVisible('Dock picture', 5000); Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000) }
-function Stop-Shell { Start-Process $Exe '--quit' -Wait; if (-not $Shell.WaitForExit(3000)) { 'did not exit in time'; Stop-Process -Id $Shell.Id } }
+function Stop-Shell { if ([Desk]::Slips) { "NOTE: the pointer slipped back a step by itself $([Desk]::Slips) times so far, and was put back" }; Start-Process $Exe '--quit' -Wait; if (-not $Shell.WaitForExit(3000)) { 'did not exit in time'; Stop-Process -Id $Shell.Id } }
 # Buttons and menu items our process exposes, with screen rectangles.
 function Get-Controls {
   $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $Shell.Id)
