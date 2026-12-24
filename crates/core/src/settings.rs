@@ -19,6 +19,7 @@ pub struct Settings {
     pub accent: Option<String>,
     pub dock: Dock,
     pub bar: Bar,
+    pub control_center: ControlCenter,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -29,13 +30,18 @@ pub struct Dock { pub enabled: bool, pub edge: Edge, pub size: f32, pub magnify:
 #[serde(default)]
 pub struct Bar { pub enabled: bool, pub all_monitors: bool, pub now_playing: bool }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ControlCenter { pub enabled: bool }
+
 pub const VERSION: u32 = 1;
 
 impl Default for Settings {
-    fn default() -> Self { Self { version: VERSION, hide_taskbar: false, mode: Mode::Auto, accent: None, dock: Dock::default(), bar: Bar::default() } }
+    fn default() -> Self { Self { version: VERSION, hide_taskbar: false, mode: Mode::Auto, accent: None, dock: Dock::default(), bar: Bar::default(), control_center: ControlCenter::default() } }
 }
 impl Default for Dock { fn default() -> Self { Self { enabled: true, edge: Edge::Bottom, size: 48., magnify: true, auto_hide: false, previews: true } } }
 impl Default for Bar { fn default() -> Self { Self { enabled: true, all_monitors: true, now_playing: true } } }
+impl Default for ControlCenter { fn default() -> Self { Self { enabled: true } } }
 
 impl Settings {
     /// Brings hand-edited or damaged values back into their allowed range.
@@ -63,7 +69,7 @@ mod tests {
     fn missing_fields_use_defaults() {
         let s: Settings = toml::from_str("[dock]\nedge = \"left\"").unwrap();
         assert_eq!(s.dock.edge, Edge::Left);
-        assert!(s.dock.magnify && s.bar.enabled && !s.hide_taskbar);
+        assert!(s.dock.magnify && s.bar.enabled && s.control_center.enabled && !s.hide_taskbar);
     }
     #[test]
     fn round_trip() {

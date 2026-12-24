@@ -2,7 +2,7 @@
 
 A light, polished desktop layer for Windows 11: dock, top bar, launcher, Control Center, window overview and file preview, all designed as one product. Built in native Rust.
 
-**Status:** the dock (M1) and top bar (M2) are built. See [what is still open](docs/04-roadmap.md#progress).
+**Status:** the dock (M1), top bar (M2) and Control Center (M4) are built. See [what is still open](docs/04-roadmap.md#progress).
 
 ## Try it
 
@@ -21,7 +21,7 @@ To stop it, choose **Exit** from the wave menu at the top left, or run:
 .\target\release\shell-layer.exe --quit
 ```
 
-Right-click the dock's background for its settings. `Ctrl+Alt+D` moves the keyboard to the dock and `Ctrl+Alt+B` to the bar. Developer notes are in [CLAUDE.md](CLAUDE.md).
+Right-click the dock's background for its settings. `Ctrl+Alt+D` moves the keyboard to the dock and `Ctrl+Alt+B` to the bar. `Ctrl+Alt+C` opens the Control Center. Developer notes are in [CLAUDE.md](CLAUDE.md).
 
 ## Docs
 

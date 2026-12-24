@@ -10,6 +10,13 @@ pub type WinId = isize;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key { Left, Right, Up, Down, Home, End, Enter, Escape, Menu, Tab }
 
+/// What an assistive tool asked a control to become.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value { Text(String), Number(f64), Step(i32) }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct With { pub shift: bool, pub ctrl: bool }
+
 #[derive(Debug)]
 pub enum Event {
     /// Pointer events, in client pixels.
@@ -18,7 +25,10 @@ pub enum Event {
     Down { win: WinId, x: i32, y: i32 },
     Up { win: WinId, x: i32, y: i32 },
     RightUp { win: WinId, x: i32, y: i32 },
-    Key { win: WinId, key: Key },
+    /// `with` tells which of Shift and Ctrl were down.
+    Key { win: WinId, key: Key, with: With },
+    /// Wheel turns, upwards positive.
+    Wheel { win: WinId, by: f32 },
     Deactivated { win: WinId },
     /// Files are being dragged over a window that accepts them.
     DragOver { win: WinId, x: i32, y: i32 },
@@ -28,6 +38,7 @@ pub enum Event {
     ClockChanged,
     /// An assistive tool acted on a control.
     Access { win: WinId, id: u64, focus: bool },
+    Set { win: WinId, id: u64, value: Value },
     /// Top-level windows changed; ask the worker for a new list.
     WindowsChanged,
     WindowList(Vec<Window>),
@@ -59,6 +70,9 @@ pub fn post(e: Event) {
         unsafe { let _ = PostThreadMessageW(UI_THREAD.load(Ordering::Relaxed), WAKE, WPARAM(0), LPARAM(0)); }
     }
 }
+
+#[cfg(test)]
+pub(crate) fn take() -> Option<Event> { QUEUE.lock().unwrap().pop_front() }
 
 /// Call once on the UI thread before creating windows.
 pub(crate) fn attach() { UI_THREAD.store(unsafe { GetCurrentThreadId() }, Ordering::Relaxed) }

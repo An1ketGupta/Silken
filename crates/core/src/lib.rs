@@ -3,5 +3,6 @@
 pub mod apps;
 pub mod fullscreen;
 pub mod layout;
+pub mod panel;
 pub mod settings;
 pub mod store;

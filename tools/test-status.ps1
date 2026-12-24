@@ -1,8 +1,10 @@
-# Clicks each status item and checks that Windows opens something. Changes no setting. Takes over the mouse.
+# With the Control Center off, clicks each status item and checks that Windows opens something. Changes no setting. Takes over the mouse.
 . "$PSScriptRoot\desk.ps1"
 $script:fail = 0
 function Check($n, $ok, $d = '') { if ($ok) { "PASS $n" } else { $script:fail++; "FAIL $n $d" } }
 function FrontName { $p = Get-Process -Id ([Desk]::FrontPid()) -ErrorAction SilentlyContinue; "$($p.ProcessName): $([Desk]::Front())" }
+New-Item -ItemType Directory "$Root\scratch\status" -Force | Out-Null
+[IO.File]::WriteAllText("$Root\scratch\status\settings.toml", "[control_center]`nenabled = false`n")
 Start-Shell "$Root\scratch\status"
 # A Settings window that is already open isn't ours to change or close. Windows also keeps a
 # sleeping copy after it is closed, so go by whether the dock sees a window.

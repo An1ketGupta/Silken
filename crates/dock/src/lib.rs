@@ -230,7 +230,7 @@ impl Dock {
             self.v.mark(&self.g, &self.theme, &app.key, run, active)?;
             let state = if active { ", active" } else if run { ", running" } else { "" };
             let c = self.rest.centers[n];
-            controls.push(Control { id: n as u64 + 1, label: format!("{}{state}", app.name), role: Role::Button, rect: self.area(c - half, c + half, MARGIN * self.monitor.scale, full) });
+            controls.push(Control::new(n as u64 + 1, format!("{}{state}", app.name), Role::Button, self.area(c - half, c + half, MARGIN * self.monitor.scale, full)));
         }
         self.access.set("Dock", Role::Toolbar, &controls, self.focus.map_or(0, |n| n as u64 + 1));
         Ok(())
@@ -369,7 +369,7 @@ impl Dock {
                 self.set_focus(Some(0))?;
             }
             Event::Deactivated { win } if win == me => { self.set_focus(None)?; self.plan_to_tuck() }
-            Event::Key { win, key } if win == me => self.key(key)?,
+            Event::Key { win, key, .. } if win == me => self.key(key)?,
             Event::Access { win, id, focus } if win == me && id > 0 && (id as usize) <= self.slots.len() => {
                 if focus { self.set_focus(Some(id as usize - 1))? } else { self.clicked(id as usize - 1, true)? }
             }

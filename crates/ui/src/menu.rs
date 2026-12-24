@@ -98,12 +98,12 @@ impl<A: Clone> Menu<A> {
     fn tell(&mut self, title: &str) {
         let e = EDGE * self.scale;
         let c: Vec<_> = self.rows.iter().zip(&self.tops).enumerate().filter_map(|(i, (r, t))| match r {
-            Row::Item { label, checked, .. } => Some(Control {
-                id: i as u64 + 1,
-                label: if *checked { format!("{label}, on") } else { label.clone() },
-                role: Role::MenuItem,
-                rect: Rect::new(e as i32, (e + t) as i32, (e + self.size.0) as i32, (e + t + ROW * self.scale) as i32),
-            }),
+            Row::Item { label, checked, .. } => Some(Control::new(
+                i as u64 + 1,
+                if *checked { format!("{label}, on") } else { label.clone() },
+                Role::MenuItem,
+                Rect::new(e as i32, (e + t) as i32, (e + self.size.0) as i32, (e + t + ROW * self.scale) as i32),
+            )),
             Row::Line => None,
         }).collect();
         self.access.set(title, Role::Menu, &c, self.selected.map_or(0, |i| i as u64 + 1));

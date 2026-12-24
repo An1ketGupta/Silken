@@ -57,5 +57,9 @@
 | 2026-12-24 | Draw first, then reserve screen space on a separate thread | Windows freezes every window for about half a second when reserved space changes | Confirmed by measurement |
 | 2026-12-24 | Open dropped files in Store apps through the Windows "Open with" list | Direct activation fails for Store apps such as Paint. Files an app doesn't support are ignored | Proposed |
 | 2026-12-24 | Window previews are on by default, with a switch in the dock's menu | Same live pictures as the taskbar, and no extra memory was measured | Proposed |
+| 2026-12-24 | The network, volume and battery items open the Control Center; its arrows and links lead to the Windows pages they used to open | Requirement B4, without losing the way to Windows' own pages | Proposed |
+| 2026-12-24 | Never show a switch or slider value until Windows confirms it, except for up to 0.7 seconds after the user moves a slider | Windows can report success for a brightness change it then loses | Proposed |
+| 2026-12-24 | Focus opens `ms-settings:quiethours` | It is the documented link; Microsoft lists none for the newer Focus page | Proposed |
+| 2026-12-24 | `Ctrl+Alt+C` opens the Control Center | Matches `Ctrl+Alt+D` and `Ctrl+Alt+B`, and works without the bar | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

@@ -105,7 +105,7 @@ impl Peek {
     pub fn id(&self) -> WinId { self.surface.id() }
 
     fn tell(&mut self, name: &str) {
-        let c: Vec<_> = self.titles.iter().zip(&self.tiles).enumerate().map(|(i, (t, r))| Control { id: i as u64 + 1, label: t.clone(), role: Role::Button, rect: *r }).collect();
+        let c: Vec<_> = self.titles.iter().zip(&self.tiles).enumerate().map(|(i, (t, r))| Control::new(i as u64 + 1, t.clone(), Role::Button, *r)).collect();
         self.access.set(&format!("{name} windows"), Role::Toolbar, &c, 0);
     }
 

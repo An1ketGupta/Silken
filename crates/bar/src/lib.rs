@@ -26,10 +26,18 @@ const MARGIN: f32 = 8.;
 const ICON: f32 = 16.;
 const TEXT: f32 = 13.;
 
-pub enum Request { Settings(Settings), Exit }
+pub enum Request {
+    Settings(Settings),
+    /// Open the Control Center, or close it if it is open. `back` is the app that gets the keyboard afterwards.
+    ControlCenter { monitor: Monitor, keyboard: bool, back: Handle },
+    Exit,
+}
+
+/// Space the bar takes at the top of the screen, at 100% scaling, plus a gap.
+pub const BELOW: f32 = 2. * MARGIN + HEIGHT;
 
 #[derive(Clone)]
-enum Act { Dock, AllMonitors, NowPlaying, WindowsSettings, Ask(Power), Do(Power), Exit, Nothing }
+enum Act { Dock, AllMonitors, NowPlaying, ControlCenter, WindowsSettings, Ask(Power), Do(Power), Exit, Nothing }
 
 struct Button { part: Part, label: String, left: f32, right: f32 }
 
@@ -196,6 +204,10 @@ impl Bar {
     }
 
     fn press(&mut self, strip: usize, button: usize, keyboard: bool) -> Result<()> {
+        if self.set.control_center.enabled && matches!(self.strips[strip].buttons[button].part, Part::Network | Part::Volume | Part::Battery) {
+            self.out.push(Request::ControlCenter { monitor: self.strips[strip].monitor, keyboard, back: self.front });
+            return Ok(());
+        }
         let open = |t: &str| { self.worker.send(Job::Open(t.into())); Ok(()) };
         match self.strips[strip].buttons[button].part {
             Part::Menu => self.main_menu(strip, keyboard),
@@ -210,7 +222,7 @@ impl Bar {
 
     fn main_menu(&mut self, strip: usize, keyboard: bool) -> Result<()> {
         let b = &self.set.bar;
-        let mut rows = vec![Row::check("Show dock", self.set.dock.enabled, Act::Dock), Row::check("Show what's playing", b.now_playing, Act::NowPlaying), Row::check("Show bar on all monitors", b.all_monitors, Act::AllMonitors)];
+        let mut rows = vec![Row::check("Show dock", self.set.dock.enabled, Act::Dock), Row::check("Show what's playing", b.now_playing, Act::NowPlaying), Row::check("Show bar on all monitors", b.all_monitors, Act::AllMonitors), Row::check("Use Control Center", self.set.control_center.enabled, Act::ControlCenter)];
         rows.extend([
             Row::Line, Row::new("Windows Settings", Act::WindowsSettings), Row::Line,
             Row::new("Lock", Act::Do(Power::Lock)), Row::new("Sleep", Act::Do(Power::Sleep)), Row::new("Restart...", Act::Ask(Power::Restart)), Row::new("Shut down...", Act::Ask(Power::ShutDown)),
@@ -236,6 +248,7 @@ impl Bar {
             Act::Dock => s.dock.enabled ^= true,
             Act::AllMonitors => s.bar.all_monitors ^= true,
             Act::NowPlaying => s.bar.now_playing ^= true,
+            Act::ControlCenter => s.control_center.enabled ^= true,
             Act::WindowsSettings => { self.worker.send(Job::Open("ms-settings:".into())); return Ok(()) }
             Act::Ask(p) => {
                 let (now, title) = if p == Power::Restart { ("Restart now", "Restart this PC?") } else { ("Shut down now", "Shut down this PC?") };
@@ -351,9 +364,8 @@ impl Strip {
 
     fn tell(&mut self) {
         let s = self.monitor.scale;
-        let c: Vec<_> = self.buttons.iter().enumerate().map(|(i, b)| Control {
-            id: i as u64 + 1, label: b.label.clone(), role: if b.part == Part::Name { Role::Label } else { Role::Button },
-            rect: Rect::new(b.left as i32, (MARGIN * s) as i32, b.right as i32, ((MARGIN + HEIGHT) * s) as i32),
+        let c: Vec<_> = self.buttons.iter().enumerate().map(|(i, b)| {
+            Control::new(i as u64 + 1, b.label.clone(), if b.part == Part::Name { Role::Label } else { Role::Button }, Rect::new(b.left as i32, (MARGIN * s) as i32, b.right as i32, ((MARGIN + HEIGHT) * s) as i32))
         }).collect();
         self.access.set("Top bar", Role::Toolbar, &c, self.lit.map_or(0, |i| i as u64 + 1));
     }

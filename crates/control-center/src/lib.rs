@@ -1,0 +1,408 @@
+//! The Control Center: Wi-Fi, Bluetooth, brightness, volume and media in one panel.
+//! It always shows what Windows reports, never what we hope a click did.
+#![forbid(unsafe_code)]
+mod content;
+
+use content::{Held, Item, Look, Part, THUMB, WIDTH, layout, level, track};
+use platform::access::{Access, Control, Role};
+use platform::comp::*;
+use platform::gfx::{Align, Canvas, Font, Gfx, Rgba, Scene};
+use platform::radio::Air;
+use platform::shell::Monitor;
+use platform::status::{Status, Watch};
+use platform::window::{Kind, Surface, timer};
+use platform::worker::{Job, Worker};
+use platform::{Event, Interface, Key, Rect, Result, Value, WinId, apps};
+use shell_core::apps::Handle;
+use shell_core::panel::{step, value_at};
+use std::rc::Rc;
+use ui::motion::{fade, grow, v2, v3};
+use ui::{Glass, Theme};
+
+const TIMER_SETTLE: usize = 40;
+const TIMER_GONE: usize = 41;
+const TIMER_WARM: usize = 42;
+pub const HOTKEY: i32 = 4;
+/// Distance from the edges of the screen.
+const MARGIN: f32 = 8.;
+/// Room for the shadow: left, top, right, bottom. Small at the top, so the bar above stays clickable.
+const ROOM: [f32; 4] = [20., 8., 8., 20.];
+/// How much one key press or wheel notch moves a slider.
+const STEP: i32 = 2;
+
+/// Where to open, and what to go back to.
+#[derive(Clone, Copy, Debug)]
+pub struct Place { pub monitor: Monitor, /** Free space above the panel, such as the top bar. */ pub top: f32, pub keyboard: bool, /** The app that gets the keyboard back. */ pub back: Handle }
+
+struct Panel {
+    surface: Surface,
+    scene: Scene,
+    access: Access,
+    glass: Glass,
+    place: Place,
+    items: Vec<Item>,
+    pictures: Vec<SpriteVisual>,
+    glow: SpriteVisual,
+    lit: Option<Part>,
+    keyboard: bool,
+    pressed: Option<Part>,
+    /// The slider being dragged.
+    drag: Option<Part>,
+}
+
+pub struct ControlCenter {
+    g: Rc<Gfx>,
+    worker: Worker,
+    watch: Watch,
+    control: WinId,
+    theme: Theme,
+    status: Status,
+    panel: Option<Panel>,
+    /// Fading out.
+    closing: Option<Panel>,
+    held: Held,
+    /// Part of a wheel step, from touchpads that scroll finely.
+    wheel: f32,
+}
+
+impl ControlCenter {
+    pub fn new(g: Rc<Gfx>, worker: Worker, watch: Watch, control: WinId, theme: Theme) -> Self {
+        watch.resend();
+        // Finding radios and the screen can wait until the dock and bar are up.
+        timer(control, TIMER_WARM, 1500);
+        Self { g, worker, watch, control, theme, status: Status::default(), panel: None, closing: None, held: None, wheel: 0. }
+    }
+
+    /// Call when the look or the monitors change. An open panel closes, like a menu.
+    pub fn update(&mut self, theme: Theme) {
+        if self.panel.take().is_some() { self.watch.open(false) }
+        (self.theme, self.closing, self.held) = (theme, None, None);
+    }
+
+    /// Opens the panel, or closes it if it is open.
+    pub fn toggle(&mut self, place: Place) -> Result<()> {
+        if self.panel.is_some() { return self.close(true) }
+        self.watch.controls(true);
+        self.watch.open(true);
+        self.closing = None;
+        let (items, height) = layout(&self.status, None);
+        let mut p = Panel::new(&self.g, &self.theme, place)?;
+        p.fill(&self.g, &self.theme, items, height)?;
+        if place.keyboard { let first = p.items.iter().find(|i| i.active()).map(|i| i.part); p.light(&self.g, &self.theme, first, true)? }
+        if self.theme.animate {
+            let (root, s) = (p.scene.root.cast()?, place.monitor.scale);
+            p.scene.root.SetOpacity(0.)?;
+            fade(&self.g.comp, &root, 1., 160)?;
+            grow(&self.g.comp, &root, v3((ROOM[0] + WIDTH) * s, ROOM[1] * s), 160)?;
+        }
+        p.surface.show(true);
+        p.surface.activate();
+        self.panel = Some(p);
+        Ok(())
+    }
+
+    fn close(&mut self, give_back: bool) -> Result<()> {
+        let Some(p) = self.panel.take() else { return Ok(()) };
+        self.watch.open(false);
+        (self.held, self.wheel) = (None, 0.);
+        if give_back && p.place.back != 0 && !apps::minimized(p.place.back) { apps::focus(p.place.back) }
+        if self.theme.animate {
+            fade(&self.g.comp, &p.scene.root.cast()?, 0., 110)?;
+            self.closing = Some(p);
+            timer(self.control, TIMER_GONE, 120);
+        }
+        Ok(())
+    }
+
+    /// Shows the current state. Draws only what changed.
+    fn refresh(&mut self) -> Result<()> {
+        let Some(p) = &mut self.panel else { return Ok(()) };
+        let (items, height) = layout(&self.status, self.held);
+        p.fill(&self.g, &self.theme, items, height)
+    }
+
+    pub fn handle(&mut self, e: &Event) -> Result<()> {
+        let win = match *e {
+            Event::Status(ref s) => {
+                self.status = s.clone();
+                let dragging = self.panel.as_ref().is_some_and(|p| p.drag.is_some());
+                // Windows confirmed the value, so there is nothing left to bridge.
+                if !dragging && self.held.is_some_and(|(part, v)| level(s, None, part) == Some(v)) { self.held = None }
+                return self.refresh();
+            }
+            Event::Timer(TIMER_WARM) => { self.watch.controls(true); return Ok(()) }
+            Event::Timer(TIMER_GONE) => { self.closing = None; return Ok(()) }
+            Event::Timer(TIMER_SETTLE) => {
+                if self.panel.as_ref().is_some_and(|p| p.drag.is_some()) { return Ok(()) }
+                self.held = None;
+                return self.refresh();
+            }
+            Event::Move { win, .. } | Event::Leave { win } | Event::Down { win, .. } | Event::Up { win, .. } | Event::Key { win, .. } | Event::Wheel { win, .. } | Event::Deactivated { win } | Event::Access { win, .. } | Event::Set { win, .. } => win,
+            _ => return Ok(()),
+        };
+        let (g, t) = (self.g.clone(), self.theme.clone());
+        let Some(p) = self.panel.as_mut().filter(|p| p.surface.id() == win) else { return Ok(()) };
+        match e {
+            Event::Move { x, y, .. } => match p.drag {
+                Some(part) => { let v = p.value(part, *x); self.choose(part, v)? }
+                None => { let at = p.at(*x, *y); p.light(&g, &t, at, false)? }
+            },
+            Event::Leave { .. } => if p.drag.is_none() { p.pressed = None; p.light(&g, &t, None, false)? },
+            Event::Down { x, y, .. } => {
+                let at = p.at(*x, *y);
+                p.light(&g, &t, at, false)?;
+                match at {
+                    Some(part) if matches!(part, Part::Volume | Part::Brightness) => { p.drag = Some(part); let v = p.value(part, *x); self.choose(part, v)? }
+                    _ => p.pressed = at,
+                }
+            }
+            Event::Up { x, y, .. } => {
+                if p.drag.take().is_some() { timer(self.control, TIMER_SETTLE, 700); return Ok(()) }
+                let (at, was) = (p.at(*x, *y), p.pressed.take());
+                if let Some(part) = at.filter(|_| at == was) { self.press(part)? }
+            }
+            Event::Wheel { by, .. } => if let Some(part) = p.lit {
+                self.wheel += by * STEP as f32;
+                let whole = self.wheel.trunc();
+                self.wheel -= whole;
+                self.nudge(part, whole as i32)?
+            },
+            Event::Deactivated { .. } => self.close(false)?,
+            Event::Access { id, focus, .. } => if let Some(part) = p.items.iter().find(|i| i.part as u64 == *id && i.active()).map(|i| i.part) {
+                if *focus { p.light(&g, &t, Some(part), true)? } else { self.press(part)? }
+            },
+            Event::Set { id, value, .. } => if let Some(part) = p.items.iter().find(|i| i.part as u64 == *id && i.active()).map(|i| i.part) {
+                match value {
+                    Value::Step(n) => self.nudge(part, n * STEP)?,
+                    Value::Number(v) => self.choose(part, v.round().clamp(0., 100.) as u8)?,
+                    Value::Text(s) => if let Ok(v) = s.trim().trim_end_matches('%').trim().parse::<f64>() { self.choose(part, v.round().clamp(0., 100.) as u8)? },
+                }
+            },
+            Event::Key { key, with, .. } => {
+                let slider = p.lit.filter(|l| matches!(l, Part::Volume | Part::Brightness));
+                match (key, slider) {
+                    (Key::Escape, _) => self.close(true)?,
+                    (Key::Left, Some(s)) => self.nudge(s, -STEP)?,
+                    (Key::Right, Some(s)) => self.nudge(s, STEP)?,
+                    (Key::Home, Some(s)) => self.choose(s, 0)?,
+                    (Key::End, Some(s)) => self.choose(s, 100)?,
+                    (Key::Tab, _) => p.go(&g, &t, if with.shift { -1 } else { 1 })?,
+                    (Key::Down | Key::Right, _) => p.go(&g, &t, 1)?,
+                    (Key::Up | Key::Left, _) => p.go(&g, &t, -1)?,
+                    (Key::Enter, None) => if let Some(part) = p.lit { self.press(part)? },
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn nudge(&mut self, part: Part, by: i32) -> Result<()> {
+        if by == 0 { return Ok(()) }
+        match level(&self.status, self.held, part) { Some(v) => self.choose(part, step(v, by)), None => Ok(()) }
+    }
+
+    /// Sets a slider. The panel shows the choice until Windows confirms it, or for 0.7 seconds after the last change.
+    fn choose(&mut self, part: Part, v: u8) -> Result<()> {
+        if level(&self.status, self.held, part).is_none_or(|now| now == v) { return Ok(()) }
+        if part == Part::Volume { self.watch.set_volume(v) } else { self.watch.set_brightness(v) }
+        self.held = Some((part, v));
+        timer(self.control, TIMER_SETTLE, 700);
+        self.refresh()
+    }
+
+    fn press(&mut self, part: Part) -> Result<()> {
+        let radio = |kind, r: Option<platform::radio::Radio>| if let Some(r) = r.filter(|r| !r.changing && !r.locked) { self.watch.set_radio(kind, !r.on) };
+        let page = match part {
+            Part::Wifi => { radio(Air::Wifi, self.status.wifi); return Ok(()) }
+            Part::Bluetooth => { radio(Air::Bluetooth, self.status.bluetooth); return Ok(()) }
+            Part::Mute => { self.watch.toggle_mute(); return Ok(()) }
+            Part::Play => { self.watch.toggle_play(); return Ok(()) }
+            Part::Previous | Part::Next => { self.watch.skip(part == Part::Next); return Ok(()) }
+            Part::None | Part::Track | Part::Volume | Part::Brightness => return Ok(()),
+            // Windows has no supported way to switch these, so open its own page.
+            Part::Networks => "ms-availablenetworks:",
+            Part::Network => "ms-settings:network-status",
+            Part::Devices => "ms-settings:bluetooth",
+            Part::Focus => "ms-settings:quiethours",
+            Part::NightLight => "ms-settings:nightlight",
+            Part::Display => "ms-settings:display",
+            Part::Sound => "ms-settings:sound",
+            Part::Battery => "ms-settings:powersleep",
+            Part::Settings => "ms-settings:",
+        };
+        self.worker.send(Job::Open(page.into()));
+        self.close(false)
+    }
+}
+impl Drop for ControlCenter { fn drop(&mut self) { self.watch.open(false); self.watch.controls(false) } }
+
+impl Panel {
+    fn new(g: &Gfx, t: &Theme, place: Place) -> Result<Self> {
+        let s = place.monitor.scale;
+        let surface = Surface::new(Kind::Popup, "Control Center")?;
+        let access = Access::new(&surface);
+        let scene = g.scene(&surface)?;
+        let glass = Glass::new(g, t, 22. * s, s)?;
+        scene.root.Children()?.InsertAtTop(&glass.root)?;
+        let glow = g.comp.CreateSpriteVisual()?;
+        glow.SetIsVisible(false)?;
+        Ok(Self { surface, scene, access, glass, place, items: vec![], pictures: vec![], glow, lit: None, keyboard: false, pressed: None, drag: None })
+    }
+
+    /// Shows these items, reusing what is already there.
+    fn fill(&mut self, g: &Gfx, t: &Theme, items: Vec<Item>, height: f32) -> Result<()> {
+        if items == self.items { return Ok(()) }
+        let s = self.place.monitor.scale;
+        let same = items.len() == self.items.len() && items.iter().zip(&self.items).all(|(a, b)| a.same_place(b));
+        if same {
+            for ((new, old), v) in items.iter().zip(&self.items).zip(&self.pictures) { if new.look != old.look || new.disabled != old.disabled { v.SetBrush(&draw(g, t, new, s)?)? } }
+            self.items = items;
+        } else {
+            // Something appeared or went away, such as a track, so everything may have moved.
+            let r = self.place.monitor.rect;
+            let (w, h) = ((WIDTH * s).round(), (height * s).round());
+            let [left, top, right, bottom] = ROOM.map(|e| (e * s).round());
+            let (x, y) = (r.right - (MARGIN * s).round() as i32 - w as i32, r.top + (self.place.top * s).round() as i32);
+            self.surface.place(Rect::new(x - left as i32, y - top as i32, x + w as i32 + right as i32, y + h as i32 + bottom as i32));
+            self.glass.place(left, top, w, h)?;
+            let all = self.glass.root.Children()?;
+            for p in self.pictures.drain(..) { all.Remove(&p)? }
+            if self.glow.Parent().is_ok() { all.Remove(&self.glow)? }
+            for i in &items {
+                let v = g.comp.CreateSpriteVisual()?;
+                let [l, top, w, h] = i.area.map(|n| (n * s).round());
+                v.SetOffset(v3(l, top))?;
+                v.SetSize(v2(w, h))?;
+                v.SetBrush(&draw(g, t, i, s)?)?;
+                all.InsertAtTop(&v)?;
+                self.pictures.push(v);
+            }
+            all.InsertAtTop(&self.glow)?;
+            self.items = items;
+            let (lit, keyboard) = (self.lit.take(), self.keyboard);
+            self.glow.SetIsVisible(false)?;
+            self.light(g, t, lit.filter(|l| self.items.iter().any(|i| i.part == *l && i.active())), keyboard)?;
+        }
+        self.tell();
+        Ok(())
+    }
+
+    /// Pointer position inside the panel, at 100% scaling.
+    fn inside(&self, x: i32, y: i32) -> (f32, f32) { let s = self.place.monitor.scale; (x as f32 / s - ROOM[0], y as f32 / s - ROOM[1]) }
+    fn at(&self, x: i32, y: i32) -> Option<Part> { let (x, y) = self.inside(x, y); self.items.iter().find(|i| i.active() && i.contains(x, y)).map(|i| i.part) }
+    fn value(&self, part: Part, x: i32) -> u8 {
+        let (l, w) = self.items.iter().find(|i| i.part == part).map_or((0., 0.), |i| track(i.area));
+        value_at(self.inside(x, 0).0, l, w)
+    }
+
+    fn go(&mut self, g: &Gfx, t: &Theme, by: isize) -> Result<()> {
+        let all: Vec<Part> = self.items.iter().filter(|i| i.active()).map(|i| i.part).collect();
+        let n = all.len() as isize;
+        let at = self.lit.and_then(|l| all.iter().position(|p| *p == l)).map_or(if by > 0 { -1 } else { n }, |i| i as isize);
+        self.light(g, t, Some(all[(at + by).rem_euclid(n) as usize]), true)
+    }
+
+    fn light(&mut self, g: &Gfx, t: &Theme, to: Option<Part>, keyboard: bool) -> Result<()> {
+        if to == self.lit && keyboard == self.keyboard { return Ok(()) }
+        let told = self.keyboard || keyboard;
+        (self.lit, self.keyboard) = (to, keyboard);
+        let item = to.and_then(|p| self.items.iter().find(|i| i.part == p));
+        // A slider under the pointer needs no highlight; its thumb is enough.
+        let item = item.filter(|i| keyboard || !matches!(i.look, Look::Slider(_)));
+        self.glow.SetIsVisible(item.is_some())?;
+        if let Some(i) = item {
+            let s = self.place.monitor.scale;
+            let [l, top, w, h] = i.area.map(|n| (n * s).round());
+            let r = if h < 40. * s { 10. } else { 14. } * s;
+            self.glow.SetOffset(v3(l, top))?;
+            self.glow.SetSize(v2(w, h))?;
+            self.glow.SetBrush(&g.draw(w, h, |c| {
+                if keyboard { c.stroke([s, s, w - 2. * s, h - 2. * s], r - s, 2. * s, t.text) }
+                // High contrast uses solid colours, which would cover the text.
+                else if solid(t) { c.stroke([s, s, w - 2. * s, h - 2. * s], r - s, 2. * s, t.accent) }
+                else { c.fill([0., 0., w, h], r, faint(t.fill, 0.7)) }
+            })?)?;
+        }
+        if told { self.tell() }
+        Ok(())
+    }
+
+    fn tell(&mut self) {
+        let s = self.place.monitor.scale;
+        let c: Vec<_> = self.items.iter().filter(|i| i.part != Part::None).map(|i| {
+            let [l, t, w, h] = i.area;
+            let (l, t) = (l + ROOM[0], t + ROOM[1]);
+            Control::new(i.part as u64, i.label.clone(), i.role(), Rect::new((l * s) as i32, (t * s) as i32, ((l + w) * s) as i32, ((t + h) * s) as i32)).state(i.state.clone()).disabled(i.disabled)
+        }).collect();
+        self.access.set("Control Center", Role::Dialog, &c, self.lit.filter(|_| self.keyboard).map_or(0, |p| p as u64));
+    }
+}
+
+/// High contrast, where fills are solid colours.
+fn solid(t: &Theme) -> bool { t.fill[3] == 1. }
+fn faint(c: Rgba, by: f32) -> Rgba { [c[0], c[1], c[2], c[3] * by] }
+/// Background of a tile. Lighter than other fills, so text on it stays readable.
+fn card(t: &Theme) -> Rgba { faint(t.fill, 0.6) }
+
+fn draw(g: &Gfx, t: &Theme, i: &Item, s: f32) -> Result<CompositionSurfaceBrush> {
+    let [_, _, w, h] = i.area.map(|n| (n * s).round());
+    let ink = if i.disabled { faint(t.text, 0.4) } else { t.text };
+    // Small text keeps the main colour: the secondary one is too pale over a bright wallpaper.
+    let line = |c: &Canvas, text: &str, font: Font, px: f32, x: f32, y: f32, wide: f32, high: f32| c.text(text, font, px * s, [x * s, y * s, wide, high * s], Align::Left, ink);
+    g.draw(w, h, |c| match &i.look {
+        Look::Card => if solid(t) { c.stroke([0.5, 0.5, w - 1., h - 1.], 14. * s, 1., t.edge) } else { c.fill([0., 0., w, h], 14. * s, card(t)) },
+        Look::Icon(icon) => c.text(icon, Font::Icon, if w < 30. * s && h > 40. * s { 10. } else { 16. } * s, [0., 0., w, h], Align::Center, ink),
+        Look::Tile { icon, name, detail, on } => {
+            let b = [10. * s, 11. * s, 34. * s, 34. * s];
+            if *on { c.fill(b, 10. * s, t.accent)? } else if solid(t) { c.stroke(b, 10. * s, 1., t.edge)? } else { c.fill(b, 10. * s, card(t))? }
+            c.text(icon, Font::Icon, 16. * s, b, Align::Center, if *on { t.on_accent } else { ink })?;
+            let wide = w - 54. * s;
+            line(c, name, Font::Bold, 13., 54., 10., wide, 18.)?;
+            line(c, detail, Font::Text, 12., 54., 28., wide, 17.)
+        }
+        Look::Slider(v) => {
+            let (l, wide) = track([0., 0., i.area[2], 0.]);
+            let (l, wide, mid) = (l * s, wide * s, h / 2.);
+            let at = l + wide * *v as f32 / 100.;
+            let bar = |from: f32, to: f32| [from, mid - 4. * s, to - from, 8. * s];
+            if solid(t) { c.stroke(bar(l, l + wide), 4. * s, 1., t.edge)? } else { c.fill(bar(l, l + wide), 4. * s, t.fill)? }
+            if *v > 0 { c.fill(bar(l, at), 4. * s, t.accent)? }
+            let round = |c: &Canvas, d: f32, ink| c.fill([at - d / 2., mid - d / 2., d, d], d / 2., ink);
+            round(c, THUMB * s, t.text)?;
+            round(c, (THUMB - 3.) * s, t.solid)?;
+            round(c, (THUMB - 8.) * s, t.accent)?;
+            c.text(&v.to_string(), Font::Text, 12. * s, [w - 32. * s, 0., 30. * s, h], Align::Center, ink)
+        }
+        Look::Track { title, artist } => {
+            if artist.is_empty() { return c.text(title, Font::Bold, 13. * s, [0., 0., w, h], Align::Left, ink) }
+            line(c, title, Font::Bold, 13., 0., 12., w, 18.)?;
+            line(c, artist, Font::Text, 12., 0., 30., w, 17.)
+        }
+        Look::Link { icon, text } => {
+            c.text(icon, Font::Icon, 14. * s, [8. * s, 0., 20. * s, h], Align::Center, ink)?;
+            c.text(text, Font::Text, 12. * s, [34. * s, 0., w - 38. * s, h], Align::Left, ink)
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use platform::theme::System;
+    use shell_core::settings::Settings;
+
+    #[test]
+    fn text_on_tiles_is_readable_over_any_wallpaper() {
+        for dark in [false, true] {
+            let sys = System { dark, accent: [0, 120, 212], transparency: true, animations: true, energy_saver: false, contrast: None };
+            let t = Theme::new(&sys, &Settings::default());
+            let over = |top: Rgba, under: Rgba| { let m = |i: usize| top[i] * top[3] + under[i] * (1. - top[3]); [m(0), m(1), m(2), 1.] };
+            for wall in [[0., 0., 0., 1.], [1.; 4]] {
+                let c = ui::theme::contrast(t.text, over(card(&t), over(t.tint, wall)));
+                assert!(c >= 4.5, "dark={dark} wall={}: {c}", wall[0]);
+            }
+        }
+    }
+}

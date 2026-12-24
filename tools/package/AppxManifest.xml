@@ -12,5 +12,5 @@
       </Extensions>
     </Application>
   </Applications>
-  <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
+  <Capabilities><rescap:Capability Name="runFullTrust" /><DeviceCapability Name="radios" /></Capabilities>
 </Package>

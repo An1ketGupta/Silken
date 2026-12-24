@@ -35,11 +35,11 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 | `platform` | Windows API wrappers | The only crate allowed to use `unsafe` |
 | `core` | App state, window grouping, search ranking, settings | No Windows calls, so it can be fully unit-tested |
 | `ui` | Layout, drawing, input, animation, accessibility | Knows nothing about docks or launchers |
-| `dock`, `bar`, `launcher`, `settings` | One feature each | Don't depend on each other |
+| `dock`, `bar`, `launcher`, `control-center`, `settings` | One feature each | Don't depend on each other |
 | `licence` | Trial, activation, validation | The only crate that contacts the payment provider |
 | `app` | Starts and stops the enabled features | Contains no feature logic |
 
-`control-center`, `overview` and `preview` are added in M4, M5 and M7 in the same way.
+`overview` and `preview` are added in M5 and M7 in the same way.
 
 ## How it runs
 
@@ -81,8 +81,8 @@ Magnified icons need empty space above the dock, and that space must not swallow
 | Battery | Power setting notifications | Sends change events |
 | Network status | Network List Manager | Sends change events |
 | Now playing | `GlobalSystemMediaTransportControlsSessionManager` | Check the package capability |
-| Wi-Fi and Bluetooth switches | `Windows.Devices.Radios` | Needs a package capability |
-| Laptop brightness | WMI brightness methods | Laptop screens only. External monitors are out of scope |
+| Wi-Fi and Bluetooth switches | `Windows.Devices.Radios` | Sends change events. Needs the `radios` package capability |
+| Laptop brightness | WMI brightness methods | Sends change events. Laptop screens only; external monitors are out of scope. A change made about 15 ms after another can be lost although Windows reports success, so we read it back and repeat it |
 | Fullscreen detection | AppBar notifications and foreground window size | Test with games |
 | Accessibility | UI Automation through the AccessKit crate | **(prove in M0)** |
 | Input for Asian languages | IME window messages | Needed in the launcher |

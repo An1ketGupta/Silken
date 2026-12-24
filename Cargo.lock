@@ -40,6 +40,7 @@ name = "app"
 version = "0.1.0"
 dependencies = [
  "bar",
+ "control-center",
  "dock",
  "platform",
  "serde",
@@ -49,6 +50,15 @@ dependencies = [
 
 [[package]]
 name = "bar"
+version = "0.1.0"
+dependencies = [
+ "platform",
+ "shell-core",
+ "ui",
+]
+
+[[package]]
+name = "control-center"
 version = "0.1.0"
 dependencies = [
  "platform",

@@ -1,4 +1,4 @@
-use crate::events::{Event, Key, WinId, attach, post};
+use crate::events::{Event, Key, WinId, With, attach, post};
 use shell_core::fullscreen::Rect;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -90,13 +90,15 @@ extern "system" fn surface(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             WM_MOUSEACTIVATE if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0 != 0 => return LRESULT(MA_NOACTIVATE as _),
             WM_ACTIVATE if w.0 as u32 & 0xFFFF == WA_INACTIVE => post(Event::Deactivated { win }),
             WM_KEYDOWN | WM_SYSKEYDOWN => {
+                let with = With { shift: down(VK_SHIFT), ctrl: down(VK_CONTROL) };
                 let key = match VIRTUAL_KEY(w.0 as u16) {
                     VK_LEFT => Key::Left, VK_RIGHT => Key::Right, VK_UP => Key::Up, VK_DOWN => Key::Down, VK_HOME => Key::Home, VK_END => Key::End,
                     VK_RETURN | VK_SPACE => Key::Enter, VK_ESCAPE => Key::Escape, VK_APPS => Key::Menu, VK_TAB => Key::Tab,
                     _ => return DefWindowProcW(h, m, w, l),
                 };
-                post(Event::Key { win, key });
+                post(Event::Key { win, key, with });
             }
+            WM_MOUSEWHEEL => post(Event::Wheel { win, by: (w.0 >> 16) as i16 as f32 / 120. }),
             APPBAR => match w.0 as u32 {
                 windows::Win32::UI::Shell::ABN_FULLSCREENAPP => post(Event::Fullscreen { win, on: l.0 != 0 }),
                 windows::Win32::UI::Shell::ABN_POSCHANGED => post(Event::WorkAreaChanged { win }),
@@ -121,6 +123,8 @@ pub enum Kind {
     /// Like Panel, but becomes active, so it can take keys and close when it loses focus.
     Popup,
 }
+
+fn down(k: VIRTUAL_KEY) -> bool { unsafe { GetKeyState(k.0 as i32) < 0 } }
 
 pub struct Surface { h: HWND }
 

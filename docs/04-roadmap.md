@@ -43,6 +43,22 @@ When screen space is reserved or released, Windows freezes every window for abou
 | `test-extras` | All 12 pass on the latest build |
 | `test-status` | All 4 pass on the build before the last change to file drops |
 
+**M4** is built on its own branch, `m4-control-center`, and not merged with M3 yet. Lint and unit tests pass, and `test-control` passed all 16 checks on the release build on 24 December 2026.
+
+| Measured on one laptop | Result |
+|---|---|
+| Wi-Fi, Bluetooth, brightness and volume | Match Windows |
+| Brightness changed by another program | Shown in 5-90 ms |
+| 40 brightness changes in 0.6 s, like dragging | The last one always stays |
+| Memory with radios and brightness watched | 13.4 MB, no measurable increase |
+| Memory after using the panel | 16.4 MB |
+
+**Still open for M4**
+
+- Switching Wi-Fi and Bluetooth, here or elsewhere in Windows. Only their current state was checked. `test-control -Bluetooth` covers Bluetooth
+- How the panel looks in light mode, in high contrast and with something playing
+- The `radios` capability inside a package, and Narrator
+
 **Still open**
 
 - No test covers icons moving under a file held still over the dock. Drops are refused then until the pointer moves

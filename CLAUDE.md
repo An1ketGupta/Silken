@@ -10,7 +10,8 @@ A desktop layer for Windows 11 in native Rust. Requirements, design, limits and 
 | Quick build for trying things | `cargo build --profile fast` |
 | Run | `target\release\shell-layer.exe` |
 | Stop, and restore the desktop | `target\release\shell-layer.exe --quit` |
-| Desktop tests | `tools\test-dock.ps1`, `test-bar.ps1`, `test-looks.ps1`, `test-safety.ps1`, `test-status.ps1`, `test-extras.ps1`, `test-media.ps1` |
+| Desktop tests | `tools\test-dock.ps1`, `test-bar.ps1`, `test-looks.ps1`, `test-safety.ps1`, `test-status.ps1`, `test-extras.ps1`, `test-media.ps1`, `test-control.ps1` (`-Bluetooth` also switches Bluetooth) |
+| Radios, brightness and volume without the desktop; moves the last two by 1% and back | `cargo test -p platform live -- --ignored --nocapture` |
 | Desktop tests from an installed package (needs Developer Mode) | `tools\test-package.ps1` |
 | Cost of idling and hovering | `tools\stress-dock.ps1` |
 | Smoothness and memory growth, starting time | `tools\measure.ps1`, `tools\test-start.ps1` |
@@ -20,7 +21,7 @@ The desktop tests move the real mouse, so run them one at a time and leave the P
 
 ## Rules
 
-- `platform` is the only crate that calls Windows or uses `unsafe`. `core` holds rules that can be unit-tested. `dock` and `bar` don't depend on each other.
+- `platform` is the only crate that calls Windows or uses `unsafe`. `core` holds rules that can be unit-tested. `dock`, `bar` and `control-center` don't depend on each other.
 - Supported Windows APIs only. No code injection, keyboard hooks or forced hiding of the taskbar.
 - Every callback posts an `Event`, and `platform::run` delivers them one at a time. Never do slow work in a handler; use `Worker` or the status thread.
 - React to events; don't poll. The clock's one-minute timer is the only regular one.

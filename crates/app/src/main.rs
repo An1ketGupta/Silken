@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 use bar::Bar;
+use control_center::{ControlCenter, Place};
 use dock::Dock;
 use platform::shell::{Monitor, Watcher, taskbar};
 use platform::status::Watch;
@@ -17,7 +18,7 @@ use platform::window::{ask_to_quit, hotkey, start, timer};
 use platform::worker::{Job, Worker};
 use platform::{Event, Rect, Result, WinId, gfx::Gfx};
 use serde::{Deserialize, Serialize};
-use shell_core::{apps::App, settings::Settings, store};
+use shell_core::{apps::{App, Handle}, settings::Settings, store};
 use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc};
 use ui::Theme;
 
@@ -97,6 +98,7 @@ struct Shell<'a> {
     pins: Pins,
     dock: Option<Dock>,
     bar: Option<Bar>,
+    panel: Option<ControlCenter>,
     note: &'a dyn Fn(&str),
 }
 
@@ -104,6 +106,7 @@ impl Shell<'_> {
     /// Creates, updates or removes each piece to match the settings.
     fn build(&mut self) -> Result<()> {
         let theme = Theme::new(&self.system, &self.set);
+        let panel_theme = theme.clone();
         let Some(main) = self.screens.first().copied() else { return Ok(()) };
         match (&mut self.bar, self.set.bar.enabled) {
             (Some(b), true) => b.update(theme.clone(), self.set.clone(), &self.screens)?,
@@ -115,6 +118,11 @@ impl Shell<'_> {
             (None, true) => self.dock = Some(Dock::new(self.g.clone(), self.worker.clone(), self.control, theme, self.set.clone(), main, self.pins.pins.clone())?),
             (_, false) => self.dock = None,
         }
+        match (&mut self.panel, self.set.control_center.enabled) {
+            (Some(p), true) => p.update(panel_theme),
+            (None, true) => self.panel = Some(ControlCenter::new(self.g.clone(), self.worker.clone(), self.watch.clone(), self.control, panel_theme)),
+            (_, false) => self.panel = None,
+        }
         self.worker.send(Job::ListWindows);
         timer(self.control, TIMER_RESERVE, 30);
         Ok(())
@@ -123,6 +131,11 @@ impl Shell<'_> {
         // The bar goes first, so a dock on the left or right starts below it.
         if let Some(b) = &mut self.bar { b.reserve() }
         if let Some(d) = &mut self.dock { d.reserve() }
+    }
+    /// Opens the Control Center below the bar, or closes it.
+    fn toggle_panel(&mut self, monitor: Monitor, keyboard: bool, back: Handle) {
+        let top = if self.bar.is_some() { bar::BELOW } else { 8. };
+        if let Some(p) = &mut self.panel { let r = p.toggle(Place { monitor, top, keyboard, back }); self.check("control center", r) }
     }
     fn check(&self, what: &str, r: Result<()>) { if let Err(e) = r { (self.note)(&format!("{what}: {e}")) } }
 }
@@ -144,11 +157,11 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     step("settings read");
     let g = Rc::new(Gfx::new()?);
     step("graphics ready");
-    let mut s = Shell { g, worker: Worker::start(), watch: Watch::start(), control: session.id(), system: look(), screens: monitors(), set, pins, dock: None, bar: None, note };
+    let mut s = Shell { g, worker: Worker::start(), watch: Watch::start(), control: session.id(), system: look(), screens: monitors(), set, pins, dock: None, bar: None, panel: None, note };
     s.build()?;
     step("on screen");
     let _windows = Watcher::new();
-    for (id, key) in [(dock::HOTKEY, 'D'), (bar::HOTKEY, 'B')] { if !hotkey(id, key) { note(&format!("Ctrl+Alt+{key} is taken by another app")) } }
+    for (id, key) in [(dock::HOTKEY, 'D'), (bar::HOTKEY, 'B'), (control_center::HOTKEY, 'C')] { if !hotkey(id, key) { note(&format!("Ctrl+Alt+{key} is taken by another app")) } }
 
     platform::run(|e| {
         let mut rebuild = false;
@@ -169,12 +182,14 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 taskbar.borrow_mut().hide(s.set.hide_taskbar);
                 s.reserve();
             }
+            Event::Hotkey(control_center::HOTKEY) => if let Some(m) = s.screens.first().copied() { s.toggle_panel(m, true, platform::apps::front().map_or(0, |f| f.0)) },
             _ => {}
         }
-        let mut wanted = None;
+        if let Some(p) = &mut s.panel { let done = p.handle(&e); s.check("control center", done) }
+        let (mut wanted, mut panel) = (None, None);
         if let Some(b) = &mut s.bar {
             let done = b.handle(&e);
-            for r in b.requests() { match r { bar::Request::Exit => return false, bar::Request::Settings(n) => wanted = Some(n) } }
+            for r in b.requests() { match r { bar::Request::Exit => return false, bar::Request::Settings(n) => wanted = Some(n), bar::Request::ControlCenter { monitor, keyboard, back } => panel = Some((monitor, keyboard, back)) } }
             s.check("bar", done);
         }
         if let Some(d) = &mut s.dock {
@@ -188,6 +203,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             }
             s.check("dock", done);
         }
+        if let Some((monitor, keyboard, back)) = panel { s.toggle_panel(monitor, keyboard, back) }
         if let Some(n) = wanted {
             let n = n.tidy();
             if n.hide_taskbar != s.set.hide_taskbar { taskbar.borrow_mut().hide(n.hide_taskbar) }

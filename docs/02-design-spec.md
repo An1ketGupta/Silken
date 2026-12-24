@@ -90,6 +90,16 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 - **No results:** offer web search. Never show a blank panel.
 - **Slow file results** appear below the apps and never move the item already selected.
 
+### Control Center
+
+- **Opens** below the top bar at the right, from the network, volume or battery item, or with `Ctrl+Alt+C`. The same click, Esc or a click elsewhere closes it.
+- **Width:** 360 px. The mockup's 336 px was too narrow for "Not connected" beside the arrow.
+- **Tiles:** Wi-Fi and Bluetooth are switches, with an arrow that opens the matching Windows page. Focus and Night light only open Windows settings. Without Wi-Fi hardware, a Network link takes its place.
+- **Sliders:** brightness, on laptop screens only, and volume. The speaker icon mutes. Arrow keys and the wheel move a slider by 2%.
+- **Media:** title, artist, previous, play or pause, and next, when something is playing.
+- **Footer:** battery and all Windows settings.
+- A switch shows what Windows reports, never what the click hoped for. While a radio is changing, it says "Turning on" or "Turning off".
+
 ### Settings
 
 One window with these pages: General, Dock, Top bar, Launcher, Appearance, Licence, Privacy and About. Changes apply immediately, with no Save button.

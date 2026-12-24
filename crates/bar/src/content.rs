@@ -74,14 +74,14 @@ mod tests {
     }
     #[test]
     fn full_status_is_described_in_words() {
-        let s = Status { network: Network::Wifi { bars: 3 }, battery: Some(Battery { percent: 100, plugged_in: true }), volume: Some(Volume { percent: 45, muted: true }), media: Some(Media { title: "Low Water".into(), artist: "Harbour Lights".into(), playing: true }) };
+        let s = Status { network: Network::Wifi { bars: 3 }, battery: Some(Battery { percent: 100, plugged_in: true }), volume: Some(Volume { percent: 45, muted: true }), media: Some(Media { title: "Low Water".into(), artist: "Harbour Lights".into(), playing: true, previous: false, next: true }), ..Default::default() };
         assert_eq!(labels(&s, true)[2..6], ["Pause Low Water, Harbour Lights", "Wi-Fi connected, 3 of 4 bars", "Volume muted", "Battery 100%, plugged in"]);
         assert!(!labels(&s, false).iter().any(|l| l.contains("Low Water")));
     }
     #[test]
     fn every_level_has_an_icon() {
         for p in 0..=100 { for plugged_in in [false, true] {
-            groups("", &Status { battery: Some(Battery { percent: p, plugged_in }), volume: Some(Volume { percent: p, muted: false }), network: Network::Wifi { bars: p }, media: None }, "", true);
+            groups("", &Status { battery: Some(Battery { percent: p, plugged_in }), volume: Some(Volume { percent: p, muted: false }), network: Network::Wifi { bars: p }, ..Default::default() }, "", true);
         } }
     }
 }

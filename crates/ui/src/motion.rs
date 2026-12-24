@@ -40,3 +40,14 @@ pub fn slide(c: &Compositor, v: &Visual, to: Vector3, time: u32, animate: bool) 
     a.SetDuration(ms(time))?;
     v.StartAnimation(&HSTRING::from("Offset"), &a)
 }
+
+/// Grows a panel from 97% to full size, away from `corner`.
+pub fn grow(c: &Compositor, v: &Visual, corner: Vector3, time: u32) -> Result<()> {
+    v.SetCenterPoint(corner)?;
+    let a = c.CreateVector3KeyFrameAnimation()?;
+    let size = |n| Vector3 { X: n, Y: n, Z: 1. };
+    a.InsertKeyFrame(0., size(0.97))?;
+    a.InsertKeyFrameWithEasingFunction(1., size(1.), &c.CreateCubicBezierEasingFunction(v2(0.2, 0.8), v2(0.3, 1.))?)?;
+    a.SetDuration(ms(time))?;
+    v.StartAnimation(&HSTRING::from("Scale"), &a)
+}
