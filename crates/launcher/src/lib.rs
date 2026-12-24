@@ -10,6 +10,7 @@ use platform::worker::{Job, Worker};
 use platform::{Event, Key, Result, Value, With, apps, clipboard, system};
 use shell_core::apps::{App, Handle};
 use shell_core::edit::{Go, Line};
+use shell_core::pointer::Pointer;
 use shell_core::search::{Found, History, Hit, Open, encode, instant, with_files};
 use shell_core::settings::Settings;
 use std::rc::Rc;
@@ -51,7 +52,7 @@ pub struct Launcher {
     chosen: Option<usize>,
     /// The user picked a row, rather than leaving it at the first.
     moved: bool,
-    pointer: Option<(i32, i32)>,
+    pointer: Pointer,
     dragging: bool,
     out: Vec<Request>,
 }
@@ -60,7 +61,7 @@ impl Launcher {
     pub fn new(g: Rc<Gfx>, worker: Worker, theme: Theme, set: Settings, screens: &[Monitor], apps: Vec<App>, history: History) -> Result<Self> {
         let mut l = Self {
             g, worker, finder: Finder::start(), theme, set, screens: screens.to_vec(), apps, listed: None, history, panel: None, open: false, back: 0, line: Line::default(), hits: vec![], files: vec![],
-            waiting: false, eager: false, chosen: None, moved: false, pointer: None, dragging: false, out: vec![],
+            waiting: false, eager: false, chosen: None, moved: false, pointer: Pointer::default(), dragging: false, out: vec![],
         };
         l.refresh_apps();
         // Built now, so the first use is as quick as the rest.
@@ -92,7 +93,7 @@ impl Launcher {
         let m = self.screens.iter().find(|m| m.rect.contains(x, y)).or(self.screens.first()).copied();
         self.prepare(m)?;
         self.look_back();
-        (self.open, self.pointer, self.dragging) = (true, None, false);
+        (self.open, self.pointer, self.dragging) = (true, Pointer::default(), false);
         self.typed()?;
         if let Some(p) = &self.panel { p.show(&self.g, &self.theme)? }
         self.refresh_apps();
@@ -204,7 +205,7 @@ impl Launcher {
             Event::Key { win, key, with } if win == me => self.key(key, with),
             Event::Move { win, x, y } if win == me => {
                 // The pointer may rest where a row appears. Only real movement chooses it.
-                let still = self.pointer.replace((x, y)).is_none_or(|p| p == (x, y));
+                let still = !self.pointer.moved(x, y);
                 if self.dragging { let at = p.text_at(&self.g, &self.line, x); self.line.go_to(at, true); return self.draw() }
                 let row = p.row(x, y);
                 if still || row.is_none() || row == self.chosen { return Ok(()) }

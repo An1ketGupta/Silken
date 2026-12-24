@@ -4,6 +4,7 @@ use platform::comp::*;
 use platform::gfx::{Align, Font, Gfx, Scene};
 use platform::window::{Kind, Surface};
 use platform::{Event, Key, Rect, Result, WinId};
+use shell_core::pointer::Pointer;
 
 pub enum Row<A> {
     Item { label: String, checked: bool, action: A },
@@ -30,6 +31,7 @@ pub struct Menu<A> {
     size: (f32, f32),
     scale: f32,
     selected: Option<usize>,
+    pointer: Pointer,
     theme: Theme,
 }
 
@@ -40,9 +42,18 @@ const LINE: f32 = 11.;
 const EDGE: f32 = 20.;
 
 impl<A: Clone> Menu<A> {
-    /// Opens at (`x`, `y`) in screen pixels, kept inside `bounds`.
+    /// Opens at `at` in screen pixels, kept inside `bounds`.
     #[allow(clippy::too_many_arguments)]
-    pub fn open(g: &Gfx, theme: &Theme, scale: f32, title: &str, (x, y): (i32, i32), from: From, bounds: Rect, rows: Vec<Row<A>>, keyboard: bool) -> Result<Self> {
+    pub fn open(g: &Gfx, theme: &Theme, scale: f32, title: &str, at: (i32, i32), from: From, bounds: Rect, rows: Vec<Row<A>>, keyboard: bool) -> Result<Self> {
+        let me = Self::build(g, theme, scale, title, at, from, bounds, rows, keyboard)?;
+        me.surface.show(true);
+        me.surface.activate();
+        Ok(me)
+    }
+
+    /// Everything but showing it.
+    #[allow(clippy::too_many_arguments)]
+    fn build(g: &Gfx, theme: &Theme, scale: f32, title: &str, (x, y): (i32, i32), from: From, bounds: Rect, rows: Vec<Row<A>>, keyboard: bool) -> Result<Self> {
         let s = scale;
         let checks = rows.iter().any(|r| matches!(r, Row::Item { checked: true, .. }));
         let indent = if checks { 34. } else { 12. } * s;
@@ -85,11 +96,9 @@ impl<A: Clone> Menu<A> {
         let left = left.clamp(bounds.left + 8, (bounds.right - wi - 8).max(bounds.left + 8));
         let top = top.clamp(bounds.top + 8, (bounds.bottom - hi - 8).max(bounds.top + 8));
         surface.place(Rect::new(left - e, top - e, left + wi + e, top + hi + e));
-        let mut me = Self { surface, _scene: scene, highlight, access, rows, tops, size: (w, h), scale, selected: None, theme: theme.clone() };
+        let mut me = Self { surface, _scene: scene, highlight, access, rows, tops, size: (w, h), scale, selected: None, pointer: Pointer::default(), theme: theme.clone() };
         if keyboard { me.step(g, 1)? } else { me.tell(title) }
         if theme.animate { me._scene.root.SetOpacity(0.)?; fade(&g.comp, &platform::Interface::cast(&me._scene.root)?, 1., 120)? }
-        me.surface.show(true);
-        me.surface.activate();
         Ok(me)
     }
 
@@ -147,7 +156,9 @@ impl<A: Clone> Menu<A> {
     /// Call with every event meant for this window.
     pub fn handle(&mut self, g: &Gfx, e: &Event) -> Result<Outcome<A>> {
         match *e {
-            Event::Move { x, y, .. } => { let i = self.at(x, y); self.select(g, i)? }
+            // The menu may open under a resting pointer. Only real movement takes over from the keyboard, or Enter
+            // could pick something the user never chose, such as restarting the PC.
+            Event::Move { x, y, .. } => if self.pointer.moved(x, y) { let i = self.at(x, y); self.select(g, i)? },
             Event::Leave { .. } => self.select(g, None)?,
             Event::Up { x, y, .. } => if let Some(i) = self.at(x, y) { return Ok(self.pick(i)) },
             Event::Key { key, with, .. } => match key {
@@ -167,5 +178,30 @@ impl<A: Clone> Menu<A> {
             _ => {}
         }
         Ok(Outcome::Open)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use platform::window::start;
+
+    /// Uses a menu that is never shown.
+    #[test]
+    fn a_resting_pointer_does_not_choose() {
+        let Some(_session) = start().unwrap() else { println!("skipped: another copy is running"); return };
+        let g = Gfx::new().unwrap();
+        let theme = Theme::new(&platform::theme::read(), &Default::default());
+        let rows = vec![Row::new("Cancel", false), Row::new("Restart now", true)];
+        let mut m = Menu::build(&g, &theme, 1., "Restart this PC?", (0, 0), From::Below, Rect::new(0, 0, 800, 600), rows, true).unwrap();
+        let win = m.id();
+        let (x, y) = (EDGE as i32 + 50, (EDGE + m.tops[1]) as i32 + 10);
+        assert_eq!(m.at(x, y), Some(1));
+        let mut enter = |moves: &[(i32, i32)]| {
+            for &(x, y) in moves { m.handle(&g, &Event::Move { win, x, y }).unwrap(); }
+            match m.handle(&g, &Event::Key { win, key: Key::Enter, with: Default::default() }).unwrap() { Outcome::Picked(a) => Some(a), _ => None }
+        };
+        assert_eq!(enter(&[(x, y), (x, y)]), Some(false), "a pointer at rest took over");
+        assert_eq!(enter(&[(x + 5, y)]), Some(true), "real movement should choose");
     }
 }

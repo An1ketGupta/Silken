@@ -7,6 +7,7 @@ pub mod fullscreen;
 pub mod layout;
 pub mod pages;
 pub mod panel;
+pub mod pointer;
 pub mod search;
 pub mod settings;
 pub mod shortcut;
