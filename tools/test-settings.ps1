@@ -29,6 +29,7 @@ try {
   # Settings, from the keyboard
   Start-Process $Exe "--data `"$data`""; Check 'starting it again shows the settings' (Wait-For { Find 'General' 'TabItem' } 4000)
   Check 'in front' (Wait-For { [Desk]::Front() -eq $title }) ([Desk]::Front())
+  $opened = (Get-Usage).PrivateMB
   Check 'its window is in the dock' (Wait-For { Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -like 'Shell Layer*' } } 4000)
   foreach ($p in 'Dock', 'Top bar', 'Launcher', 'Appearance', 'About') { Press 0x28; Check "Down shows $p" (Wait-For { Get-Controls | Where-Object { $_.Window -eq $title -and $_.Name -eq $p -and $_.Type -notin 'TabItem', 'Button' } }); Photo "settings-$($p -replace ' ', '-')" }
   1..5 | ForEach-Object { Press 0x26 }; Check 'and Up goes back' (Wait-For { (Focused) -eq 'General' }) (Focused); Photo 'settings-General'
@@ -57,6 +58,8 @@ try {
   Click-On (Find 'Appearance' 'TabItem'); Click-On (Find 'Light' 'RadioButton'); Check 'light colours apply at once' (Wait-For { Setting 'mode = "light"' }); [void][Desk]::Calm(8000); Photo 'settings-light'
   Click-On (Find 'Teal' 'RadioButton'); Check 'an accent applies at once' (Wait-For { Setting 'accent = "#0B7A75"' }); [void][Desk]::Calm(8000)
   Press @(0x12, 0x73); Check 'Alt+F4 closes only the window' ((Wait-For { [Desk]::FindWindowW('ShellLayer.Surface', $title) -eq 0 }) -and -not $Shell.HasExited)
+  Check 'and leaves the dock' (Wait-For { -not (Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -like 'Shell Layer*' }) } 4000)
+  Start-Sleep 2; $m = (Get-Usage).PrivateMB; Check 'its memory is freed' ($m -lt $opened + 3) "$opened then $m MB"; "     memory $opened MB while open, $m MB after closing"
 } finally { Stop-Shell; Remove-Item 'HKCU:\Software\ShellLayerTest' -Recurse -ErrorAction SilentlyContinue }
 Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000)
 Check 'the desktop is as it was' ([Desk]::Taskbar() -eq $bar -and [Desk]::Work() -eq $work) "$([Desk]::Taskbar()) $([Desk]::Work())"

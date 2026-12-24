@@ -51,7 +51,10 @@ try {
   Get-Process charmap -ErrorAction SilentlyContinue | Where-Object Id -notin $mine | Stop-Process; Start-Sleep -Milliseconds 500
   Check 'remembers it' (Test-Path "$data\history.toml")
 
-  $front = [Desk]::GetForegroundWindow(); [void](Open-It)
+  $front = [Desk]::GetForegroundWindow()
+  $times = 1..5 | ForEach-Object { [Desk]::Opens('Launcher', 0x12, 0x20); [void](Wait-For { [Desk]::Front() -eq 'Launcher' }); [Desk]::Keys(0x1B); [void](Wait-For { -not (Is-Open) }) }
+  Check 'shows within 100 ms of the key press' (($times | Measure-Object -Maximum).Maximum -lt 100 -and $times -notcontains -1) "$times"; "     shown after $times ms"
+  [void](Open-It)
   # Real file names on this PC aren't printed or photographed.
   Type-It 'READ'; Check 'finds files in the index' (Wait-For { @(Results | Where-Object { $_.Name -notlike '*, App' -and $_.Name -notlike '*, Windows settings' -and $_.Name -notlike 'Search the web*' }).Count -gt 0 } 4000)
   Check 'fits on the screen' ((Results | ForEach-Object Y | Measure-Object -Maximum).Maximum -lt [Desk]::GetSystemMetrics(1) - 10)
@@ -64,13 +67,14 @@ try {
   [void](Wait-For { Get-Controls | Where-Object Name -eq 'Search' }); $n = Get-Controls | Where-Object { $_.Name -eq 'Search' -and $_.Type -eq 'MenuItem' }; [Desk]::Glide(40, 40, $n.X, $n.Y, 8); [Desk]::Click($false)
   Check 'opens from the bar menu' (Wait-For { Is-Open }); [Desk]::Keys(0x1B)
   Check 'a real list of apps arrives' (Wait-For { @(Select-String -Path "$data\apps.toml" -Pattern '^\[\[apps\]\]').Count -gt 20 } 15000)
+  Start-Sleep 2; $m = (Get-Usage).PrivateMB; Check 'dock, bar and launcher stay under 60 MB' ($m -lt 60) "$m MB"; "     memory $m MB"
 } finally {
   Stop-Shell; Get-Process charmap -ErrorAction SilentlyContinue | Where-Object Id -notin $mine | Stop-Process
 }
 $log = Get-Content "$data\logs\shell.log"
 function Worst($what) { $v = $log | ForEach-Object { if ($_ -match "$what in ([\d.]+) ms") { [double]$Matches[1] } }; if ($v) { ($v | Measure-Object -Maximum).Maximum } else { 9999 } }
 $o, $a, $f = (Worst 'launcher toggled'), (Worst 'launcher answered'), (Worst 'launcher added files')
-Check 'opens within 100 ms' ($o -lt 100) "$o ms"; Check 'answers each key within 50 ms' ($a -lt 50) "$a ms"
-"     slowest: open $o ms, key $a ms, adding files $f ms"
+Check 'answers each key within 50 ms' ($a -lt 50) "$a ms"
+"     slowest work in the app: open $o ms, key $a ms, adding files $f ms"
 Check 'nothing else was logged' (-not ($log | Where-Object { $_ -notmatch '^\s*\d+ ms ' })) (($log | Where-Object { $_ -notmatch '^\s*\d+ ms ' }) -join ' / ')
 "$fail failed"

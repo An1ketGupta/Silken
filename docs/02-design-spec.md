@@ -97,6 +97,8 @@ One window with these pages: General, Dock, Top bar, Launcher, Appearance, Licen
 
 It is an ordinary window with a title bar, and is in the dock like any other app. It opens from the bar's menu, the dock's menu, or by starting the program again. The last piece that is on can't be turned off.
 
+While a shortcut is being recorded, our own shortcuts are let go so they can be recognised as taken. Windows gives a shortcut held by another app to that app, so pressing one of those does nothing here.
+
 ### First run
 
 1. Welcome, with a live dock already visible.

@@ -23,6 +23,8 @@ use shell_core::{apps::App, search::History, settings::Settings, shortcut::Short
 use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc};
 use ui::Theme;
 
+/// These work with Ctrl+Alt.
+const FIXED: [(i32, char); 2] = [(dock::HOTKEY, 'D'), (bar::HOTKEY, 'B')];
 const TIMER_WINDOWS: usize = 1;
 const TIMER_REBUILD: usize = 2;
 const TIMER_RESERVE: usize = 3;
@@ -178,6 +180,11 @@ impl Shell<'_> {
     fn check(&self, what: &str, r: Result<()>) { if let Err(e) = r { (self.note)(&format!("{what}: {e}")) } }
 }
 
+/// Asks for the shortcuts that can't be changed, and returns the keys that another app has.
+fn fixed_shortcuts() -> Vec<char> {
+    FIXED.into_iter().filter(|(id, key)| !hotkey(*id, Shortcut { ctrl: true, alt: true, shift: false, win: false, key: *key as u16 })).map(|f| f.1).collect()
+}
+
 /// Tests keep their own settings, and must not change what starts with Windows.
 fn testing() -> bool { std::env::args().any(|a| a == "--data") }
 
@@ -203,7 +210,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     s.build()?;
     step("on screen");
     let _windows = Watcher::new();
-    for (id, key) in [(dock::HOTKEY, 'D'), (bar::HOTKEY, 'B')] { if !hotkey(id, Shortcut { ctrl: true, alt: true, shift: false, win: false, key: key as u16 }) { note(&format!("Ctrl+Alt+{key} is taken by another app")) } }
+    for key in fixed_shortcuts() { note(&format!("Ctrl+Alt+{key} is taken by another app")) }
     s.take_shortcut(None);
     if !s.problem.is_empty() { note("the launcher's shortcut is taken by another app") }
 
@@ -269,7 +276,9 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     settings::Request::Settings(n) => wanted = Some(n),
                     settings::Request::Startup(on) => s.worker.send(Job::Startup(Some(on), testing())),
                     settings::Request::StartupApps => s.worker.send(Job::Open("ms-settings:startupapps".into())),
-                    settings::Request::Recording(on) => if on { drop_hotkey(launcher::HOTKEY) } else { s.take_shortcut(None) },
+                    // All of ours are let go, or pressing one would do its job instead of being recorded.
+                    settings::Request::Recording(true) => { drop_hotkey(launcher::HOTKEY); for (id, _) in FIXED { drop_hotkey(id) } }
+                    settings::Request::Recording(false) => { fixed_shortcuts(); s.take_shortcut(None) }
                     settings::Request::Forget => match &mut s.launcher { Some(l) => l.forget(), None => s.save("history.toml", &History::default()) },
                     settings::Request::Welcomed => { s.set.welcomed = true; s.save("settings.toml", &s.set) }
                     settings::Request::Close => s.window = None,

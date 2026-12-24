@@ -5,7 +5,7 @@ use shell_core::settings::{Edge, Engine, Mode, Settings};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page { General, Dock, Bar, Launcher, Appearance, About }
 pub const PAGES: [(Page, &str, &str); 6] = [
-    (Page::General, "General", "\u{E713}"), (Page::Dock, "Dock", "\u{E75B}"), (Page::Bar, "Top bar", "\u{E90E}"),
+    (Page::General, "General", "\u{E713}"), (Page::Dock, "Dock", "\u{E75B}"), (Page::Bar, "Top bar", "\u{E737}"),
     (Page::Launcher, "Launcher", "\u{E721}"), (Page::Appearance, "Appearance", "\u{E790}"), (Page::About, "About", "\u{E946}"),
 ];
 

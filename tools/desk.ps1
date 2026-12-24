@@ -44,6 +44,8 @@ public class Desk{
  public static void Click(bool right){Mine();mouse_event(right?8u:2u,0,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(40);mouse_event(right?16u:4u,0,0,0,IntPtr.Zero);Ours();}
  public static void Button(bool down){if(down)Mine();mouse_event(down?2u:4u,0,0,0,IntPtr.Zero);Ours();}
  public static void Keys(params byte[] k){Mine();foreach(var x in k)keybd_event(x,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(30);for(int i=k.Length-1;i>=0;i--)keybd_event(k[i],0,2,IntPtr.Zero);Ours();System.Threading.Thread.Sleep(80);}
+ // Presses keys and returns how many milliseconds later a window of ours is visible, or -1.
+ public static long Opens(string t,params byte[] k){Mine();var s=System.Diagnostics.Stopwatch.StartNew();foreach(var x in k)keybd_event(x,0,0,IntPtr.Zero);long at=WaitVisible(t,2000);if(at>=0)at=s.ElapsedMilliseconds;for(int i=k.Length-1;i>=0;i--)keybd_event(k[i],0,2,IntPtr.Zero);Ours();System.Threading.Thread.Sleep(80);return at;}
  public static void Shot(int x,int y,int w,int h,string f){Aware();using(var b=new Bitmap(w,h)){using(var g=Graphics.FromImage(b))g.CopyFromScreen(x,y,0,0,new Size(w,h));b.Save(f);}}
 }
 '@ }

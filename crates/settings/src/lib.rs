@@ -31,7 +31,7 @@ pub enum Request {
     Settings(Settings),
     Startup(bool),
     StartupApps,
-    /// Free the launcher's shortcut while a new one is being chosen, or take it again.
+    /// Free our shortcuts while a new one is being chosen, or take them again.
     Recording(bool),
     Forget,
     /// The questions were answered or skipped.
@@ -408,7 +408,7 @@ fn lay_out(g: &Gfx, s: f32, w: f32, h: f32, items: &[Item], setup: bool, left: f
         let mut spot = |area, act, label: &str, help: &str, role, state, disabled, part: u64| { spots.push(Spot { id: id + part, group: if role == Role::Button { id + part } else { id }, area, act, label: label.into(), help: help.into(), role, state, disabled }); spots.len() - 1 };
         match item {
             Item::Title(t) => { say(&mut parts, t, Font::Bold, 20., x, &mut y, wide, false, Some(Role::Heading)); y += 10. }
-            Item::Text(t) => { y += 4.; say(&mut parts, t, Font::Text, NORMAL, x, &mut y, wide, true, Some(Role::Label)); y += 8. }
+            Item::Text(t) => { y += if matches!(parts.last(), Some(Paint::Line(_))) { 12. } else { 4. }; say(&mut parts, t, Font::Text, NORMAL, x, &mut y, wide, true, Some(Role::Label)); y += 8. }
             Item::Warning(t) => { parts.push(Paint::Warn([x, y, 18., 20.])); say(&mut parts, t, Font::Text, NORMAL, x + 26., &mut y, wide - 26., false, Some(Role::Label)); y += 10. }
             Item::Switch { label, help, on, disabled, act } => {
                 let top = y;

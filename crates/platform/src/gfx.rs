@@ -73,6 +73,12 @@ impl Gfx {
         }
         let b = self.comp.CreateSurfaceBrushWithSurface(&surface)?;
         b.SetBitmapInterpolationMode(CompositionBitmapInterpolationMode::MagLinearMinLinearMipLinear)?;
+        // The picture is up to a pixel larger than asked. Without this it would be shrunk to fit, which blurs text.
+        if (size.Width, size.Height) != (w, h) {
+            b.SetStretch(CompositionStretch::None)?;
+            b.SetHorizontalAlignmentRatio(0.)?;
+            b.SetVerticalAlignmentRatio(0.)?;
+        }
         Ok(b)
     }
 

@@ -86,6 +86,11 @@ extern "system" fn surface(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let win = h.0 as WinId;
     let (x, y) = (l.0 as i16 as i32, (l.0 >> 16) as i16 as i32);
     unsafe {
+        // The watcher skips our own windows, so the titled ones report for themselves.
+        if matches!(m, WM_SHOWWINDOW | WM_ACTIVATE | WM_SIZE | WM_DESTROY) && GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_APPWINDOW.0 != 0 {
+            if m == WM_ACTIVATE { post(Event::Foreground) }
+            post(Event::WindowsChanged);
+        }
         match m {
             WM_MOUSEMOVE => {
                 let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
