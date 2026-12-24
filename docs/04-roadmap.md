@@ -47,7 +47,7 @@ When screen space is reserved or released, Windows freezes every window for abou
 | `test-settings` | All 36 checks pass, with the memory fix. Memory after closing Settings: 22.4 MB, 23.1 after one more round, 23.9 after five. Before the fix: 23.1, 25.7 and 28.9 |
 | `test-status` | All 4 pass |
 | `test-media` | All 7 pass. A track shows 27-44 ms after Windows has it |
-| `test-control -Bluetooth` | The first 11 checks pass, including Bluetooth switched elsewhere, shown after 19-84 ms. Then two runs stopped at the same step, probably by a false alarm: the pointer was read back one step behind where the test had put it |
+| `test-control -Bluetooth` | The first 11 checks pass, including Bluetooth switched elsewhere, shown after 19-131 ms. Then three runs stopped at the same step, with the pointer one step behind where the test had put it |
 
 **M4** is built on the branch `m4-control-center`, together with M3. `test-control` passed all 16 checks on the release build on 24 December 2026, before M3 was added. Its figures are from that build too.
 
@@ -70,7 +70,8 @@ When screen space is reserved or released, Windows freezes every window for abou
 **Still open**
 
 - M3: repeating the other desktop tests after the memory fix (`test-settings` passed), and Narrator
-- Memory: before the fix for discarded drawings, closing Settings left 23.1 MB, then 25.7 and 28.9 MB after one and five more rounds. With it, the same test gives 22.4, 23.1 and 23.9. The old build was not measured again in the same way, so it is not proven that the fix made the difference. That fix only matters when a window closes before it has been shown. Opening and closing Settings 660 times with hidden windows stays level at about 20 MB of private memory
+- Memory: growth on the combined version is small now, but not shown to stop. Closing Settings leaves 22.4, 23.1, then 23.9 MB after one and five more rounds; before the drawing fix it was 23.1, 25.7 and 28.9. The old build was not measured again, so the fix is likely but not proven to be the reason. Over 15 openings on screen, growth after the third was 0.07 MB each with everything on, 0.12 without the Control Center and 0.13 without the dock, so neither causes it. With hidden windows, 660 openings stay level
+- Desktop tests: some stops for "someone else used the mouse" have the pointer exactly one step behind the test's own movement: three in `test-control`, at least one in `test-looks`. In the third `test-control` run Windows had received no input since the test's own last click, 1.88 s earlier, so it was not a person or a device sending input. The cause is not known, and what makes the guard stop is unchanged
 - No test covers icons moving under a file held still over the dock. Drops are refused then until the pointer moves
 - M0: trying Muelle and MyDockFinder
 - M1: a week of daily use
