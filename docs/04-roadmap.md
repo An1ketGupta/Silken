@@ -44,10 +44,10 @@ When screen space is reserved or released, Windows freezes every window for abou
 | Desktop suite, 24 December 2026, release build with M3 and M4 | Result |
 |---|---|
 | `test-launcher`, `test-extras`, `test-dock`, `test-bar`, `test-looks`, `test-safety` | All 97 checks pass |
-| `test-settings` | 35 of 36 passed with an older, flawed memory check. The new check passed on M3 alone (36 of 36, test build). Its first run on this build stopped after 2 checks because of input at the PC |
+| `test-settings` | 35 of 36 pass. Memory after closing Settings went from 23.1 MB to 25.7 after one more round and 28.9 after five, over the 2 MB allowance. M3 alone went from 22.4 to 23.3 (test build), so the cause may be in M4 |
 | `test-status` | All 4 pass |
 | `test-media` | All 7 pass. A track shows 27-44 ms after Windows has it |
-| `test-control` | Not run on this build. All 16 passed before M3 was added |
+| `test-control -Bluetooth` | The first 11 checks pass, including Bluetooth turned off elsewhere, shown after 84 ms. Then the pointer moved and the run stopped |
 
 **M4** is built on the branch `m4-control-center`, together with M3. `test-control` passed all 16 checks on the release build on 24 December 2026, before M3 was added. Its figures are from that build too.
 
@@ -61,8 +61,9 @@ When screen space is reserved or released, Windows freezes every window for abou
 
 **Still open for M4**
 
-- `test-control` on the version with both M3 and M4, including the switch for the Control Center in Settings
-- Switching Wi-Fi and Bluetooth, here or elsewhere in Windows. Only their current state was checked. `test-control -Bluetooth` covers Bluetooth
+- Memory grows each time Settings is opened. `tools\leak-settings.ps1` compares it with the Control Center on and off, and has not been run yet
+- The rest of `test-control -Bluetooth`: switching Bluetooth from the panel, the keyboard, and turning the Control Center off in Settings
+- Switching Wi-Fi. Only its current state was checked
 - How the panel looks in light mode, in high contrast and with something playing
 - The `radios` capability inside a package, and Narrator
 
