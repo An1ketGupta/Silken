@@ -44,9 +44,10 @@ When screen space is reserved or released, Windows freezes every window for abou
 | Desktop suite, 24 December 2026, release build with M3 and M4 | Result |
 |---|---|
 | `test-launcher`, `test-extras`, `test-dock`, `test-bar`, `test-looks`, `test-safety` | All 97 checks pass |
-| `test-settings` | 35 of 36 pass. Memory was 19.1 MB with the window just opened and 23.9 MB at the end, over the test's 3 MB allowance. The launcher is opened in between, so the cause is not known yet |
-| `test-status` | 1 of 4 passed, then the mouse was used and the run stopped |
-| `test-media`, `test-control` | Not run on this build. Both passed on earlier ones |
+| `test-settings` | 35 of 36 passed with an older, flawed memory check. The new check passed on M3 alone (36 of 36, test build). Its first run on this build stopped after 2 checks because of input at the PC |
+| `test-status` | All 4 pass |
+| `test-media` | All 7 pass. A track shows 27-44 ms after Windows has it |
+| `test-control` | Not run on this build. All 16 passed before M3 was added |
 
 **M4** is built on the branch `m4-control-center`, together with M3. `test-control` passed all 16 checks on the release build on 24 December 2026, before M3 was added. Its figures are from that build too.
 
@@ -67,7 +68,7 @@ When screen space is reserved or released, Windows freezes every window for abou
 
 **Still open**
 
-- M3: complete runs of `test-status` and `test-media`, and Narrator. Settings grew 0.7 MB over four rounds, which is within the variation of single readings but too few rounds to rule out a small leak; the 24-hour memory check should include opening it many times
+- M3: `test-settings` with its new memory check on the combined version, and Narrator. Settings grew 0.7 MB over four rounds, which is within the variation of single readings but too few rounds to rule out a small leak; the 24-hour memory check should include opening it many times
 - No test covers icons moving under a file held still over the dock. Drops are refused then until the pointer moves
 - M0: trying Muelle and MyDockFinder
 - M1: a week of daily use
