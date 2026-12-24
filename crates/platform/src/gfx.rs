@@ -71,8 +71,8 @@ impl Gfx {
             dc.Clear(Some(&color([0.; 4])));
             let done = f(&Canvas { dc, gfx: self });
             it.EndDraw()?;
-            // Direct3D frees what was thrown away only when it flushes. Without this, every drawing that is
-            // replaced before it reaches the screen leaves memory behind for good.
+            // Direct3D frees what was thrown away only when it flushes. Without this, the drawings of a window
+            // that closes before Windows has shown them pile up without limit.
             self.d3d.Flush();
             done?;
         }

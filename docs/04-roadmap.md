@@ -51,7 +51,7 @@ When screen space is reserved or released, Windows freezes every window for abou
 **Still open**
 
 - M3: repeating the desktop tests after the memory fix, and Narrator. `test-status` (4) and `test-media` (7) passed on the combined version before the fix
-- Memory: on the combined version, closing Settings left 23.1 MB, then 25.7 and 28.9 MB after one and five more rounds. A leak in shared drawing code was found and fixed; the same rounds on screen still have to confirm it. The dock, bar and menus draw the same way, so older memory readings need repeating too
+- Memory: on the combined version, closing Settings left 23.1 MB, then 25.7 and 28.9 MB after one and five more rounds. The cause is not known. A pile-up of discarded drawings was found and fixed, but it only happens when a window closes before it has been shown, so it probably does not explain this. Opening and closing Settings 660 times with hidden windows stays level at about 20 MB of private memory, so the growth needs something that only happens on screen
 - No test covers icons moving under a file held still over the dock. Drops are refused then until the pointer moves
 - M0: trying Muelle and MyDockFinder
 - M1: a week of daily use

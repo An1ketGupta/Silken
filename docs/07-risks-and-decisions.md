@@ -62,6 +62,6 @@
 | 2026-12-24 | The user picks the web search engine: Google (default), Bing or DuckDuckGo | Windows has no supported way to ask which one the browser uses | Proposed |
 | 2026-12-24 | Settings is an ordinary window, and starting the program again opens it | Works with Alt+Tab and Narrator like any app, and is a way in if the dock and bar are off | Proposed |
 | 2026-12-24 | Pieces only redraw and ask for screen space when something they use changed | Each request freezes all windows for half a second, which would make Settings unpleasant | Proposed |
-| 2026-12-24 | Flush Direct3D after every drawing | Drawings replaced before being shown were never freed. A hidden Settings window left 12.7 MB each time, and now nothing measurable. Drawing did not get slower | Confirmed by measurement, not yet on screen |
+| 2026-12-24 | Flush Direct3D after every drawing | The drawings of a window that closes before Windows has shown them piled up without limit, about 13 MB for a Settings window. That is rare in real use; at a normal pace nothing piled up even before. Drawing did not get slower | Confirmed by measurement with hidden windows |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".
