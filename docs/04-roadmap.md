@@ -24,12 +24,14 @@ As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is 
 | Idle memory, dock and bar | 10-13 MB | 60 MB, launcher included |
 | Idle CPU over 5 minutes (before previews and file drop were added) | 0.016% of one core | 0.1% |
 | Startup to visible dock, new copy of the program | 0.6-0.8 s; 1.1 and 1.7 s in one run made while Windows was still settling | 1 s |
-| Startup to visible dock, later starts | 0.4 s | 1 s |
+| Startup to visible dock, later starts | 0.4 s; 1.0-1.1 s in that same unsettled run | 1 s |
 | Frames while hovering | 60 per second, none of 600 late, 99% within 19.1 ms | 99% under 16.7 ms |
 | Memory over 4 equal rounds of heavy use | Level at 12 MB | Under 5 MB growth in 24 hours |
 | Program size | 1.1 MB | 15 MB |
 | Mute to bar update | 0.3 s | 1 s |
 | New track to bar update | Under 0.3 s | 1 s |
+
+Frames and memory were measured before the last changes to window marks, media and space handling.
 
 Measured on one PC with 24 GB of memory, not the 8 GB PC the limits describe. At 60 Hz a frame lasts 16.7 ms, so timing jitter alone breaks the frame limit as written; an idle desktop also measures 17-18 ms. The limit needs rewording.
 
