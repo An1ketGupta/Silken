@@ -54,7 +54,7 @@
 | 2026-12-24 | The now-playing group hides when the screen is too narrow for it | It would overlap the other groups | Proposed |
 | 2026-12-24 | Start M1 and M2 before the package test and the competitor comparison | You asked to continue overnight. Both still need you | Open |
 | 2026-12-24 | The dock and bar work inside an MSIX package | All desktop checks passed from a locally registered package | Confirmed in M0 |
-| 2026-12-24 | Draw first, then reserve screen space | Explorer can take over half a second to answer a new program | Confirmed by measurement |
+| 2026-12-24 | Draw first, then reserve screen space on a separate thread | Windows freezes every window for about half a second when reserved space changes | Confirmed by measurement |
 | 2026-12-24 | Open dropped files in Store apps through the Windows "Open with" list | Direct activation fails for Store apps such as Paint. Files an app doesn't support are ignored | Proposed |
 | 2026-12-24 | Window previews are on by default, with a switch in the dock's menu | Same live pictures as the taskbar, and no extra memory was measured | Proposed |
 

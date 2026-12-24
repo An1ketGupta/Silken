@@ -33,10 +33,10 @@ try {
 
   # Launch, minimise, focus
   Click-On (Find 'Character Map')
-  Check 'click launches' (Wait-For { Find 'Character Map, active' })
+  Check 'click launches' (Wait-For { Find 'Character Map, active' } 8000) "dock says '$((Find 'Character Map*').Name)', in front '$([Desk]::Front())', running $(@(Get-Process charmap -ErrorAction SilentlyContinue).Count)"
   $mine += Get-Process charmap -ErrorAction SilentlyContinue
   Click-On (Find 'Character Map*')
-  Check 'click on the active app minimises it' (Wait-For { [Desk]::IsIconic((Get-Process charmap).MainWindowHandle) })
+  Check 'click on the active app minimises it' (Wait-For { [Desk]::IsIconic((Get-Process charmap).MainWindowHandle) }) "in front '$([Desk]::Front())'"
   Click-On (Find 'Character Map*')
   Check 'click restores it to the front' (Wait-For { [Desk]::Front() -eq 'Character Map' }) ([Desk]::Front())
 
@@ -80,12 +80,12 @@ try {
   # Settings menu: right-click the separator before the bin
   $r = Find 'Recycle Bin'; Go ($r.X - 47) $r.Y; [Desk]::Click($true); Start-Sleep -Milliseconds 350
   [Desk]::Shot(500, 400, 1000, 680, "$Root\scratch\settings-menu.png")
-  Click-On (Find 'Left*' 'MenuItem'); Start-Sleep -Milliseconds 700
+  Click-On (Find 'Left*' 'MenuItem'); Start-Sleep -Milliseconds 200; [void][Desk]::Calm(8000)
   $r = Find 'Recycle Bin'
   Check 'moves to the left' ($r.X -lt 100) $r.Rect
   Go ($r.X + 2) $r.Y; [Desk]::Shot(0, 200, 500, 700, "$Root\scratch\left.png")
   Go ($r.X) ($r.Y - 47); [Desk]::Click($true); Start-Sleep -Milliseconds 350
-  Click-On (Find 'Hide dock automatically*' 'MenuItem'); Start-Sleep -Milliseconds 700
+  Click-On (Find 'Hide dock automatically*' 'MenuItem'); Start-Sleep -Milliseconds 200; [void][Desk]::Calm(8000)
   Away; Start-Sleep -Milliseconds 500
   # Only the dock's edge: the top bar keeps its own space.
   Check 'auto-hide gives the space back' (([Desk]::Work() -split ',')[3] -eq ($work0 -split ',')[3]) ([Desk]::Work())

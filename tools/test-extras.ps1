@@ -5,6 +5,11 @@ $script:fail = 0
 function Check($n, $ok, $d = '') { if ($ok) { "PASS $n" } else { $script:fail++; "FAIL $n $d" } }
 function Wait-For([scriptblock]$t, [int]$ms = 5000) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.ElapsedMilliseconds -lt $ms) { if (& $t) { return $true }; Start-Sleep -Milliseconds 80 }; $false }
 function Find($like, $win = '*', $type = '*') { Get-Controls | Where-Object { $_.Name -like $like -and $_.Window -like $win -and $_.Type -like $type } | Select-Object -First 1 }
+# Icons to act on. Says so if one isn't there at once.
+function Need($like) {
+  $w = [Diagnostics.Stopwatch]::StartNew()
+  while ($w.ElapsedMilliseconds -lt 4000) { if ($c = Find $like 'Dock') { if ($w.ElapsedMilliseconds -gt 1000) { Write-Host "NOTE: $like found only after $($w.ElapsedMilliseconds) ms" }; return $c }; $seen = (Get-Controls | ForEach-Object { "$($_.Window):$($_.Name)" }) -join ' / '; Write-Host "NOTE: $like missing at $($w.ElapsedMilliseconds) ms, front '$([Desk]::Front())', seen: $seen" }
+}
 $script:at = @(960, 500)
 function Go($x, $y) { [Desk]::Glide($at[0], $at[1], $x, $y, 16); $script:at = @($x, $y); Start-Sleep -Milliseconds 150 }
 function Drag-To($x, $y) { Go 350 330; [Desk]::Button($true); Start-Sleep -Milliseconds 150; Go 380 420; Go $x $y; Start-Sleep -Milliseconds 300 }
@@ -48,16 +53,16 @@ try {
   # Dropping files
   $s = Open-Script 'drag.ps1' "-File `"$file`""; $mine += $s
   Check 'drag source opens' (Wait-For { [Desk]::Front() -eq 'Drag source' } 8000)
-  $i = Find 'Receiver*' 'Dock'; Drag-To $i.X $i.Y
+  $i = Need 'Receiver*'; Drag-To $i.X $i.Y
   [Desk]::Shot(400, 780, 1120, 300, "$Root\scratch\drop.png"); [Desk]::Button($false)
   Check 'dropped file opens in the app, name intact' (Wait-For { Get-Process Receiver -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq "Got $file" }) ((Get-Process Receiver -ErrorAction SilentlyContinue).MainWindowTitle)
   Get-Process Receiver -ErrorAction SilentlyContinue | Where-Object Id -notin $before | Stop-Process
   if ($paintFree) {
-    $i = Find 'Paint*' 'Dock'; Drag-To $i.X $i.Y; [Desk]::Button($false)
+    $i = Need 'Paint*'; Drag-To $i.X $i.Y; [Desk]::Button($false)
     Check 'dropped file opens in a Store app' (Wait-For { Get-Process mspaint -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like 'my test picture*' } 9000) ((Get-Process mspaint -ErrorAction SilentlyContinue).MainWindowTitle)
     Get-Process mspaint -ErrorAction SilentlyContinue | Where-Object Id -notin $before | Stop-Process
   } else { 'SKIPPED Store app: Paint is missing or already open' }
-  $i = Find 'Recycle Bin*' 'Dock'; Drag-To $i.X $i.Y; [Desk]::Button($false); Start-Sleep -Milliseconds 400
+  $i = Need 'Recycle Bin*'; Drag-To $i.X $i.Y; [Desk]::Button($false); Start-Sleep -Milliseconds 400
   Check 'the bin refuses files' (Test-Path $file)
 } finally {
   [Desk]::Button($false); Stop-Shell

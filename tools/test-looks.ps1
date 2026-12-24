@@ -13,7 +13,7 @@ try {
   Check 'right dock is below the bar' ($dock -and ($dock.Y | Measure-Object -Minimum).Minimum -gt ($bar.Y | Measure-Object -Maximum).Maximum)
 } finally { Stop-Shell }
 Remove-Item "$d\settings.toml"
-$script:Shell = Start-Process $Exe "--split --data `"$d`"" -PassThru; Start-Sleep -Milliseconds 1800
+$script:Shell = Start-Process $Exe "--split --data `"$d`"" -PassThru; Start-Sleep -Milliseconds 600; [void][Desk]::Calm(8000)
 try {
   $m = @(Get-Controls | Where-Object Name -eq 'Main menu')
   Check 'one bar per monitor' ($m.Count -eq 2) $m.Count
@@ -25,7 +25,7 @@ try {
   [Desk]::Shot(0, 0, 1920, 400, "$Root\scratch\split.png"); [Desk]::Keys(0x1B)
 } finally { Stop-Shell }
 # High contrast colours without animations. Windows' own theme isn't touched.
-$script:Shell = Start-Process $Exe "--look contrast,still --data `"$d`"" -PassThru; Start-Sleep -Milliseconds 1800
+$script:Shell = Start-Process $Exe "--look contrast,still --data `"$d`"" -PassThru; Start-Sleep -Milliseconds 600; [void][Desk]::Calm(8000)
 try {
   $r = Get-Controls | Where-Object Name -like 'Recycle Bin*' | Select-Object -First 1
   [Desk]::Glide(960, 500, $r.X, $r.Y, 12); Start-Sleep -Milliseconds 300
@@ -34,6 +34,7 @@ try {
   $lock = Get-Controls | Where-Object Name -eq 'Lock'; [Desk]::Glide(100, 100, $lock.X, ($lock.Y - 54), 8); Start-Sleep -Milliseconds 200
   [Desk]::Shot(0, 0, 1920, 1080, "$Root\scratch\contrast.png"); [Desk]::Keys(0x1B)
 } finally { Stop-Shell }
+[void][Desk]::Calm(8000)
 Check 'space is given back' ([Desk]::Work() -eq $work0) ([Desk]::Work())
 Check 'nothing was logged' (-not (Test-Path "$d\logs\shell.log")) (Get-Content "$d\logs\shell.log" -ErrorAction SilentlyContinue)
 "$fail failed"

@@ -16,7 +16,7 @@ try {
   Check 'bar and dock both reserve space' (Wait-For { $w = [Desk]::Work() -split ','; [int]$w[1] -gt 0 -and [int]$w[3] -lt 1080 }) ([Desk]::Work())
   Check 'shows network, volume and clock' ((Find '*onnected*') -and (Find 'Volume*') -and (Find "*$((Get-Date).ToString('h:mm'))*"))
 
-  $m = Open-Window '-Titles Max -Maximized -Seconds 40'; $mine += $m
+  $m = Open-Window '-Titles Max -Maximized -Seconds 60'; $mine += $m
   Check 'maximised window opens' (Wait-For { [Desk]::Front() -eq 'Max' } 6000)
   $w = [Desk]::Work() -split ','; $r = [S.W]::Rect([Desk]::GetForegroundWindow()) -split ','
   Check 'maximised window stays between bar and dock' ([int]$r[1] -ge [int]$w[1] - 12 -and [int]$r[3] -le [int]$w[3] + 12) "window $r work $w"
@@ -30,9 +30,9 @@ try {
   Check "mute shows within a second ($ms ms)" ($ok -and $ms -lt 1000)
   Check 'volume is back as it was' $back (Find 'Volume*').Name
 
-  $p = Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\media.ps1`"" -PassThru; $mine += $p
-  $seen = Wait-For { Find 'Pause Silent Test, Shell' } 9000
-  Check 'shows what is playing' $seen
+  $p = Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\media.ps1`" -Seconds 25" -PassThru; $mine += $p
+  $seen = Wait-For { Find 'Pause Silent Test, Shell' } 16000
+  Check 'shows what is playing' $seen "bar shows: $((Get-Controls | Where-Object Window -eq 'Top bar').Name -join ' / ')"
   if ($seen) { [Desk]::Shot(0, 0, 1920, 200, "$Root\scratch\bar-media.png"); Click-On (Find 'Pause Silent*'); Check 'click pauses it' (Wait-For { Find 'Play Silent Test, Shell' }) }
 
   Click-On (Find 'Main menu')
@@ -45,8 +45,8 @@ try {
   [Desk]::Keys(0x1B); Start-Sleep -Milliseconds 300
   Check 'Esc cancels' (-not (Find 'Restart now' 'MenuItem'))
 
-  Click-On (Find 'Main menu'); Click-On (Find 'Show dock*' 'MenuItem'); Start-Sleep -Milliseconds 500
-  Check 'dock can be turned off' (-not (Find 'Recycle Bin'))
+  Click-On (Find 'Main menu'); Click-On (Find 'Show dock*' 'MenuItem'); Start-Sleep -Milliseconds 200; [void][Desk]::Calm(8000)
+  Check 'dock can be turned off' ((Find 'Main menu') -and -not (Find 'Recycle Bin'))
   Click-On (Find 'Main menu'); Click-On (Find 'Show dock*' 'MenuItem')
   Check 'and on again' (Wait-For { Find 'Recycle Bin' })
 

@@ -23,20 +23,27 @@ As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is 
 |---|---|---|
 | Idle memory, dock and bar | 10-13 MB | 60 MB, launcher included |
 | Idle CPU over 5 minutes (before previews and file drop were added) | 0.016% of one core | 0.1% |
-| Startup to visible dock, new copy of the program | 0.4-0.6 s | 1 s |
-| Startup to visible dock, later starts | 0.3-0.4 s | 1 s |
+| Startup to visible dock, new copy of the program | 0.6-0.8 s; 1.1 and 1.7 s in one run made while Windows was still settling | 1 s |
+| Startup to visible dock, later starts | 0.4 s | 1 s |
 | Frames while hovering | 60 per second, none of 600 late, 99% within 19.1 ms | 99% under 16.7 ms |
 | Memory over 4 equal rounds of heavy use | Level at 12 MB | Under 5 MB growth in 24 hours |
 | Program size | 1.1 MB | 15 MB |
 | Mute to bar update | 0.3 s | 1 s |
+| New track to bar update | Under 0.3 s | 1 s |
 
 Measured on one PC with 24 GB of memory, not the 8 GB PC the limits describe. At 60 Hz a frame lasts 16.7 ms, so timing jitter alone breaks the frame limit as written; an idle desktop also measures 17-18 ms. The limit needs rewording.
 
-Explorer takes 0.01-1.8 s to reserve screen space. The app used to freeze meanwhile; those calls now run on their own thread. That change came after the measurements above and has not been tested on screen yet.
+When screen space is reserved or released, Windows freezes every window for about half a second, sometimes over a second. A bare script without our app causes the same freeze, so we can't avoid it. It happens at start, on exit, and when the dock moves or its auto-hide changes.
+
+| Desktop suite, 24 December 2026 | Result |
+|---|---|
+| `test-dock`, `test-bar`, `test-looks`, `test-safety`, `test-media` | All 65 checks pass on the latest build |
+| `test-extras` | All 12 passed on the build before. On the latest, which only changed media handling, 8 passed and then the test couldn't find a dock icon. Not explained yet |
+| `test-status` | All 4 passed on an earlier build |
 
 **Still open**
 
-- **Next:** rerun `test-dock`, `test-bar`, `test-safety` and `test-extras` on the latest build, then `test-start`. The last `test-dock` run stopped partway because it couldn't find an icon, probably due to the freeze described above
+- **Next:** rerun `test-extras`. It now reports what it saw when an icon is missing
 - M0: trying Muelle and MyDockFinder
 - M1: a week of daily use
 - M2: a real second monitor. Mixed scaling was only simulated on one screen

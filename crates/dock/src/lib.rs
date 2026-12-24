@@ -319,6 +319,8 @@ impl Dock {
         match *e {
             Event::WindowList(ref w) => {
                 self.windows = w.clone();
+                // A new window comes to the front before it is visible, so look again now.
+                if let Some((f, _)) = apps::front() { self.front = f }
                 let next = items(&self.pins, w, &self.items);
                 let same = next.len() == self.items.len() && next.iter().zip(&self.items).all(|(a, b)| a.app.key == b.app.key && a.pinned == b.pinned);
                 self.items = next;

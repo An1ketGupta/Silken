@@ -35,5 +35,6 @@ Check 'survives display and theme messages' (-not $Shell.HasExited -and @(Get-Co
 Stop-Shell
 'not [ toml' | Set-Content "$data2\settings.toml" -Encoding ascii
 Start-Shell $data2; Check 'starts with a damaged settings file' (@(Get-Controls).Count -gt 0); Stop-Shell
+[void][Desk]::Calm(8000)
 Check 'work area is back' ([Desk]::Work() -eq $work) ([Desk]::Work())
 "$fail failed"

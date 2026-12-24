@@ -21,6 +21,9 @@ public class Desk{
  [DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindowW(string c,string t);
  [DllImport("user32.dll")]public static extern bool IsWindowVisible(IntPtr h);
  public static long WaitVisible(string t,int ms){var s=System.Diagnostics.Stopwatch.StartNew();while(s.ElapsedMilliseconds<ms){IntPtr h=FindWindowW("ShellLayer.Surface",t);if(h!=IntPtr.Zero&&IsWindowVisible(h))return s.ElapsedMilliseconds;System.Threading.Thread.Sleep(2);}return -1;}
+ [DllImport("user32.dll")]static extern IntPtr SendMessageTimeoutW(IntPtr h,uint m,IntPtr w,IntPtr l,uint f,uint ms,out IntPtr r);
+ // Changing reserved screen space makes Windows freeze every window for about half a second. Wait until 700 ms pass without that.
+ public static bool Calm(int ms){var s=System.Diagnostics.Stopwatch.StartNew();long good=0;while(s.ElapsedMilliseconds<ms){long a=s.ElapsedMilliseconds;IntPtr r;SendMessageTimeoutW(FindWindowW("Progman",null),0,IntPtr.Zero,IntPtr.Zero,0,3000,out r);if(s.ElapsedMilliseconds-a>30)good=s.ElapsedMilliseconds;if(s.ElapsedMilliseconds-good>700)return true;System.Threading.Thread.Sleep(5);}return false;}
  public static void Aware(){SetThreadDpiAwarenessContext((IntPtr)(-4));}
  public static long Taskbar(){D d=new D();d.cb=Marshal.SizeOf(d);return (long)SHAppBarMessage(4,ref d);}
  public static string Work(){Aware();R r=new R();SystemParametersInfoW(0x30,0,ref r,0);return r.l+","+r.t+","+r.r+","+r.b;}
@@ -31,13 +34,16 @@ public class Desk{
  [DllImport("user32.dll")]public static extern bool GetCursorPos(out P2 p);
  [DllImport("user32.dll")]public static extern bool GetLastInputInfo(ref LI i);
  public static double IdleSeconds(){var i=new LI();i.cb=8;GetLastInputInfo(ref i);return unchecked((uint)Environment.TickCount-i.t)/1000.0;}
- static int mx=-1,my=-1;static bool stopped=false;
+ static int mx=-1,my=-1;static bool stopped=false;static int ours=0;static bool begun=false;
+ // Our own clicks and keys count as input to Windows, so remember when they happened.
+ static void Ours(){ours=Environment.TickCount;begun=true;}
+ static bool Typed(){var i=new LI();i.cb=8;GetLastInputInfo(ref i);return begun&&unchecked((int)i.t-ours)>50;}
  // Once a person moves the mouse, nothing more is clicked, typed or moved.
- static void Mine(){Aware();P2 p;GetCursorPos(out p);if(stopped||(mx>=0&&(Math.Abs(p.x-mx)>3||Math.Abs(p.y-my)>3))){if(!stopped)mouse_event(4u,0,0,0,IntPtr.Zero);stopped=true;throw new Exception(string.Format("STOPPED: the mouse was moved by someone else (expected {0},{1}, found {2},{3}, last input {4:0.00} s ago)",mx,my,p.x,p.y,IdleSeconds()));}}
+ static void Mine(){Aware();P2 p;GetCursorPos(out p);if(stopped||(mx>=0&&(Math.Abs(p.x-mx)>3||Math.Abs(p.y-my)>3))||Typed()){if(!stopped)mouse_event(4u,0,0,0,IntPtr.Zero);stopped=true;throw new Exception(string.Format("STOPPED: someone else used the mouse or keyboard (pointer expected {0},{1}, found {2},{3}, last input {4:0.00} s ago)",mx,my,p.x,p.y,IdleSeconds()));}}
  public static void Glide(int x0,int y0,int x,int y,int n){if(x<=0&&y<=0){stopped=true;throw new Exception("STOPPED: the target was not found");}Mine();for(int i=1;i<=n;i++){if(i>1)Mine();SetCursorPos(x0+(x-x0)*i/n,y0+(y-y0)*i/n);P2 q;GetCursorPos(out q);mx=q.x;my=q.y;System.Threading.Thread.Sleep(12);}}
- public static void Click(bool right){Mine();mouse_event(right?8u:2u,0,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(40);mouse_event(right?16u:4u,0,0,0,IntPtr.Zero);}
- public static void Button(bool down){if(down)Mine();mouse_event(down?2u:4u,0,0,0,IntPtr.Zero);}
- public static void Keys(params byte[] k){Mine();foreach(var x in k)keybd_event(x,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(30);for(int i=k.Length-1;i>=0;i--)keybd_event(k[i],0,2,IntPtr.Zero);System.Threading.Thread.Sleep(80);}
+ public static void Click(bool right){Mine();mouse_event(right?8u:2u,0,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(40);mouse_event(right?16u:4u,0,0,0,IntPtr.Zero);Ours();}
+ public static void Button(bool down){if(down)Mine();mouse_event(down?2u:4u,0,0,0,IntPtr.Zero);Ours();}
+ public static void Keys(params byte[] k){Mine();foreach(var x in k)keybd_event(x,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(30);for(int i=k.Length-1;i>=0;i--)keybd_event(k[i],0,2,IntPtr.Zero);Ours();System.Threading.Thread.Sleep(80);}
  public static void Shot(int x,int y,int w,int h,string f){Aware();using(var b=new Bitmap(w,h)){using(var g=Graphics.FromImage(b))g.CopyFromScreen(x,y,0,0,new Size(w,h));b.Save(f);}}
 }
 '@ }
@@ -58,9 +64,10 @@ if (-not $global:DeskReady) {
   if ([Desk]::IdleSeconds() -lt 20) { throw 'NOT STARTED: the PC is in use. Leave it alone for 20 seconds first' }
   $global:DeskReady = $true
 }
+[void][Desk]::Calm(8000) # The test before this one may have just closed the app.
 $Root = Split-Path $PSScriptRoot
 $Exe = if ($env:SHELL_EXE) { $env:SHELL_EXE } else { "$Root\target\$(if ($env:SHELL_PROFILE) { $env:SHELL_PROFILE } else { 'fast' })\shell-layer.exe" }
-function Start-Shell([string]$Data = "$Root\scratch\data") { $script:Shell = Start-Process $Exe "--data `"$Data`"" -PassThru; Start-Sleep -Milliseconds 1800 }
+function Start-Shell([string]$Data = "$Root\scratch\data") { $script:Shell = Start-Process $Exe "--data `"$Data`"" -PassThru; [void][Desk]::WaitVisible('Dock picture', 5000); Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000) }
 function Stop-Shell { Start-Process $Exe '--quit' -Wait; if (-not $Shell.WaitForExit(3000)) { 'did not exit in time'; Stop-Process -Id $Shell.Id } }
 # Buttons and menu items our process exposes, with screen rectangles.
 function Get-Controls {

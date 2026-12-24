@@ -145,7 +145,8 @@ impl Bar {
             return Ok(());
         }
         match e {
-            Event::WindowList(w) => { self.windows = w.clone(); return self.draw() }
+            // A new window comes to the front before it is visible, so look again now.
+            Event::WindowList(w) => { self.windows = w.clone(); self.look_ahead(); return self.draw() }
             Event::Status(s) => { self.status = s.clone(); return self.draw() }
             Event::Timer(TIMER_CLOCK) | Event::ClockChanged => {
                 self.tick();

@@ -1,7 +1,7 @@
 //! Battery, network, volume and media. One thread sleeps until Windows reports a
 //! change, reads the new state, and posts it only if something is different.
 use crate::events::{Event, post};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use windows::Foundation::{EventHandler, TypedEventHandler};
 use windows::Media::Control::*;
 use windows::Networking::Connectivity::*;
@@ -25,7 +25,7 @@ pub struct Status { pub network: Network, pub battery: Option<Battery>, pub volu
 
 impl Default for Status { fn default() -> Self { Self { network: Network::Offline, battery: None, volume: None, media: None } } }
 
-enum Ask { Refresh, Resend, NewDevice, NewSession, TogglePlay, Media(bool) }
+enum Ask { Refresh, Resend, NewDevice, NewSession, Track, TogglePlay, Media(bool) }
 
 #[derive(Clone)]
 pub struct Watch(Sender<Ask>);
@@ -72,8 +72,8 @@ impl Player {
         let session = m.GetCurrentSession()?;
         let (a, b) = (tx.clone(), tx.clone());
         let tokens = (
-            session.MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| { let _ = a.send(Ask::Refresh); Ok(()) }))?,
-            session.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| { let _ = b.send(Ask::Refresh); Ok(()) }))?,
+            session.MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| { let _ = a.send(Ask::Track); Ok(()) }))?,
+            session.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| { let _ = b.send(Ask::Track); Ok(()) }))?,
         );
         Ok(Self { session, tokens })
     }
@@ -121,8 +121,9 @@ impl Watch {
             if let Some(d) = &devices { unsafe { let _ = d.RegisterEndpointNotificationCallback(&on_device); } }
             let connect = || -> Option<GlobalSystemMediaTransportControlsSessionManager> {
                 let m = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|r| r.join()).ok()?;
-                let t = own.clone();
+                let (t, u) = (own.clone(), own.clone());
                 m.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| { let _ = t.send(Ask::NewSession); Ok(()) })).ok()?;
+                m.SessionsChanged(&TypedEventHandler::new(move |_, _| { let _ = u.send(Ask::NewSession); Ok(()) })).ok()?;
                 Some(m)
             };
             // Connected only if the user wants to see what's playing.
@@ -131,22 +132,39 @@ impl Watch {
             let mut speaker = devices.as_ref().and_then(|d| Speaker::new(d, &own).ok());
             let mut player: Option<Player> = None;
             let (mut last, mut wanted) = (None, false);
+            // Without this, the first track after starting was missed about once in three times
+            // (tools/test-media.ps1). Look again a few times after each change, then sleep.
+            const AGAIN: [u64; 5] = [150, 300, 600, 1200, 2400];
+            let mut looks = AGAIN.len();
             loop {
                 let now = Status { network: network(), battery: battery(), volume: speaker.as_ref().and_then(|s| s.read()), media: player.as_ref().and_then(|p| p.read()) };
                 if last.as_ref() != Some(&now) { post(Event::Status(now.clone())); last = Some(now) }
-                let Ok(first) = rx.recv() else { break };
+                let first = match AGAIN.get(looks) {
+                    Some(ms) => match rx.recv_timeout(std::time::Duration::from_millis(*ms)) {
+                        Ok(a) => a,
+                        Err(RecvTimeoutError::Timeout) => {
+                            looks += 1;
+                            if player.is_none() && wanted { player = manager.as_ref().and_then(|m| Player::new(m, &own).ok()) }
+                            continue;
+                        }
+                        Err(_) => break,
+                    },
+                    None => match rx.recv() { Ok(a) => a, Err(_) => break },
+                };
                 // Take everything that has queued up, so a burst of changes is read once.
                 for a in std::iter::once(first).chain(rx.try_iter()) {
                     match a {
                         Ask::Refresh => {}
+                        Ask::Track => looks = 0,
                         Ask::Resend => last = None,
                         Ask::Media(on) => {
                             if on && manager.is_none() { manager = connect() }
                             player = manager.as_ref().filter(|_| on).and_then(|m| Player::new(m, &own).ok());
                             wanted = on;
+                            looks = 0;
                         }
                         Ask::NewDevice => speaker = devices.as_ref().and_then(|d| Speaker::new(d, &own).ok()),
-                        Ask::NewSession => player = manager.as_ref().filter(|_| wanted).and_then(|m| Player::new(m, &own).ok()),
+                        Ask::NewSession => { player = manager.as_ref().filter(|_| wanted).and_then(|m| Player::new(m, &own).ok()); looks = 0 }
                         Ask::TogglePlay => if let Some(p) = &player { let _ = p.session.TryTogglePlayPauseAsync(); },
                     }
                 }
