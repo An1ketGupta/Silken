@@ -3,7 +3,7 @@ use platform::startup::Startup;
 use shell_core::edit::Line;
 use shell_core::licence::{Stand, View};
 use shell_core::product::{self, NAME, PRICE};
-use shell_core::settings::{Edge, Engine, Mode, Settings};
+use shell_core::settings::{Edge, Engine, Hide, Mode, Settings, WINDOWS_ACCENT};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page { General, Dock, Bar, Launcher, Appearance, Licence, Privacy, About }
@@ -14,12 +14,12 @@ pub const PAGES: [(Page, &str, &str); 8] = [
 ];
 
 /// Questions asked the first time. `STEPS` is how many there are.
-pub const STEPS: usize = 5;
+pub const STEPS: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
-    Go(Page), Dock, Bar, Launcher, ControlCenter, Overview, Edge(Edge), Size(f32), Magnify, AutoHide, Previews, AllMonitors, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
-    Files, Engine(Engine), Record, Forget, Startup, StartupApps, Setup, Exit, Next, Back, Skip,
+    Go(Page), Dock, Bar, Launcher, ControlCenter, Overview, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, Wallpaper, AllMonitors, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
+    Files, Engine(Engine), Record, Forget, Startup, StartupApps, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
     Field, Activate, Deactivate, CopyKey, Buy, CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens a page of the website. */ Site(&'static str),
 }
 
@@ -29,8 +29,10 @@ pub enum Item {
     /// Something the user needs to notice.
     Warning(String),
     Switch { label: &'static str, help: String, on: bool, disabled: bool, act: Act },
+    /// The look in light, in dark and as Windows does, as small pictures.
+    Looks { label: &'static str, options: Vec<(&'static str, Act)>, chosen: usize },
     Choice { label: &'static str, options: Vec<(&'static str, Act)>, chosen: usize },
-    /// Like a choice, but shown as colours. The first one follows Windows.
+    /// Like a choice, but shown as colours. Those without a colour of their own are shown as words.
     Colours { label: &'static str, options: Vec<(&'static str, Option<&'static str>)>, chosen: Option<usize> },
     Slider { label: &'static str, now: f32, min: f32, max: f32, step: f32 },
     Shortcut { label: &'static str, now: String, recording: bool },
@@ -43,8 +45,8 @@ pub enum Item {
     Report(String),
 }
 
-pub const ACCENTS: [(&str, Option<&str>); 9] = [
-    ("Same as Windows", None), ("Teal", Some("#0B7A75")), ("Blue", Some("#2563EB")), ("Violet", Some("#7C3AED")), ("Pink", Some("#DB2777")),
+pub const ACCENTS: [(&str, Option<&str>); 10] = [
+    ("Theme", None), ("Windows", Some(WINDOWS_ACCENT)), ("Teal", Some("#0B7A75")), ("Blue", Some("#2563EB")), ("Violet", Some("#7C3AED")), ("Pink", Some("#DB2777")),
     ("Red", Some("#DC2626")), ("Orange", Some("#EA580C")), ("Green", Some("#15803D")), ("Grey", Some("#64748B")),
 ];
 
@@ -54,6 +56,12 @@ pub struct Known {
     /// Why the launcher's shortcut doesn't work, if it doesn't.
     pub problem: String,
     pub licence: View,
+    /// Why the wallpaper can't be changed, if it can't.
+    pub wall: Option<&'static str>,
+    /// The Windows taskbar isn't at the bottom, the only place where it can hide.
+    pub aside: bool,
+    /// The app kept crashing, so nothing but Settings is running.
+    pub safe: bool,
     /// What was noted at the last crash, if the user wants reports.
     pub report: Option<String>,
 }
@@ -61,6 +69,7 @@ pub struct Known {
 /// Everything the pages depend on.
 pub struct Facts<'a> { pub set: &'a Settings, pub startup: Option<Startup>, pub recording: bool, pub known: &'a Known, pub line: &'a Line }
 
+const ASIDE: &str = "Windows can only do this while its taskbar is at the bottom";
 fn switch(label: &'static str, help: &str, on: bool, act: Act) -> Item { Item::Switch { label, help: help.into(), on, disabled: false, act } }
 fn choice<T: PartialEq>(label: &'static str, now: T, all: Vec<(&'static str, T, Act)>) -> Item {
     Item::Choice { label, chosen: all.iter().position(|a| a.1 == now).unwrap_or(0), options: all.into_iter().map(|a| (a.0, a.2)).collect() }
@@ -75,6 +84,15 @@ impl Facts<'_> {
             switch("Control Center", "Wi-Fi, Bluetooth, brightness, volume and media", self.set.control_center.enabled, Act::ControlCenter),
             switch("Window overview", "All open windows at once. Press Ctrl+Alt+W", self.set.overview.enabled, Act::Overview),
         ]
+    }
+    fn look(&self) -> Item {
+        let modes = [("Light", Mode::Light), ("Dark", Mode::Dark), ("Same as Windows", Mode::Auto)];
+        Item::Looks { label: "Colours", chosen: modes.iter().position(|m| m.1 == self.set.mode).unwrap_or(2), options: modes.map(|m| (m.0, Act::Mode(m.1))).to_vec() }
+    }
+    fn accent(&self) -> Item { Item::Colours { label: "Accent", options: ACCENTS.to_vec(), chosen: ACCENTS.iter().position(|a| a.1.map(str::to_lowercase) == self.set.accent.as_deref().map(str::to_lowercase)) } }
+    fn wallpaper(&self) -> Item {
+        let (on, blocked) = (self.set.wallpaper, self.known.wall.filter(|_| !self.set.wallpaper));
+        Item::Switch { label: "Use our wallpaper", help: blocked.unwrap_or("Yours is kept, and comes back when you turn this off or exit").into(), on, disabled: blocked.is_some(), act: Act::Wallpaper }
     }
     fn startup(&self) -> Item {
         let blocked = self.startup == Some(Startup::Blocked);
@@ -92,8 +110,14 @@ impl Facts<'_> {
         match p {
             Page::General => {
                 v.push(Item::Title("General"));
+                if self.known.safe {
+                    v.push(Item::Warning(format!("{NAME} stopped working three times in a row, so only Settings is open. Turn off what you suspect, then start it again.")));
+                    v.push(Item::Buttons(vec![("Start normally", Act::Normal)]));
+                }
                 v.extend(self.pieces());
-                v.push(switch("Auto-hide the Windows taskbar", "Exiting puts it back the way it was", s.hide_taskbar, Act::Taskbar(!s.hide_taskbar)));
+                let blocked = self.known.aside && !s.hide_taskbar;
+                let help = if self.known.aside { ASIDE } else { "Exiting puts it back the way it was" };
+                v.push(Item::Switch { label: "Auto-hide the Windows taskbar", help: help.into(), on: s.hide_taskbar, disabled: blocked, act: Act::Taskbar(!s.hide_taskbar) });
                 v.push(self.startup());
                 v.push(Item::Buttons(vec![("Startup apps in Windows", Act::StartupApps)]));
             }
@@ -103,7 +127,7 @@ impl Facts<'_> {
                 v.push(choice("Position", d.edge, vec![("Left", Edge::Left, Act::Edge(Edge::Left)), ("Bottom", Edge::Bottom, Act::Edge(Edge::Bottom)), ("Right", Edge::Right, Act::Edge(Edge::Right))]));
                 v.push(Item::Slider { label: "Icon size", now: d.size, min: 32., max: 72., step: 4. });
                 v.push(switch("Magnification", "Icons grow under the pointer", d.magnify, Act::Magnify));
-                v.push(switch("Hide automatically", "Slides away until the pointer reaches the edge", d.auto_hide, Act::AutoHide));
+                v.push(choice("Hide the dock", d.hide, vec![("Never", Hide::Never, Act::Hide(Hide::Never)), ("When covered", Hide::Covered, Act::Hide(Hide::Covered)), ("Always", Hide::Always, Act::Hide(Hide::Always))]));
                 v.push(switch("Window previews", "Shown while the pointer rests on an icon", d.previews, Act::Previews));
                 v.push(Item::Text("Press Ctrl+Alt+D to use the dock from the keyboard.".into()));
             }
@@ -124,8 +148,8 @@ impl Facts<'_> {
             }
             Page::Appearance => {
                 v.push(Item::Title("Appearance"));
-                v.push(choice("Colours", s.mode, vec![("Same as Windows", Mode::Auto, Act::Mode(Mode::Auto)), ("Light", Mode::Light, Act::Mode(Mode::Light)), ("Dark", Mode::Dark, Act::Mode(Mode::Dark))]));
-                v.push(Item::Colours { label: "Accent", options: ACCENTS.to_vec(), chosen: ACCENTS.iter().position(|a| a.1.map(str::to_lowercase) == s.accent.as_deref().map(str::to_lowercase)) });
+                v.extend([self.look(), self.accent(), self.wallpaper()]);
+                v.push(switch("Matching icon tiles", "Puts every app icon in the dock on the same rounded tile", s.dock.tiles, Act::Tiles));
                 v.push(Item::Text("Transparency, animations and contrast follow your choices in Windows.".into()));
             }
             Page::Licence => {
@@ -194,14 +218,15 @@ impl Facts<'_> {
 
     pub fn step(&self, n: usize) -> Vec<Item> {
         let mut v = match n {
-            0 => vec![Item::Title("Welcome"), Item::Text("The dock and the top bar are already on your screen. Try them now if you like.".into()), Item::Text("Four short questions follow. You can skip them, and change everything later in Settings.".into())],
-            1 => { let mut v = vec![Item::Title("What would you like to use?")]; v.extend(self.pieces()); v }
-            2 => vec![
+            0 => vec![Item::Title("Welcome"), Item::Text("The dock and the top bar are already on your screen. Try them now if you like.".into()), Item::Text("Five short questions follow. You can skip them, and change everything later in Settings.".into())],
+            1 => vec![Item::Title("Choose your look"), Item::Text("You can change it at any time in Settings.".into()), self.look(), self.accent(), self.wallpaper()],
+            2 => { let mut v = vec![Item::Title("What would you like to use?")]; v.extend(self.pieces()); v }
+            3 => vec![
                 Item::Title("Set the Windows taskbar to auto-hide?"),
                 Item::Text("It then leaves the screen edge free and slides in when the pointer touches that edge. Exiting puts it back the way it was.".into()),
                 choice("Taskbar", self.set.hide_taskbar, vec![("Yes, auto-hide it", true, Act::Taskbar(true)), ("Keep it visible", false, Act::Taskbar(false))]),
             ],
-            3 => { let mut v = vec![Item::Title("Open the launcher with a shortcut"), Item::Text("Choose the box, then press the keys you want.".into())]; v.extend(self.shortcut()); v }
+            4 => { let mut v = vec![Item::Title("Open the launcher with a shortcut"), Item::Text("Choose the box, then press the keys you want.".into())]; v.extend(self.shortcut()); v }
             _ => vec![Item::Title("Start with Windows?"), self.startup(), Item::Text("That's everything. Settings is in the menu at the left of the top bar, and in the dock's own menu.".into())],
         };
         v.push(Item::Buttons(match n { 0 => vec![("Skip", Act::Skip), ("Start", Act::Next)], n if n + 1 == STEPS => vec![("Back", Act::Back), ("Done", Act::Next)], _ => vec![("Skip", Act::Skip), ("Back", Act::Back), ("Next", Act::Next)] }));
@@ -223,7 +248,9 @@ pub fn apply(s: &mut Settings, a: Act) -> bool {
         Act::Edge(e) => s.dock.edge = e,
         Act::Size(n) => s.dock.size = n,
         Act::Magnify => s.dock.magnify ^= true,
-        Act::AutoHide => s.dock.auto_hide ^= true,
+        Act::Hide(h) => s.dock.hide = h,
+        Act::Tiles => s.dock.tiles ^= true,
+        Act::Wallpaper => s.wallpaper ^= true,
         Act::Previews => s.dock.previews ^= true,
         Act::AllMonitors => s.bar.all_monitors ^= true,
         Act::Playing => s.bar.now_playing ^= true,
@@ -245,7 +272,7 @@ mod tests {
     fn acts(v: &[Item]) -> Vec<Act> {
         v.iter().flat_map(|i| match i {
             Item::Switch { act, .. } => vec![*act],
-            Item::Choice { options, .. } | Item::Buttons(options) => options.iter().map(|o| o.1).collect(),
+            Item::Choice { options, .. } | Item::Looks { options, .. } | Item::Buttons(options) => options.iter().map(|o| o.1).collect(),
             Item::Colours { options, .. } => options.iter().map(|o| Act::Accent(o.1)).collect(),
             Item::Shortcut { .. } => vec![Act::Record],
             Item::Field { act, .. } => vec![Act::Field, *act],
@@ -259,7 +286,7 @@ mod tests {
         (base.dock.edge, base.mode, base.launcher.engine) = (Edge::Left, Mode::Light, Engine::Bing);
         let (known, line) = (Known::default(), Line::default());
         let f = Facts { set: &base, startup: Some(Startup::Off), recording: false, known: &known, line: &line };
-        let chosen = [Act::Edge(Edge::Left), Act::Mode(Mode::Light), Act::Engine(Engine::Bing), Act::Taskbar(false)];
+        let chosen = [Act::Edge(Edge::Left), Act::Mode(Mode::Light), Act::Engine(Engine::Bing), Act::Taskbar(false), Act::Hide(Hide::Never)];
         for v in PAGES.iter().map(|p| f.page(p.0)).chain((0..STEPS).map(|n| f.step(n))) {
             assert!(matches!(v[0], Item::Title(_)));
             for a in acts(&v) {
@@ -274,7 +301,7 @@ mod tests {
         let (known, line) = (Known::default(), Line::default());
         let f = Facts { set: &s, startup: None, recording: false, known: &known, line: &line };
         for n in 0..STEPS { let a = acts(&f.step(n)); assert!(a.contains(&Act::Next) && (a.contains(&Act::Skip) || n + 1 == STEPS)) }
-        assert!(!s.hide_taskbar && matches!(&f.step(2)[2], Item::Choice { chosen: 1, .. }));
+        assert!(!s.hide_taskbar && matches!(&f.step(3)[2], Item::Choice { chosen: 1, .. }));
     }
     #[test]
     fn each_state_of_the_licence_offers_what_makes_sense() {
@@ -292,6 +319,12 @@ mod tests {
         for over in [Stand::TrialOver, Stand::Withdrawn] { assert_eq!(page(over, false, "No"), [Act::Field, Act::Activate, Act::Exit, Act::Buy]) }
     }
     #[test]
+    fn safe_mode_offers_a_way_out() {
+        let (s, line) = (Settings::default(), Line::default());
+        let offers = |safe| { let known = Known { safe, ..Known::default() }; acts(&Facts { set: &s, startup: None, recording: false, known: &known, line: &line }.page(Page::General)).contains(&Act::Normal) };
+        assert!(offers(true) && !offers(false));
+    }
+    #[test]
     fn a_report_is_shown_before_it_can_be_sent() {
         let (s, line) = (Settings::default(), Line::default());
         let known = Known { report: Some("Version 1\nfault".into()), ..Known::default() };
@@ -299,5 +332,5 @@ mod tests {
         assert!(v.iter().any(|i| matches!(i, Item::Report(r) if r == "Version 1\nfault")) && acts(&v).contains(&Act::DeleteReport));
     }
     #[test]
-    fn accents_are_real_colours() { for a in &ACCENTS[1..] { assert!(parse_color(a.1.unwrap()).is_some()) } }
+    fn accents_are_real_colours() { for a in &ACCENTS[2..] { assert!(parse_color(a.1.unwrap()).is_some()) } }
 }

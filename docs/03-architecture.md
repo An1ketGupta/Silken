@@ -39,7 +39,7 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 | `licence` | Trial, activation, validation | The only crate that contacts the payment provider |
 | `app` | Starts and stops the enabled features | Contains no feature logic |
 
-`preview` is added in M7 in the same way.
+`preview` is added in M12 in the same way.
 
 ## How it runs
 
@@ -100,15 +100,22 @@ Store policy 10.2.8 requires supported methods, and the user's consent, for chan
 
 An auto-hidden taskbar appears when the pointer touches its screen edge, so it can slide over a dock at the bottom. Extending the input window to the screen edge prevents this. The taskbar still opens when the pointer touches the edge beside the dock.
 
+### Taskbar at another edge (Windows 11 26H2)
+
+`Monitor::free` is the monitor without any taskbar that is always visible. The dock, the bar and their menus and panels go inside it, and move when it changes. Windows can only hide its taskbar at the bottom, so elsewhere our switch for that is off.
+
 ## Data on the PC
 
 | File | Contents |
 |---|---|
 | `settings.toml` | User settings, with a version number for upgrades |
 | `pins.toml` | Dock pins and their order |
+| `icons/` | The dock's finished icons, under names that say nothing about the app, so the dock is complete at once. Compared with Windows' own soon after starting |
 | `history.toml` | What was opened from the launcher, for ranking: app names and file paths, never searches. Can be cleared in Settings |
 | `apps.toml` | The last list of installed apps, because Windows can take 1 to 11 seconds to make one |
 | `licence.bin` | Trial start or activation, encrypted with Windows DPAPI for the Windows account |
+| `runs.toml` | Starts that have not ended properly yet, for safe mode |
+| `wallpaper.toml`, `wallpaper-*.jpg` | The user's own wallpaper, to put it back, and ours. Only if ours was turned on |
 | `crash.txt`, `last-crash.txt` | The latest crash report, only if the user turned them on |
 | `logs/` | Up to 5 MB, with no file names, window titles or searches |
 
@@ -118,8 +125,8 @@ Files are written to a temporary copy and then swapped in, so a crash can't corr
 
 | Failure | Result |
 |---|---|
-| Our app crashes | The taskbar is at worst left on auto-hide, so it is still reachable. The original state is saved on disk and restored at the next normal exit |
-| Repeated crashes at startup | After three in five minutes, start in safe mode with only Settings. **Not built yet** |
+| Our app crashes | It is gone within a tenth of a second, without waiting for the Windows report. The taskbar is at worst left on auto-hide, so it is still reachable. The original state is saved on disk and restored at the next normal exit |
+| Repeated crashes at startup | After three in five minutes, start in safe mode with only Settings. Every start is noted in `runs.toml` and removed at a proper exit, so crashes that nothing else notices count too |
 | Explorer restarts | Listen for `TaskbarCreated` and register again |
 | Graphics device is lost | Recreate it and redraw |
 | An app runs as administrator | We can show it, but Windows may block some actions on it |
@@ -133,7 +140,9 @@ Measured on a PC with 8 GB of memory and integrated graphics, using a release bu
 |---|---|
 | Idle memory (private working set): dock, bar and launcher | 60 MB |
 | Idle CPU | Under 0.1% averaged over 5 minutes |
-| Dock animation | 60 fps, with 99% of frames under 16.7 ms |
+| Late frames while the dock, a panel or the overview moves | Under 1% for the dock, under 5% for the overview. A frame is late when it takes over one and a half times as long as usual |
+| Drawing by Windows while nothing moves | No more than without our app |
+| Extra graphics use of our glass, with something always moving behind it | Under 8% of the graphics processor |
 | Startup to visible dock | Under 1 second |
 | Launcher shortcut to visible | Under 100 ms |
 | App results after a key press | Under 50 ms |
@@ -145,7 +154,8 @@ How we meet them:
 - React to events. The only regular timer is the clock, once a minute.
 - Decode icons at the size shown, in a cache with a fixed limit.
 - Load Settings and other panels on demand, and free them after closing.
-- Stop all drawing while hidden, locked or behind a fullscreen app.
+- Stop all drawing while hidden or behind a fullscreen app. The clock stops while the screens are off, which also covers a locked PC.
+- Never let an animation repeat without an end. Even an invisible one makes Windows draw the whole screen 60 times a second.
 
 Loading the graphics driver costs about 28 MB, so we draw icons and text in software (WARP) and let the Windows compositor animate them on the GPU. In M0, a window built this way used 4.3 MB.
 

@@ -3,7 +3,7 @@ use platform::window::{Kind, Surface, start};
 use platform::{Rect, With};
 
 fn settle(control: WinId, ms: u32) { timer(control, 99, ms); platform::run(|e| !matches!(e, Event::Timer(99))) }
-fn monitor(left: i32, scale: f32, primary: bool) -> Monitor { let r = Rect::new(left, 0, left + 1920, 1080); Monitor { rect: r, work: r, scale, primary } }
+fn monitor(left: i32, scale: f32, primary: bool) -> Monitor { let r = Rect::new(left, 0, left + 1920, 1080); Monitor { rect: r, free: r, work: r, scale, primary } }
 /// Real windows that are never shown, half of them on a second, imaginary monitor.
 fn some(n: usize) -> (Vec<Surface>, Vec<Window>) {
     (0..n).map(|i| {
@@ -145,10 +145,12 @@ fn titles_are_readable_over_any_wallpaper() {
         let sys = platform::theme::System { dark, accent: [0, 120, 212], transparency: true, animations: true, energy_saver: false, contrast: None };
         let t = Theme::new(&sys, &Default::default());
         let over = |top: [f32; 4], under: [f32; 4]| { let m = |i: usize| top[i] * top[3] + under[i] * (1. - top[3]); [m(0), m(1), m(2), 1.] };
-        for wall in [[0., 0., 0., 1.], [1.; 4]] {
-            // On the highlight, which is also how cards look.
-            let c = ui::theme::contrast(t.text, over(screen::faint(t.fill), over(t.tint, wall)));
-            assert!(c >= 4.5, "dark={dark} wall={}: {c}", wall[0]);
+        for wall in 0..8 {
+            let back = t.mix.over([0, 1, 2].map(|i| (wall >> i & 1) as f32));
+            for on in [t.pick, screen::faint(t.fill)] {
+                let c = ui::theme::contrast(t.text, over(on, back));
+                assert!(c >= 4.5, "dark={dark} wall={wall}: {c}");
+            }
         }
     }
 }

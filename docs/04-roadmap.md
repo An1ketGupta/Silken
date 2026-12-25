@@ -1,6 +1,6 @@
 # 4. Roadmap
 
-Each milestone ends with something you can run. The next one starts only when its "done when" list is met. There are no dates, because the pace depends mostly on your testing and feedback.
+Each milestone ends with something you can run. The next one starts only when its "done when" list is met. M9 is the exception: it starts on the first day, because it waits for other people. From M7 on, [the time each part takes](#time) is an estimate.
 
 | Milestone | Result | Size | Release |
 |---|---|---|---|
@@ -10,14 +10,68 @@ Each milestone ends with something you can run. The next one starts only when it
 | **M3** | Launcher and complete settings | Large | Private |
 | **M4** | Control Center | Medium | Private |
 | **M5** | Window overview | Medium | Private |
-| **M6** | Trial, licensing, packaging, website and beta | Medium | **1.0, first sale** |
-| **M7** | File preview | Medium | 1.1, free update |
+| **M6** | Trial, licensing, packaging and website | Medium | Private |
+| **M7** | The look: as good as the approved mockup, or better | Large | Beta |
+| **M8** | Performance and reliability: measured, not assumed | Medium | Beta |
+| **M9** | Accounts, Store, beta and launch | Medium, mostly yours | **1.0, first sale** |
+| **M10** | A choice of themes | Medium | 1.1, free update |
+| **M11** | A cleaner Windows around our pieces | Medium | 1.2, free update |
+| **M12** | File preview | Medium | 1.3, free update |
 
 Control Center and the window overview come before the first sale because a [free competitor](06-business-and-licensing.md#competitors) already offers a dock, top bar and search. The cost is a longer wait before the first income, so we test interest with short clips from M1 onwards.
 
 ## Progress
 
-As of 2026-12-25, everything planned for 1.0 is built, and nothing is on sale. As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. The launcher, settings and first-run setup (M3) are also built and pass their tests on screen. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
+As of 2026-12-25, M0 to M8 are built and nothing is on sale. M7 waits for your approval, and M8 for a 24-hour run. See [M7 and M8](#m7-and-m8-results). As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. The launcher, settings and first-run setup (M3) are also built and pass their tests on screen. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
+
+### M7 and M8 results
+
+Measured on 25 December 2026 on the release build, on the same PC (24 GB, Windows 11 26H2, 1920 x 1080 at 125%).
+
+| Measure | Result | Limit |
+|---|---|---|
+| Idle memory after five minutes, everything on | 11 MB | 60 MB |
+| Idle processor, over five minutes | 0.0005% of the PC | 0.1% |
+| Startup to visible dock | 0.45-0.48 s for a new copy, 0.20-0.34 s later | 1 s |
+| Dock icons complete | 0.3 s after the dock, from the second start on. The first time ever, over a second | - |
+| Late frames while hovering | None of 581. Our own processor use: 3.3% of one core | 1% |
+| Late frames of the overview, over the last runs | 1.2-1.8% | 5% |
+| Launcher shortcut to visible | 5-15 ms | 100 ms |
+| Launcher work per key press | At most 4.7 ms | 50 ms |
+| Memory after using dock, bar and launcher | 26 MB | 60 MB |
+| Memory after 50 openings of Settings | 25.9 MB after 7, 26.4 MB after 50, so it levels off | Level |
+| Memory over 120 openings of the overview with 20 windows | 13-16 MB, level | Level |
+| Program size, with 0.7 MB of wallpaper | 2.7 MB; the package is 1.8 MB | 15 MB |
+
+**What the glass costs** (`tools\measure-glass.ps1`, three rounds)
+
+| | Without our app | Glass | Solid colour |
+|---|---|---|---|
+| Nothing moves: graphics processor | 0% | 0% | 0% |
+| Something always moves behind the bar and dock: graphics processor | 17% | 21% | 18% |
+| The same: Windows' drawing process, of one core | 6-8% | 8-9% | 5-8% |
+
+The chip's own power meter showed no difference between them beyond its usual swings of about 2 W. Battery life itself was not measured, because the PC was plugged in.
+
+| Item | State |
+|---|---|
+| V1 to V10 | Built, and looked at on screen in light and dark. **Your approval is open** |
+| F1 | Done, with a limit of 8% extra |
+| F2, F3, F5, F8 | Done |
+| F4 | **Open: needs 24 hours.** `tools\soak.ps1 -Hours 24` does it without touching the mouse or keyboard |
+| F6 | Done. After a fault or panic the app is gone within 0.1 s instead of 10 to 17 s |
+| F7 | Done, 37 checks in `test-taskbar`. Before, our bar covered a taskbar at the top |
+| F9 | Done, except that turning the screens off was not tried for real |
+| F10 | Not built, because there is nothing to gain: background work takes 0.9 s of processor time after a start, then none |
+| F11 | **Open: needs another PC** |
+
+Found on the way: the hidden launcher had a blinking text cursor that never stopped, so Windows drew the whole screen 60 times a second all the time. Without it, Windows' drawing process went from about 5.5% of a core to under 0.6% at rest.
+
+All desktop tests pass on this build: `test-dock` 25, `test-bar` 18, `test-looks` 6, `test-safety` 22, `test-status` 4, `test-extras` 14, `test-media` 7, `test-launcher` 25, `test-settings` 39, `test-panel` 13, `test-overview` 23, `test-control` 18, `test-wallpaper` 7, `test-taskbar` 37, and `test-licence` 30. Some needed a second try, because the pointer slipped or another window had the keyboard.
+
+**Not tested:** the installed package (`test-package` needs Developer Mode, which is off), the dock coming back once nothing covers it (your own maximised window was always there), Narrator, a real second monitor, sleep and wake, a real Explorer restart, and switching Wi-Fi.
+
+### Earlier results
 
 | Measured on the release build | Result | Limit |
 |---|---|---|
@@ -84,7 +138,7 @@ The dock, bar, launcher and Settings tests passed again with it on 25 December 2
 
 - Narrator, and a real second monitor
 
-**M6** is built on the branch `m6-first-sale`, which includes `main` with M5. What only you can do is in the [launch guide](08-launch-guide.md).
+**M6** is built on the branch `m6-first-sale`, which includes `main` with M5. What only you can do is now [M9](#m9-launch).
 
 | Part | State |
 |---|---|
@@ -99,16 +153,14 @@ The dock, bar, launcher and Settings tests passed again with it on 25 December 2
 | Desktop tests with M6, 25 December 2026, `fast` build | Result |
 |---|---|
 | `test-licence`, `test-dock`, `test-bar`, `test-settings`, `test-launcher`, `test-panel`, `test-control`, `test-looks`, `test-extras`, `test-status`, `test-media` | All 194 checks pass |
-| `test-safety` | 12 of 13 pass, see below |
-| `test-overview` | 22 of 23 pass, see below |
+| `test-safety` | All 13 pass, after its check of an Explorer restart was repaired |
+| `test-overview` | 22 of 23 pass, twice, with a different failure each time. See below |
 
 **Still open for M6**
 
-- `test-safety`: its check of an Explorer restart proved nothing before, because the message went to no window. Now it arrives, and the bar's space was not back after the 0.6 seconds the test allowed. Measured three times, it is back after 1.0, 1.0 and 1.7 seconds. The test now waits for that, and has to run once more
-- Smoothness of the overview: 5.1% of frames were late while opening and closing it, and the limit is 5%. M5's build had 7.4% the same day, after 1.5% in an earlier run, so M6 is not shown to be the cause, and the figure varies a lot. To be measured again, also on the release build
+- `test-overview` needs a run on a quiet PC. In the first run, on the `fast` build, 5.1% of frames were late, and the limit is 5%. On the release build it was 2.8%, but the keyboard started on a different window than the test expected. In a third run a media player from another project opened in the middle and ended the test. It may have caused the earlier failures too, but that is not shown. The test now says which window was in front
+- After an Explorer restart, simulated three times, the bar's space is back after 1.0, 1.0 and 1.7 seconds
 - `test-package` with the new package, and Narrator on the new pages
-- Safe mode after repeated crashes, which the [architecture](03-architecture.md#failure-handling) describes, was never built
-- Windows holds a program for 10 to 17 seconds after a fault while it writes its own report. Until then the frozen pieces stay on screen, and starting the app again does nothing
 
 **Still open**
 
@@ -173,26 +225,136 @@ Requirements C1 and C2. **Done when:** every switch shows the true system state,
 
 Requirements O1 and O2. **Done when:** it opens smoothly with 20 windows across two monitors, and minimised windows are handled sensibly.
 
-## M6: First sale
+## M6: What a sale needs
 
-- Final name, logo and website
+- Logo, website, and drafts of the privacy policy, licence terms and refund policy
 - Trial, licence activation and deactivation
 - Opt-in crash reports
-- MSIX package submitted to the Store. Send an early build for certification **at the start** of M6, since a rejection here changes the plan
-- Privacy policy, licence terms and refund policy
-- Closed beta with 10 to 20 people on different PCs
+- MSIX package
+
+**Done when:** all of it is built and passes its tests. What needs accounts or other people moved to M9.
+
+## M7: The look
+
+On 25 December 2026 we compared screenshots of the app with the approved [mockup](../mockup/index.html). The app has the right shapes, but it is flatter, greyer and heavier than the mockup.
+
+| ID | Now | Goal | Priority |
+|---|---|---|---|
+| V1 | Colours are in one file, but corners, text sizes, spacing and timings are spread over every piece | One theme holds them all. The screen doesn't change yet. M10 builds on this | Must |
+| V2 | Glass is a blur under a 72% tint. Light panels turn flat grey over a dark window | Livelier glass, like the mockup's: stronger colours, and light panels that stay light. Text keeps its 4.5:1 contrast | Must |
+| V3 | One faint shadow, the same on every side | Two soft shadows that fall downwards, a smaller one for the bar, and a fine light line on the top edge | Must |
+| V4 | App icons have mixed shapes and sizes, and old ones look out of place | Equal visual size and a soft shadow. A switch puts every icon on the same rounded tile | Must |
+| V5 | The selected row is a solid block of accent colour, equally strong in dark mode | A soft accent tint with a small marker, and an accent adjusted for light and dark | Must |
+| V6 | A music note stands in for the cover | The real cover in the Control Center, and a small one in the bar | Must |
+| V7 | The launcher jumps to its new size. Menus only fade. Buttons don't react to being pressed | The launcher grows smoothly, everything opens the same way, and buttons respond to a press | Must |
+| V8 | Settings and first-run setup are plain lists | Grouped cards, a small live picture of the look, and light, dark and accent as a step of the setup | Must |
+| V9 | Whatever wallpaper the user has | Our own light and dark wallpaper, offered in the setup and in Settings. Never changed without asking, and the old one can be put back | Should |
+| V10 | The dock is always visible or always hides | A third choice: hide only while a window covers it | Should |
+
+**Rules for this milestone**
+
+- V2 starts with a small prototype. If the livelier glass costs too much on the graphics side (F1), we keep the present blur and only tune its colours.
+- Live window pictures in the overview still can't be animated, for the reason in the [design spec](02-design-spec.md#window-overview).
+- App icons stay the apps' own. V4 changes only what is around them.
+- Sizes that reserve screen space don't change while the app runs, because every change freezes all windows for about half a second.
+
+**Done when:** you have compared the app with the mockup side by side, in light and dark, and approve it. Every desktop test passes, and no limit is broken.
+
+## M8: Performance and reliability
+
+| ID | What is open | Done when | Priority |
+|---|---|---|---|
+| F1 | Windows draws our blur in its own process, so our figures leave that cost out | Graphics and battery use are measured with the app off, with glass and with solid colour, and a limit is set | Must |
+| F2 | Idle CPU was measured before the launcher, previews, Control Center and overview existed | Everything is measured again on the release build, after M7 | Must |
+| F3 | Memory grows about 0.1 MB each time Settings is opened | The cause is found, or 50 openings are shown to level off | Must |
+| F4 | Under 5 MB of growth in 24 hours was never tested | A 24-hour run passes on the final build | Must |
+| F5 | Between 1.5% and 7.4% of the overview's frames were late. The limit is 5% | Under 5% in three runs on a quiet PC, and `test-overview` passes completely | Must |
+| F6 | Safe mode after repeated crashes was never built. After a fault, the pieces stay frozen on screen for 10 to 17 seconds | Three crashes in five minutes start only Settings, and the frozen time is as short as Windows allows | Must |
+| F7 | Windows 11 26H2 can move the taskbar to another edge and make it small. Its auto-hide is reported to work only at the bottom | Tested at all four edges and in both sizes. Our bar and dock stay usable, and exiting restores everything | Must |
+| F8 | The frame limit can't be met as written, because an idle desktop breaks it too | It is reworded as a share of late frames, in the [limits](03-architecture.md#performance-limits) | Must |
+| F9 | Nothing in the code reacts to locking the PC or the screen turning off, although the architecture promises to stop drawing then | It is measured whether anything still runs. If so, it stops | Should |
+| F10 | Background work runs at normal priority | Icons, file search and the app list use Windows' efficiency mode, if measuring shows a gain and nothing gets slower | Should |
+| F11 | Everything was measured on one PC with 24 GB | The same figures from a PC with 8 GB and integrated graphics, yours or a beta tester's | Should |
+
+These also need you, for a few minutes each: Narrator, a real second monitor, sleep and wake, a real Explorer restart, and switching Wi-Fi.
+
+**Done when:** every "Must" is met on the final build and the results are written under [Progress](#progress).
+
+## M9: Launch
+
+The steps are in the [launch guide](08-launch-guide.md). **Start on the first day,** because these wait for other people:
+
+| Step | Who | Waits for |
+|---|---|---|
+| Final name, web address and support email | You | Nobody |
+| Partner Center account, and an early build with a limited audience | You, with a build from us | Microsoft: [usually up to three business days](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-certification-process) |
+| Dodo Payments account | You | Their identity check. They publish no time for it |
+| Legal check of the three policies | You | Whoever checks them |
+| Website online, first as "coming soon" | Both | Nobody |
+| `test-package` and the certification kit | Us | Nobody |
+| Beta with 10 to 20 people | You find them, we fix what they report | About a week |
 
 **Done when:** the [release checklist](05-test-and-release.md#release-checklist) is complete, and a stranger can go from the website to a paid, activated app without help.
 
-## M7: File preview
+## M10: Themes
+
+- Four to six themes made by us, each with a light and a dark version, a wallpaper and an accent colour
+- A page in Settings that shows them as pictures and switches at once
+- An accent colour taken from the user's wallpaper, as a choice
+
+**A theme is data, never code.** It sets colours, transparency, corners, shadows, the dock's marker and the feel of the animations. It is read once when chosen, so it can't slow drawing down. It doesn't set the height of the bar or the size of the dock. If its text would be hard to read, the glass becomes more solid.
+
+**Done when:** switching takes under 200 ms without freezing other windows, every theme passes the contrast test, and memory and frames stay the same as with the first theme.
+
+## M11: A cleaner Windows
+
+Each starts with a small prototype, because it depends on what Windows supports. What doesn't work with supported methods is dropped.
+
+- Notifications in the Control Center, with the user's permission
+- A "clean desktop" switch that hides the desktop icons, and brings them back on exit
+- Wallpaper, light or dark mode and accent of Windows itself changed together with the theme, after asking
+- Shortcuts for the overview, Control Center, dock and bar that the user can change
+
+**Not possible with supported methods, as far as we found:** restyling File Explorer, the Start menu, other apps' title bars or the lock screen, and replacing the volume pop-up.
+
+**Done when:** each works from the Store package, and exiting puts Windows back as it was.
+
+## M12: File preview
 
 Requirements P1 and P2. **Done when:** supported files open within 300 ms on the reference PC, and damaged or huge files can't crash the app.
+
+## Time
+
+Estimates from 25 December 2026. For comparison, M0 to M6 took about 38 hours from the first commit to the last, with breaks. Writing the code was the short part, and testing and fixing the long one.
+
+| Milestone | Claude | You | Waiting |
+|---|---|---|---|
+| **M7** | 3-5 hours | About 1 hour, to look and decide two or three times | - |
+| **M8** | 3-4 hours | 1-2 hours. Also leave the PC alone for about 15 minutes per test round | 24 hours for F4 |
+| **M9** | About 1 hour, plus fixes | 1 day, spread out | Up to 3 business days for the Store, unknown for payments, about a week for the beta |
+| **M10** | 2-4 hours | About 1 hour, to choose the themes | - |
+| **M11** | 3-5 hours | About 1 hour | - |
+| **M12** | 2-4 hours | Half an hour | - |
+
+### The next three days
+
+| Day | Claude | You |
+|---|---|---|
+| **26 December** | M7: V1 to V5. Early Store build | Choose the name, open the accounts, look at the new glass and icons |
+| **27 December** | M7: V6 to V8, then V9 and V10 if time allows. M8: F1, F3, F6 and F7 | Approve the look. Send the early build to the Store |
+| **28 December** | M8: F2, F5, F8, and start F4. Website as "coming soon" | Narrator, second monitor, sleep and wake. Find beta testers |
+
+**So on 28 December the build for the beta can be ready, not the sale.** Beta testers get it through the Store, so they also wait for its first check. 26 and 27 December are a weekend: if that check takes the full three business days, it ends on 30 December. The sale also needs the payment provider's approval and the week of beta. Skipping the beta would save that week, but other people's PCs are the biggest thing we haven't tested.
+
+If time runs short, V9, V10, F9, F10 and F11 move to 1.1. The other items stay.
 
 ## Later ideas, not promised
 
 - ARM64 version
 - More languages
-- Extra looks for the same pieces
+- Themes that users make and share
+- Desktop widgets
+- Tray icons in the bar, if Windows ever offers a supported way
 
 ## Who does what
 

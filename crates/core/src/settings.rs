@@ -9,6 +9,26 @@ pub enum Edge { #[default] Bottom, Left, Right }
 #[serde(rename_all = "lowercase")]
 pub enum Mode { #[default] Auto, Light, Dark }
 
+/// When the dock leaves the screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Hide {
+    /// It keeps its place, and other windows end beside it.
+    #[default] Never,
+    /// Only while a window is where the dock would be.
+    Covered,
+    Always,
+}
+/// Earlier test versions only knew yes and no.
+impl<'de> Deserialize<'de> for Hide {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Any { Old(bool), New(String) }
+        Ok(match Any::deserialize(d)? { Any::Old(true) => Self::Always, Any::New(s) if s == "always" => Self::Always, Any::New(s) if s == "covered" => Self::Covered, _ => Self::Never })
+    }
+}
+
 /// Where web searches go. Nothing is sent until the user picks one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -28,8 +48,10 @@ pub struct Settings {
     /// Set the Windows taskbar to auto-hide while we run. Off until the user agrees.
     pub hide_taskbar: bool,
     pub mode: Mode,
-    /// "#RRGGBB", or nothing to follow the Windows accent colour.
+    /// "#RRGGBB", or "windows" to follow the Windows accent colour. Nothing means the theme's own.
     pub accent: Option<String>,
+    /// Show the theme's wallpaper while we run. Off until the user agrees.
+    pub wallpaper: bool,
     /// Prepare a report when we crash. The user reads it and sends it, or not.
     pub crash_reports: bool,
     pub dock: Dock,
@@ -41,7 +63,7 @@ pub struct Settings {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Dock { pub enabled: bool, pub edge: Edge, pub size: f32, pub magnify: bool, pub auto_hide: bool, pub previews: bool }
+pub struct Dock { pub enabled: bool, pub edge: Edge, pub size: f32, pub magnify: bool, #[serde(alias = "auto_hide")] pub hide: Hide, pub previews: bool, /** Every icon on the same rounded tile. */ pub tiles: bool }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -60,11 +82,12 @@ pub struct ControlCenter { pub enabled: bool }
 pub struct Overview { pub enabled: bool }
 
 pub const VERSION: u32 = 1;
+pub const WINDOWS_ACCENT: &str = "windows";
 
 impl Default for Settings {
-    fn default() -> Self { Self { version: VERSION, welcomed: false, hide_taskbar: false, mode: Mode::Auto, accent: None, crash_reports: false, dock: Dock::default(), bar: Bar::default(), launcher: Launcher::default(), control_center: ControlCenter::default(), overview: Overview::default() } }
+    fn default() -> Self { Self { version: VERSION, welcomed: false, hide_taskbar: false, mode: Mode::Auto, accent: None, wallpaper: false, crash_reports: false, dock: Dock::default(), bar: Bar::default(), launcher: Launcher::default(), control_center: ControlCenter::default(), overview: Overview::default() } }
 }
-impl Default for Dock { fn default() -> Self { Self { enabled: true, edge: Edge::Bottom, size: 48., magnify: true, auto_hide: false, previews: true } } }
+impl Default for Dock { fn default() -> Self { Self { enabled: true, edge: Edge::Bottom, size: 48., magnify: true, hide: Hide::Never, previews: true, tiles: true } } }
 impl Default for Bar { fn default() -> Self { Self { enabled: true, all_monitors: true, now_playing: true } } }
 impl Default for ControlCenter { fn default() -> Self { Self { enabled: true } } }
 impl Default for Overview { fn default() -> Self { Self { enabled: true } } }
@@ -78,7 +101,7 @@ impl Settings {
         // With everything off there would be nothing left to turn it on with.
         if !self.bar.enabled && !self.launcher.enabled { self.dock.enabled = true }
         self.launcher.shortcut = Shortcut::parse(&self.launcher.shortcut).map_or_else(|| shortcut::DEFAULT.into(), |s| s.to_string());
-        if self.accent.as_deref().is_some_and(|a| parse_color(a).is_none()) { self.accent = None }
+        if self.accent.as_deref().is_some_and(|a| a != WINDOWS_ACCENT && parse_color(a).is_none()) { self.accent = None }
         self
     }
 }
@@ -98,6 +121,14 @@ mod tests {
         let s: Settings = toml::from_str("[dock]\nedge = \"left\"").unwrap();
         assert_eq!(s.dock.edge, Edge::Left);
         assert!(s.dock.magnify && s.bar.enabled && s.control_center.enabled && s.overview.enabled && !s.hide_taskbar && !s.crash_reports);
+    }
+    #[test]
+    fn hiding_reads_old_and_new_words() {
+        let of = |s: &str| toml::from_str::<Settings>(&format!("[dock]\n{s}")).unwrap().dock.hide;
+        assert_eq!([of("auto_hide = true"), of("auto_hide = false"), of("hide = \"covered\""), of("hide = \"always\""), of("hide = \"what\""), of("")], [Hide::Always, Hide::Never, Hide::Covered, Hide::Always, Hide::Never, Hide::Never]);
+        let mut s = Settings::default();
+        s.dock.hide = Hide::Covered;
+        assert_eq!(toml::from_str::<Settings>(&toml::to_string(&s).unwrap()).unwrap(), s);
     }
     #[test]
     fn round_trip() {

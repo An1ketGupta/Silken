@@ -30,7 +30,9 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | Release | Contents |
 |---|---|
 | **1.0 (first sale)** | Dock, top bar, launcher, Control Center, window overview, settings, trial and licensing |
-| **1.1** | File preview |
+| **1.1** | Themes |
+| **1.2** | A cleaner Windows: notifications, clean desktop, changeable shortcuts |
+| **1.3** | File preview |
 
 Everything after 1.0 is a free update for people who bought it.
 
@@ -48,7 +50,7 @@ Everything after 1.0 is a free update for people who bought it.
 | D4 | Pin, unpin and reorder by dragging | Must |
 | D5 | Right-click menu: open windows, new window, pin or unpin, close | Must |
 | D6 | Position at the bottom, left or right | Must |
-| D7 | Always visible, or auto-hide | Must |
+| D7 | Always visible, always hiding, or hiding only while a window covers it | Must |
 | D8 | Hide while a fullscreen app is in front | Must |
 | D9 | Show the Recycle Bin, and open it on click | Should |
 | D10 | Open a file by dropping it on an app icon | Should |
@@ -101,8 +103,8 @@ All of these are "Must" for the release shown.
 | C2 | Links to the Windows settings page for anything without a supported API, such as night light and focus | 1.0 |
 | O1 | Overview: all open windows as live previews; click to switch, with keyboard support | 1.0 |
 | O2 | Close a window from the overview | 1.0 |
-| P1 | Preview the file selected in File Explorer with a shortcut: images, text, PDF, audio and video | 1.1 |
-| P2 | Use the arrow keys to move to the next file | 1.1 |
+| P1 | Preview the file selected in File Explorer with a shortcut: images, text, PDF, audio and video | 1.3 |
+| P2 | Use the arrow keys to move to the next file | 1.3 |
 
 ### Quality, for every release
 
@@ -120,7 +122,7 @@ All of these are "Must" for the release shown.
 | **App menus in the top bar** | Most Windows apps don't expose their menus in a common way, so it would work for a few apps and look broken for the rest |
 | **Traffic-light buttons on other apps** | Needs code injected into other programs. That can crash them, alarm antivirus or anti-cheat software, and break Store rules |
 | **AI in the launcher** | Has a running cost for every user, which a one-time $3-4 payment can't cover |
-| **Plugins and full themes** | Large security and support burden |
+| **Plugins, and themes that contain code** | Large security and support burden. Themes made only of colours and other values are planned for 1.1 |
 | **Windows 10** | Different visuals and double the testing |
 | **Copies of Apple's icons, fonts, wallpapers or names** | Legal risk |
 | **Managing third-party tray icons** | No supported API. The taskbar still shows them when revealed |

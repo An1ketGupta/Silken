@@ -6,10 +6,15 @@ use platform::window::{Kind, Surface};
 use platform::{Interface, Rect, Result, h};
 use shell_core::apps::App;
 use shell_core::layout::{Metrics, Rest};
+use shell_core::pixels::ROOM;
 use shell_core::settings::Edge;
 use std::collections::HashMap;
+use ui::glass::rounded;
 use ui::motion::{fade, follow, ms, slide, spring, v2, v3};
-use ui::{Glass, Theme};
+use ui::{Glass, Theme, paint};
+
+/// How much larger the icon under the pointer is.
+pub const GROWN: f32 = 0.5;
 
 /// How far a point at `x` moves away from the pointer. `P.p` is the pointer and
 /// `P.h` runs from 0 (at rest) to 1 (magnified). Mirrors `layout::magnify`.
@@ -51,7 +56,7 @@ impl Visuals {
         let scene = g.scene(&surface)?;
         let body = g.comp.CreateContainerVisual()?;
         scene.root.Children()?.InsertAtTop(&body)?;
-        let glass = Glass::new(g, t, 22. * scale, scale)?;
+        let glass = Glass::new(g, t, t.radius.large * scale, scale)?;
         body.Children()?.InsertAtBottom(&glass.root)?;
         let p = g.comp.CreatePropertySet()?;
         for (n, v) in [(h!("p"), 0.), (h!("h"), 0.), (h!("a"), 0.), (h!("b"), 0.)] { p.InsertScalar(n, v)? }
@@ -88,7 +93,11 @@ impl Visuals {
     /// The window's size as something formulas can read.
     fn frame(&self) -> Result<CompositionObject> { self.body.cast() }
 
-    fn anchor(&self) -> platform::Vector2 { match self.edge { Edge::Bottom => v2(0.5, 1.), Edge::Left => v2(0., 0.5), Edge::Right => v2(1., 0.5) } }
+    fn anchor(&self) -> platform::Vector2 { self.anchor_in(0.) }
+    /// The middle of the side towards the screen edge, `inset` inside a picture. As a share of its size.
+    fn anchor_in(&self, inset: f32) -> platform::Vector2 { match self.edge { Edge::Bottom => v2(0.5, 1. - inset), Edge::Left => v2(inset, 0.5), Edge::Right => v2(1. - inset, 0.5) } }
+    /// Icons are drawn at their largest size, then scaled down. Their shadow needs some room.
+    pub fn picture_size(m: &Metrics) -> u32 { (m.icon * (1. + GROWN) * ROOM).round() as u32 }
 
     /// Puts every icon in its place, and returns the apps whose pictures are missing.
     #[allow(clippy::too_many_arguments)]
@@ -113,8 +122,8 @@ impl Visuals {
             follow(c, &self.glass.root, "Offset", &offset, &o, &n)?;
             follow(c, &self.glass.root, "Size", &size, &o, &n)?;
         }
-        spring(c, &self.p, "a", origin, 60, animate)?;
-        spring(c, &self.p, "b", origin + rest.length, 60, animate)?;
+        spring(c, &self.p, "a", origin, t.time.spring, animate)?;
+        spring(c, &self.p, "b", origin + rest.length, t.time.spring, animate)?;
 
         for l in self.lines.drain(..) { self.body.Children()?.Remove(&l)? }
         let keys: Vec<&str> = apps.iter().flatten().map(|a| a.key.as_str()).collect();
@@ -125,15 +134,15 @@ impl Visuals {
             self.body.Children()?.Remove(&i.mark)?;
         }
         let mut missing = vec![];
-        let big = (m.icon * 1.5).round();
+        let big = Self::picture_size(m);
         for (app, center) in apps.iter().zip(&rest.centers) {
             let at = origin + center;
             let Some(app) = app else {
                 let l = c.CreateSpriteVisual()?;
-                let long = m.icon * 0.7;
+                let long = m.icon * 0.66;
                 l.SetSize(if edge == Edge::Bottom { v2(self.scale.round(), long) } else { v2(long, self.scale.round()) })?;
                 l.SetAnchorPoint(v2(0.5, 0.5))?;
-                l.SetBrush(&g.solid([t.text2[0], t.text2[1], t.text2[2], 0.35])?)?;
+                l.SetBrush(&g.solid([t.text2[0], t.text2[1], t.text2[2], if t.contrast { 1. } else { 0.3 }])?)?;
                 l.Properties()?.InsertScalar(h!("c"), at)?;
                 self.stick(g, &l, &shifted("I.c"), margin + m.thickness() / 2., Some(&l.cast()?))?;
                 self.body.Children()?.InsertAbove(&l, &self.glass.root)?;
@@ -147,28 +156,22 @@ impl Visuals {
                 root.Children()?.InsertAtTop(&picture)?;
                 root.Properties()?.InsertScalar(h!("c"), at)?;
                 let mark = c.CreateContainerVisual()?;
-                let clip = c.CreateRectangleClip()?;
-                let r = v2(2. * self.scale, 2. * self.scale);
-                clip.SetTopLeftRadius(r)?; clip.SetTopRightRadius(r)?; clip.SetBottomLeftRadius(r)?; clip.SetBottomRightRadius(r)?;
-                let me = mark.cast::<CompositionObject>()?;
-                follow(c, &clip, "Right", "v.Size.X", &[("v", &me)], &[])?;
-                follow(c, &clip, "Bottom", "v.Size.Y", &[("v", &me)], &[])?;
-                mark.SetClip(&clip)?;
+                mark.SetClip(&rounded(c, &mark.cast()?, t.mark[1] / 2. * self.scale)?)?;
                 mark.SetAnchorPoint(v2(0.5, 0.5))?;
                 mark.SetOpacity(0.)?;
                 let mark_props = c.CreatePropertySet()?;
-                mark_props.InsertScalar(h!("w"), 5. * self.scale)?;
+                mark_props.InsertScalar(h!("w"), t.mark[2] * self.scale)?;
                 self.body.Children()?.InsertAbove(&root, &self.glass.root)?;
                 self.body.Children()?.InsertAbove(&mark, &self.glass.root)?;
                 if animate { root.SetOpacity(0.)?; fade(c, &root.cast()?, 1., 180)? }
                 self.icons.insert(app.key.clone(), Icon { root, picture, mark, mark_props, pixels: 0, state: None });
             }
             let i = &self.icons[&app.key];
-            if i.pixels != big as u32 { missing.push(app.clone()) }
+            if i.pixels != big { missing.push(app.clone()) }
             if changed || fresh {
                 // The root is a point on the icon's inner edge, so scaling grows it away from the screen edge.
-                i.picture.SetSize(v2(m.icon, m.icon))?;
-                i.picture.SetAnchorPoint(self.anchor())?;
+                i.picture.SetSize(v2(m.icon * ROOM, m.icon * ROOM))?;
+                i.picture.SetAnchorPoint(self.anchor_in((1. - 1. / ROOM) / 2.))?;
                 self.stick(g, &i.root, &shifted("I.c"), margin + m.pad + 1., Some(&i.root))?;
                 let (p, own) = (self.p.cast::<CompositionObject>()?, i.root.Properties()?.cast::<CompositionObject>()?);
                 let s = scaled("I.c");
@@ -176,9 +179,9 @@ impl Visuals {
                 self.stick(g, &i.mark, &shifted("I.c"), margin + 4. * self.scale, Some(&i.root))?;
                 let w = i.mark_props.cast::<CompositionObject>()?;
                 let size = if edge == Edge::Bottom { "Vector2(W.w, H4)" } else { "Vector2(H4, W.w)" };
-                follow(c, &i.mark, "Size", size, &[("W", &w)], &[("H4", 4. * self.scale)])?;
+                follow(c, &i.mark, "Size", size, &[("W", &w)], &[("H4", t.mark[1] * self.scale)])?;
             }
-            spring(c, &i.root.Properties()?, "c", at, 60, animate && !fresh)?;
+            spring(c, &i.root.Properties()?, "c", at, t.time.spring, animate && !fresh)?;
         }
         self.ready = true;
         Ok(missing)
@@ -193,14 +196,14 @@ impl Visuals {
         let s = self.scale;
         let Some(i) = self.icons.get_mut(key) else { return Ok(()) };
         if i.state == Some((run, active)) { return Ok(()) }
-        if run && i.state.is_some_and(|o| !o.0) { slide(&g.comp, &i.picture.cast()?, v3(0., 0.), 200, t.animate)? }
+        if run && i.state.is_some_and(|o| !o.0) { slide(&g.comp, &i.picture.cast()?, v3(0., 0.), t.time.travel, t.animate)? }
         i.state = Some((run, active));
         let fill = g.comp.CreateSpriteVisual()?;
         fill.SetRelativeSizeAdjustment(v2(1., 1.))?;
         fill.SetBrush(&g.solid(if active { t.accent } else { t.text2 })?)?;
         i.mark.Children()?.RemoveAll()?;
         i.mark.Children()?.InsertAtTop(&fill)?;
-        spring(&g.comp, &i.mark_props, "w", if active { 18. } else { 5. } * s, 50, t.animate)?;
+        spring(&g.comp, &i.mark_props, "w", if active { t.mark[0] } else { t.mark[2] } * s, t.time.spring, t.animate)?;
         fade(&g.comp, &i.mark.cast()?, if run { 1. } else { 0. }, 150)
     }
 
@@ -209,7 +212,7 @@ impl Visuals {
         if let Some(x) = at { self.p.InsertScalar(h!("p"), x)? }
         if self.magnified != at.is_some() {
             self.magnified = at.is_some();
-            spring(&g.comp, &self.p, "h", if self.magnified { 1. } else { 0. }, 45, t.animate)?;
+            spring(&g.comp, &self.p, "h", if self.magnified { 1. } else { 0. }, t.time.spring, t.animate)?;
         }
         Ok(())
     }
@@ -225,7 +228,19 @@ impl Visuals {
 
     /// Eases an icon's resting place to `at`.
     pub fn nudge(&self, g: &Gfx, t: &Theme, key: &str, at: f32) -> Result<()> {
-        self.icons.get(key).map_or(Ok(()), |i| spring(&g.comp, &i.root.Properties()?, "c", at, 50, t.animate))
+        self.icons.get(key).map_or(Ok(()), |i| spring(&g.comp, &i.root.Properties()?, "c", at, t.time.spring, t.animate))
+    }
+
+    /// An icon gives way a little while it is pressed.
+    pub fn press(&self, g: &Gfx, t: &Theme, key: &str, down: bool) -> Result<()> {
+        let Some(i) = self.icons.get(key).filter(|_| t.animate) else { return Ok(()) };
+        let half = self.metrics.icon * ROOM / 2.;
+        i.picture.SetCenterPoint(v3(half, half))?;
+        let a = g.comp.CreateVector3KeyFrameAnimation()?;
+        let to = if down { 0.92 } else { 1. };
+        a.InsertKeyFrame(1., platform::Vector3 { X: to, Y: to, Z: 1. })?;
+        a.SetDuration(ms(t.time.quick))?;
+        i.picture.StartAnimation(h!("Scale"), &a)
     }
 
     pub fn bounce(&self, g: &Gfx, t: &Theme, key: &str) -> Result<()> {
@@ -246,20 +261,21 @@ impl Visuals {
     /// Shows `text` beside its icon.
     pub fn label(&self, g: &Gfx, t: &Theme, app: Option<&App>, text: &str) -> Result<()> {
         let v = self.label.cast::<Visual>()?;
-        let Some(icon) = app.and_then(|a| self.icons.get(&a.key)) else { return fade(&g.comp, &v, 0., 80) };
+        let Some(icon) = app.and_then(|a| self.icons.get(&a.key)) else { return fade(&g.comp, &v, 0., t.time.quick) };
         let s = self.scale;
-        let w = (g.text_width(text, Font::Text, 13. * s) + 22. * s).min(290. * s).ceil();
+        let px = t.size.body * s;
+        let w = (g.text_width(text, Font::Bold, px) + 22. * s).min(290. * s).ceil();
         let high = 28. * s;
         self.label.SetSize(v2(w, high))?;
         self.label.SetAnchorPoint(self.anchor())?;
         self.label.SetBrush(&g.draw(w, high, |c| {
-            c.fill([0., 0., w, high], 8. * s, t.solid)?;
-            c.stroke([0.5, 0.5, w - 1., high - 1.], 8. * s, 1., t.fill)?;
-            c.text(text, Font::Text, 13. * s, [11. * s, 0., w - 20. * s, high], Align::Left, t.text)
+            c.fill([0., 0., w, high], t.radius.small * s, t.solid)?;
+            paint::outline(c, [0., 0., w, high], t.radius.small * s, 1., t.line)?;
+            c.text(text, Font::Bold, px, [11. * s, 0., w - 20. * s, high], Align::Left, t.text)
         })?)?;
         let away = 8. * s + self.metrics.pad + self.metrics.icon * (1. + self.metrics.amp) + 8. * s;
         self.stick(g, &self.label, &shifted("I.c"), away, Some(&icon.root))?;
-        fade(&g.comp, &v, 1., 80)
+        fade(&g.comp, &v, 1., t.time.quick)
     }
 
     /// Keyboard focus ring.
@@ -270,7 +286,7 @@ impl Visuals {
         let (s, d) = (self.scale, self.metrics.icon + 8. * self.scale);
         self.ring.SetSize(v2(d, d))?;
         self.ring.SetAnchorPoint(self.anchor())?;
-        self.ring.SetBrush(&g.draw(d, d, |c| c.stroke([1.5 * s, 1.5 * s, d - 3. * s, d - 3. * s], 12. * s, 2. * s, t.text))?)?;
+        self.ring.SetBrush(&g.draw(d, d, |c| paint::ring(c, t, [0., 0., d, d], t.radius.medium * s, s))?)?;
         self.stick(g, &self.ring, &shifted("I.c"), 8. * s + self.metrics.pad + 1. - 4. * s, Some(&icon.root))?;
         self.ring.SetIsVisible(true)
     }
@@ -279,6 +295,6 @@ impl Visuals {
     pub fn tuck(&self, g: &Gfx, t: &Theme, away: bool, animate: bool) -> Result<()> {
         let d = if away { self.metrics.thickness() + 34. * self.scale } else { 0. };
         let to = match self.edge { Edge::Bottom => v3(0., d), Edge::Left => v3(-d, 0.), Edge::Right => v3(d, 0.) };
-        slide(&g.comp, &self.body.cast()?, to, 200, animate && t.animate)
+        slide(&g.comp, &self.body.cast()?, to, t.time.travel, animate && t.animate)
     }
 }

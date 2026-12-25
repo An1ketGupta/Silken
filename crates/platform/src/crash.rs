@@ -3,6 +3,7 @@ use std::sync::OnceLock;
 use windows::Win32::Foundation::{EXCEPTION_BREAKPOINT, HMODULE};
 use windows::Win32::System::Diagnostics::Debug::*;
 use windows::Win32::System::LibraryLoader::*;
+use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 use windows::core::PCWSTR;
 
 /// An address as `module+offset`, which means the same on every PC. Only the file's name, never its folder.
@@ -29,7 +30,8 @@ pub fn stack() -> Vec<String> {
 type Told = Box<dyn Fn(&str, Vec<String>) + Send + Sync>;
 static TOLD: OnceLock<Told> = OnceLock::new();
 
-/// Calls `f` for faults that aren't Rust panics, such as one inside a Windows component. Windows then goes on as usual.
+/// Calls `f` for faults that aren't Rust panics, such as one inside a Windows component, then ends the process at once.
+/// Windows would first spend 10 to 17 seconds on a report of its own, with our pieces frozen on the screen.
 pub fn watch(f: impl Fn(&str, Vec<String>) + Send + Sync + 'static) {
     unsafe extern "system" fn fault(e: *const EXCEPTION_POINTERS) -> i32 {
         if let (Some(e), Some(f)) = (unsafe { e.as_ref().and_then(|e| e.ExceptionRecord.as_ref()) }, TOLD.get()) && e.ExceptionCode != EXCEPTION_BREAKPOINT {
@@ -37,6 +39,7 @@ pub fn watch(f: impl Fn(&str, Vec<String>) + Send + Sync + 'static) {
             let mut s = stack();
             if let Some(p) = place(e.ExceptionAddress as usize) { if let Some(i) = s.iter().position(|x| *x == p) { s.drain(..i); } else { s.insert(0, p) } }
             f(&format!("fault {:x}", e.ExceptionCode.0), s);
+            unsafe { let _ = TerminateProcess(GetCurrentProcess(), e.ExceptionCode.0 as u32); }
         }
         EXCEPTION_CONTINUE_SEARCH
     }

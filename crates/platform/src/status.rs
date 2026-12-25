@@ -3,7 +3,8 @@
 use crate::brightness::Screen;
 use crate::events::{Event, post};
 use crate::radio::{Air, Radio, Radios};
-use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, mpsc::{RecvTimeoutError, Sender, channel}};
+use std::cell::RefCell;
 use std::time::{Duration, Instant};
 use windows::Foundation::{EventHandler, TypedEventHandler};
 use windows::Media::Control::*;
@@ -11,7 +12,7 @@ use windows::Networking::Connectivity::*;
 use windows::System::Power::*;
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::{Endpoints::*, *};
-use windows::Win32::System::Com::*;
+use windows::Win32::System::{Com::*, WinRT::CreateStreamOverRandomAccessStream};
 use windows::core::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,8 +21,15 @@ pub enum Network { Offline, Wired, Wifi { bars: u8 } }
 pub struct Battery { pub percent: u8, pub plugged_in: bool }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Volume { pub percent: u8, pub muted: bool }
+/// The picture of an album or video, square, as premultiplied BGRA pixels.
+#[derive(PartialEq, Eq)]
+pub struct Cover { pub size: u32, pub pixels: Vec<u8> }
+impl std::fmt::Debug for Cover { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { write!(f, "Cover({})", self.size) } }
+/// Large enough for the Control Center at 200% scaling.
+const COVER: u32 = 96;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Media { pub title: String, pub artist: String, pub playing: bool, /** Whether the player can skip. */ pub previous: bool, pub next: bool }
+pub struct Media { pub title: String, pub artist: String, pub playing: bool, /** Whether the player can skip. */ pub previous: bool, pub next: bool, pub cover: Option<Arc<Cover>> }
 
 /// Radios and brightness are None when this PC lacks them, or while [`Watch::controls`] is off.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,7 +98,7 @@ impl Speaker {
 impl Drop for Speaker { fn drop(&mut self) { unsafe { let _ = self.volume.UnregisterControlChangeNotify(&self.callback); } } }
 
 type Session = GlobalSystemMediaTransportControlsSession;
-struct Player { session: Session, tokens: (i64, i64) }
+struct Player { session: Session, tokens: (i64, i64), cover: RefCell<Option<Arc<Cover>>>, /** The cover may have changed, or come later than the title. */ look: RefCell<bool> }
 impl Player {
     fn new(m: &GlobalSystemMediaTransportControlsSessionManager, tx: &Sender<Ask>) -> Result<Self> {
         let session = m.GetCurrentSession()?;
@@ -99,7 +107,20 @@ impl Player {
             session.MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| { let _ = a.send(Ask::Track); Ok(()) }))?,
             session.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| { let _ = b.send(Ask::Track); Ok(()) }))?,
         );
-        Ok(Self { session, tokens })
+        Ok(Self { session, tokens, cover: RefCell::default(), look: RefCell::new(true) })
+    }
+    /// Reads the cover again at the next chance.
+    fn look_again(&self) { *self.look.borrow_mut() = true }
+    fn cover(&self, p: &GlobalSystemMediaTransportControlsSessionMediaProperties) -> Option<Arc<Cover>> {
+        if self.look.replace(false) {
+            let read = || -> Result<Vec<u8>> {
+                let s = p.Thumbnail()?.OpenReadAsync()?.join()?;
+                crate::picture::decode(&unsafe { CreateStreamOverRandomAccessStream::<_, IStream>(&s)? }, (COVER, COVER))
+            };
+            let new = read().ok().map(|pixels| Arc::new(Cover { size: COVER, pixels }));
+            if new != *self.cover.borrow() { *self.cover.borrow_mut() = new }
+        }
+        self.cover.borrow().clone()
     }
     fn read(&self) -> Option<Media> {
         let p = self.session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
@@ -109,7 +130,7 @@ impl Player {
         let (previous, next) = info.Controls().map_or((false, false), |c| (c.IsPreviousEnabled().unwrap_or(false), c.IsNextEnabled().unwrap_or(false)));
         let playing = state == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
         let paused = state == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Paused;
-        (!title.is_empty() && (playing || paused)).then(|| Media { title, artist: p.Artist().unwrap_or_default().to_string(), playing, previous, next })
+        (!title.is_empty() && (playing || paused)).then(|| Media { title, artist: p.Artist().unwrap_or_default().to_string(), playing, previous, next, cover: self.cover(&p) })
     }
 }
 impl Drop for Player {
@@ -189,6 +210,7 @@ impl Watch {
                         Ok(a) => a,
                         Err(RecvTimeoutError::Timeout) => {
                             looks += 1;
+                            if let Some(p) = &player { p.look_again() }
                             if player.is_none() && (bar || open) { player = manager.as_ref().and_then(|m| Player::new(m, &own).ok()) }
                             continue;
                         }
@@ -201,7 +223,7 @@ impl Watch {
                 for a in std::iter::once(first).chain(rx.try_iter()) {
                     match a {
                         Ask::Refresh => {}
-                        Ask::Track => looks = 0,
+                        Ask::Track => { looks = 0; if let Some(p) = &player { p.look_again() } }
                         Ask::Resend => last = None,
                         Ask::Media(_) | Ask::Open(_) => {
                             let had = bar || open;

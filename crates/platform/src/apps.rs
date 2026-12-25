@@ -72,6 +72,22 @@ pub fn fullscreen_on(monitor: Rect) -> bool {
     }
 }
 
+/// Whether a window that isn't minimised reaches into this area.
+pub fn covered(area: Rect) -> bool {
+    windows().into_iter().any(|h| unsafe {
+        if !is_app_window(h) || IsIconic(h).as_bool() { return false }
+        // Without the invisible border that Windows adds for resizing.
+        let mut r = RECT::default();
+        DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, size_of::<RECT>() as u32).is_ok() && r.left < area.right && r.right > area.left && r.top < area.bottom && r.bottom > area.top
+    })
+}
+fn windows() -> Vec<HWND> {
+    extern "system" fn each(h: HWND, out: LPARAM) -> BOOL { unsafe { (*(out.0 as *mut Vec<HWND>)).push(h) } true.into() }
+    let mut all: Vec<HWND> = vec![];
+    unsafe { let _ = EnumWindows(Some(each), LPARAM(&mut all as *mut _ as isize)); }
+    all
+}
+
 fn class(h: HWND) -> String {
     let mut b = [0u16; 128];
     let n = unsafe { GetClassNameW(h, &mut b) } as usize;
@@ -98,9 +114,7 @@ pub struct Known(HashMap<Handle, (u32, App)>);
 
 impl Known {
     pub fn list(&mut self) -> Vec<Window> {
-        extern "system" fn each(h: HWND, out: LPARAM) -> BOOL { unsafe { (*(out.0 as *mut Vec<HWND>)).push(h) } true.into() }
-        let mut all: Vec<HWND> = vec![];
-        unsafe { let _ = EnumWindows(Some(each), LPARAM(&mut all as *mut _ as isize)); }
+        let mut all = windows();
         all.retain(|h| is_app_window(*h));
         self.0.retain(|k, _| all.iter().any(|h| h.0 as Handle == *k));
         all.into_iter().filter_map(|h| {
@@ -256,6 +270,23 @@ pub fn recycle_bin() -> App { App { key: "recycle-bin".into(), name: "Recycle Bi
 #[cfg(test)]
 mod tests {
     use super::{arguments, premultiply};
+    /// Where the time goes until the dock has its icons. Run it with: cargo test --profile fast -p platform icons -- --ignored --nocapture
+    #[test]
+    #[ignore = "measures, and depends on the PC"]
+    fn live_icons() {
+        use shell_core::{apps::App, pixels::{Dress, dress}};
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
+        let how = Dress { tile: Some([[58, 63, 71], [40, 44, 51]]), shadow: 0.3 };
+        for (id, exe) in [(Some("Microsoft.Windows.Explorer"), None), (Some("MSEdge"), None), (Some("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"), None), (None, Some(r"C:\Windows\System32\charmap.exe")), (None, Some(r"C:\Windows\System32\dialer.exe"))] {
+            for from in [104, 208] {
+                let (a, t) = (App::new("test", id, exe), std::time::Instant::now());
+                let px = super::icon(&a, from);
+                let got = t.elapsed();
+                if let Some(px) = &px { dress(px, from as usize, 104, &how); }
+                println!("{from} px, found {}: {:.0?} to fetch, {:.0?} to dress", px.is_some(), got, t.elapsed() - got);
+            }
+        }
+    }
     #[test]
     fn paths_with_spaces_stay_whole() {
         assert_eq!(arguments(&["C:\\My notes.txt".into(), "D:\\".into()]), r#""C:\My notes.txt" "D:\\""#);

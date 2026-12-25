@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 mod content;
 
-use content::{Held, Item, Look, Part, THUMB, WIDTH, layout, level, track};
+use content::{Held, Item, Look, NUMBER, Part, WIDTH, layout, level, track};
 use platform::access::{Access, Control, Role};
 use platform::comp::*;
 use platform::gfx::{Align, Canvas, Font, Gfx, Rgba, Scene};
@@ -18,7 +18,7 @@ use shell_core::panel::{step, value_at};
 use shell_core::pointer::Pointer;
 use std::rc::Rc;
 use ui::motion::{appear, fade, v2, v3};
-use ui::{Glass, Theme};
+use ui::{Glass, Theme, glass::ROOM as SHADE, paint};
 
 const TIMER_SETTLE: usize = 40;
 const TIMER_GONE: usize = 41;
@@ -27,7 +27,7 @@ pub const HOTKEY: i32 = 4;
 /// Distance from the edges of the screen.
 const MARGIN: f32 = 8.;
 /// Room for the shadow: left, top, right, bottom. Small at the top, so the bar above stays clickable.
-const ROOM: [f32; 4] = [20., 8., 8., 20.];
+const ROOM: [f32; 4] = [SHADE, 8., 8., SHADE];
 /// How much one key press or wheel notch moves a slider.
 const STEP: i32 = 2;
 
@@ -93,7 +93,7 @@ impl ControlCenter {
         p.fill(&self.g, &self.theme, items, height)?;
         if place.keyboard { let first = p.items.iter().find(|i| i.active()).map(|i| i.part); p.light(&self.g, &self.theme, first, true)? }
         let s = place.monitor.scale;
-        appear(&self.g.comp, &p.scene.root.cast()?, ((ROOM[0] + WIDTH) * s, ROOM[1] * s), self.theme.animate)?;
+        appear(&self.g.comp, &p.scene.root.cast()?, ((ROOM[0] + WIDTH) * s, ROOM[1] * s), &self.theme)?;
         p.surface.show(true);
         p.surface.activate();
         self.panel = Some(p);
@@ -106,9 +106,9 @@ impl ControlCenter {
         (self.held, self.wheel) = (None, 0.);
         if give_back && p.place.back != 0 && !apps::minimized(p.place.back) { apps::focus(p.place.back) }
         if self.theme.animate {
-            fade(&self.g.comp, &p.scene.root.cast()?, 0., 110)?;
+            fade(&self.g.comp, &p.scene.root.cast()?, 0., self.theme.time.close)?;
             self.closing = Some(p);
-            timer(self.control, TIMER_GONE, 120);
+            timer(self.control, TIMER_GONE, self.theme.time.close + 10);
         }
         Ok(())
     }
@@ -147,18 +147,19 @@ impl ControlCenter {
                 // The panel may open under a resting pointer. Only real movement takes over from the keyboard.
                 None => if p.pointer.moved(*x, *y) { let at = p.at(*x, *y); p.light(&g, &t, at, false)? },
             },
-            Event::Leave { .. } => if p.drag.is_none() { p.pressed = None; p.light(&g, &t, None, false)? },
+            Event::Leave { .. } => if p.drag.is_none() { p.push(&g, &t, None)?; p.light(&g, &t, None, false)? },
             Event::Down { x, y, .. } => {
                 let at = p.at(*x, *y);
                 p.light(&g, &t, at, false)?;
                 match at {
                     Some(part) if matches!(part, Part::Volume | Part::Brightness) => { p.drag = Some(part); let v = p.value(part, *x); self.choose(part, v)? }
-                    _ => p.pressed = at,
+                    _ => p.push(&g, &t, at)?,
                 }
             }
             Event::Up { x, y, .. } => {
                 if p.drag.take().is_some() { timer(self.control, TIMER_SETTLE, 700); return Ok(()) }
-                let (at, was) = (p.at(*x, *y), p.pressed.take());
+                let (at, was) = (p.at(*x, *y), p.pressed);
+                p.push(&g, &t, None)?;
                 if let Some(part) = at.filter(|_| at == was) { self.press(part)? }
             }
             Event::Wheel { by, .. } => if let Some(part) = p.lit {
@@ -244,7 +245,7 @@ impl Panel {
         let surface = Surface::new(Kind::Popup, "Control Center")?;
         let access = Access::new(&surface);
         let scene = g.scene(&surface)?;
-        let glass = Glass::new(g, t, 22. * s, s)?;
+        let glass = Glass::new(g, t, t.radius.large * s, s)?;
         scene.root.Children()?.InsertAtTop(&glass.root)?;
         let glow = g.comp.CreateSpriteVisual()?;
         glow.SetIsVisible(false)?;
@@ -261,7 +262,7 @@ impl Panel {
             self.items = items;
         } else {
             // Something appeared or went away, such as a track, so everything may have moved.
-            let r = self.place.monitor.rect;
+            let r = self.place.monitor.free;
             let (w, h) = ((WIDTH * s).round(), (height * s).round());
             let [left, top, right, bottom] = ROOM.map(|e| (e * s).round());
             let (x, y) = (r.right - (MARGIN * s).round() as i32 - w as i32, r.top + (self.place.top * s).round() as i32);
@@ -308,28 +309,37 @@ impl Panel {
         self.light(g, t, Some(all[(at + by).rem_euclid(n) as usize]), true)
     }
 
+    /// Shows which button is held down.
+    fn push(&mut self, g: &Gfx, t: &Theme, on: Option<Part>) -> Result<()> {
+        if std::mem::replace(&mut self.pressed, on) == on { return Ok(()) }
+        self.shine(g, t)
+    }
+
     fn light(&mut self, g: &Gfx, t: &Theme, to: Option<Part>, keyboard: bool) -> Result<()> {
         if to == self.lit && keyboard == self.keyboard { return Ok(()) }
         let told = self.keyboard || keyboard;
         (self.lit, self.keyboard) = (to, keyboard);
+        self.shine(g, t)?;
+        if told { self.tell() }
+        Ok(())
+    }
+
+    fn shine(&self, g: &Gfx, t: &Theme) -> Result<()> {
+        let (to, keyboard) = (self.lit, self.keyboard);
         let item = to.and_then(|p| self.items.iter().find(|i| i.part == p));
-        // A slider under the pointer needs no highlight; its thumb is enough.
+        // A slider under the pointer needs no highlight; its handle is enough.
         let item = item.filter(|i| keyboard || !matches!(i.look, Look::Slider(_)));
         self.glow.SetIsVisible(item.is_some())?;
         if let Some(i) = item {
             let s = self.place.monitor.scale;
             let [l, top, w, h] = i.area.map(|n| (n * s).round());
-            let r = if h < 40. * s { 10. } else { 14. } * s;
+            let r = match i.look { Look::Round(_) => h / 2., Look::Icon(_) if w == h => h / 2., Look::Tile { .. } | Look::Cap(..) | Look::Slider(_) => t.radius.medium * s, _ => t.radius.small * s };
             self.glow.SetOffset(v3(l, top))?;
             self.glow.SetSize(v2(w, h))?;
             self.glow.SetBrush(&g.draw(w, h, |c| {
-                if keyboard { c.stroke([s, s, w - 2. * s, h - 2. * s], r - s, 2. * s, t.text) }
-                // High contrast uses solid colours, which would cover the text.
-                else if solid(t) { c.stroke([s, s, w - 2. * s, h - 2. * s], r - s, 2. * s, t.accent) }
-                else { c.fill([0., 0., w, h], r, faint(t.fill, 0.7)) }
+                if keyboard { paint::ring(c, t, [0., 0., w, h], r, s) } else { paint::lit(c, t, [0., 0., w, h], r, self.pressed == to, s) }
             })?)?;
         }
-        if told { self.tell() }
         Ok(())
     }
 
@@ -344,49 +354,63 @@ impl Panel {
     }
 }
 
-/// High contrast, where fills are solid colours.
-fn solid(t: &Theme) -> bool { t.fill[3] == 1. }
 fn faint(c: Rgba, by: f32) -> Rgba { [c[0], c[1], c[2], c[3] * by] }
 /// Background of a tile. Lighter than other fills, so text on it stays readable.
 fn card(t: &Theme) -> Rgba { faint(t.fill, 0.6) }
 
 fn draw(g: &Gfx, t: &Theme, i: &Item, s: f32) -> Result<CompositionSurfaceBrush> {
     let [_, _, w, h] = i.area.map(|n| (n * s).round());
-    let ink = if i.disabled { faint(t.text, 0.4) } else { t.text };
-    // Small text keeps the main colour: the secondary one is too pale over a bright wallpaper.
-    let line = |c: &Canvas, text: &str, font: Font, px: f32, x: f32, y: f32, wide: f32, high: f32| c.text(text, font, px * s, [x * s, y * s, wide, high * s], Align::Left, ink);
+    let (r, all) = (t.radius.medium * s, [0., 0., w, h]);
+    let (ink, ink2) = if i.disabled { (faint(t.text, 0.4), faint(t.text2, 0.5)) } else { (t.text, t.text2) };
+    let line = |c: &Canvas, text: &str, font: Font, px: f32, [x, y, wide, high]: [f32; 4], ink| c.text(text, font, px * s, [x * s, y * s, wide, high * s], Align::Left, ink);
+    // Two lines, or one in the middle.
+    let lines = |c: &Canvas, x: f32, wide: f32, a: &str, b: &str| {
+        let mid = i.area[3] / 2.;
+        if b.is_empty() { return line(c, a, Font::Bold, t.size.body, [x, 0., wide, i.area[3]], ink) }
+        line(c, a, Font::Bold, t.size.body, [x, mid - 18., wide, 18.], ink)?;
+        line(c, b, Font::Text, t.size.small, [x, mid + 0.5, wide, 17.], ink2)
+    };
     g.draw(w, h, |c| match &i.look {
-        Look::Card => if solid(t) { c.stroke([0.5, 0.5, w - 1., h - 1.], 14. * s, 1., t.edge) } else { c.fill([0., 0., w, h], 14. * s, card(t)) },
-        Look::Icon(icon) => c.text(icon, Font::Icon, if w < 30. * s && h > 40. * s { 10. } else { 16. } * s, [0., 0., w, h], Align::Center, ink),
+        Look::Card => paint::soft(c, t, all, r, card(t), 1.),
+        Look::Icon(icon) => {
+            let arrow = w < 30. * s;
+            c.text(icon, Font::Icon, if arrow { 10. } else { 15. } * s, all, Align::Center, if arrow { ink2 } else { ink })
+        }
+        Look::Round(icon) => {
+            c.fill(all, h / 2., ink)?;
+            c.text(icon, Font::Icon, 15. * s, all, Align::Center, t.solid)
+        }
+        Look::Cover(p) => match p {
+            Some(p) => c.picture(&p.pixels, p.size, [0., 0., w], t.radius.small * s),
+            None => { paint::soft(c, t, all, t.radius.small * s, t.fill, s)?; c.text("\u{E8D6}", Font::Icon, 20. * s, all, Align::Center, ink) }
+        },
         Look::Tile { icon, name, detail, on } => {
-            let b = [10. * s, 11. * s, 34. * s, 34. * s];
-            if *on { c.fill(b, 10. * s, t.accent)? } else if solid(t) { c.stroke(b, 10. * s, 1., t.edge)? } else { c.fill(b, 10. * s, card(t))? }
+            let d = (36. * s).round();
+            let b = [11. * s, ((h - d) / 2.).round(), d, d];
+            if *on { c.fill(b, d / 2., t.accent)? } else { paint::soft(c, t, b, d / 2., t.fill, s)? }
             c.text(icon, Font::Icon, 16. * s, b, Align::Center, if *on { t.on_accent } else { ink })?;
-            let wide = w - 54. * s;
-            line(c, name, Font::Bold, 13., 54., 10., wide, 18.)?;
-            line(c, detail, Font::Text, 12., 54., 28., wide, 17.)
+            lines(c, 58., w - 58. * s, name, detail)
+        }
+        // Both are one bar. Its round corners at the left belong to the first, and each cuts the other's end off.
+        Look::Cap(icon, muted) => {
+            let bar = [0., 0., w + 2. * r, h];
+            if *muted { paint::soft(c, t, bar, r, t.press, s)? } else { c.fill(bar, r, t.accent)? }
+            c.text(icon, Font::Icon, 16. * s, all, Align::Center, if *muted { ink } else { t.on_accent })
         }
         Look::Slider(v) => {
-            let (l, wide) = track([0., 0., i.area[2], 0.]);
-            let (l, wide, mid) = (l * s, wide * s, h / 2.);
-            let at = l + wide * *v as f32 / 100.;
-            let bar = |from: f32, to: f32| [from, mid - 4. * s, to - from, 8. * s];
-            if solid(t) { c.stroke(bar(l, l + wide), 4. * s, 1., t.edge)? } else { c.fill(bar(l, l + wide), 4. * s, t.fill)? }
-            if *v > 0 { c.fill(bar(l, at), 4. * s, t.accent)? }
-            let round = |c: &Canvas, d: f32, ink| c.fill([at - d / 2., mid - d / 2., d, d], d / 2., ink);
-            round(c, THUMB * s, t.text)?;
-            round(c, (THUMB - 3.) * s, t.solid)?;
-            round(c, (THUMB - 8.) * s, t.accent)?;
-            c.text(&v.to_string(), Font::Text, 12. * s, [w - 32. * s, 0., 30. * s, h], Align::Center, ink)
+            let (_, wide) = track([0., 0., i.area[2], 0.]);
+            let at = (wide * s * *v as f32 / 100.).round();
+            if *v > 0 {
+                let end = 4. * s;
+                c.fill([-2. * end, 0., at + 2. * end, h], end, t.accent)?;
+                if at > 12. * s { c.fill([at - 8. * s, h * 0.28, 3. * s, h * 0.44], 1.5 * s, faint(t.on_accent, 0.75))? }
+            }
+            c.text(&v.to_string(), Font::Bold, t.size.small * s, [w - NUMBER * s, 0., (NUMBER - 6.) * s, h], Align::Right, ink)
         }
-        Look::Track { title, artist } => {
-            if artist.is_empty() { return c.text(title, Font::Bold, 13. * s, [0., 0., w, h], Align::Left, ink) }
-            line(c, title, Font::Bold, 13., 0., 12., w, 18.)?;
-            line(c, artist, Font::Text, 12., 0., 30., w, 17.)
-        }
+        Look::Track { title, artist } => lines(c, 0., w, title, artist),
         Look::Link { icon, text } => {
-            c.text(icon, Font::Icon, 14. * s, [8. * s, 0., 20. * s, h], Align::Center, ink)?;
-            c.text(text, Font::Text, 12. * s, [34. * s, 0., w - 38. * s, h], Align::Left, ink)
+            c.text(icon, Font::Icon, 14. * s, [8. * s, 0., 20. * s, h], Align::Center, ink2)?;
+            c.text(text, Font::Text, t.size.small * s, [34. * s, 0., w - 38. * s, h], Align::Left, ink2)
         }
     })
 }
@@ -403,9 +427,12 @@ mod tests {
             let sys = System { dark, accent: [0, 120, 212], transparency: true, animations: true, energy_saver: false, contrast: None };
             let t = Theme::new(&sys, &Settings::default());
             let over = |top: Rgba, under: Rgba| { let m = |i: usize| top[i] * top[3] + under[i] * (1. - top[3]); [m(0), m(1), m(2), 1.] };
-            for wall in [[0., 0., 0., 1.], [1.; 4]] {
-                let c = ui::theme::contrast(t.text, over(card(&t), over(t.tint, wall)));
-                assert!(c >= 4.5, "dark={dark} wall={}: {c}", wall[0]);
+            for wall in 0..8 {
+                let back = t.mix.over([0, 1, 2].map(|i| (wall >> i & 1) as f32));
+                for ink in [t.text, t.text2] {
+                    let c = ui::theme::contrast(ink, over(card(&t), back));
+                    assert!(c >= 4.5, "dark={dark} wall={wall}: {c}");
+                }
             }
         }
     }
@@ -434,7 +461,7 @@ mod keyboard {
         show(&mut p, &radio);
         assert_eq!((p.lit, p.keyboard), (Some(Part::Wifi), true));
         // The track ends while its button has the keyboard.
-        show(&mut p, &Status { media: Some(Media { title: "A song".into(), artist: String::new(), playing: true, previous: true, next: true }), ..radio.clone() });
+        show(&mut p, &Status { media: Some(Media { title: "A song".into(), artist: String::new(), playing: true, previous: true, next: true, cover: None }), ..radio.clone() });
         p.light(&g, &t, Some(Part::Play), true).unwrap();
         show(&mut p, &radio);
         assert!(p.lit.is_some() && p.keyboard);
@@ -474,7 +501,7 @@ mod leaks {
             wifi: Some(Radio { on: true, ..Default::default() }), bluetooth: Some(Radio { on: n.is_multiple_of(2), ..Default::default() }),
             brightness: Some((n % 100) as u8), volume: Some(Volume { percent: (n * 7 % 100) as u8, muted: false }),
             // Comes and goes, so the panel also changes its height.
-            media: n.is_multiple_of(3).then(|| Media { title: "A song".into(), artist: "Someone".into(), playing: true, previous: true, next: true }),
+            media: n.is_multiple_of(3).then(|| Media { title: "A song".into(), artist: "Someone".into(), playing: true, previous: true, next: true, cover: None }),
             ..Default::default()
         };
         let fill = |p: &mut Panel, n: u32| { let (items, height) = layout(&state(n), None); p.fill(&g, &theme, items, height).unwrap() };

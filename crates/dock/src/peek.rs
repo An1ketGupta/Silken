@@ -7,8 +7,8 @@ use platform::window::{Kind, Surface};
 use platform::{Event, Interface, Rect, Result, WinId, apps};
 use shell_core::apps::Handle;
 use shell_core::layout::contain;
-use ui::motion::{fade, v2, v3};
-use ui::{Glass, Theme, menu::From};
+use ui::motion::{appear, v2, v3};
+use ui::{Glass, Theme, menu::From, paint};
 
 const PAD: f32 = 8.;
 const WIDE: f32 = 200.;
@@ -45,13 +45,13 @@ impl Peek {
         let surface = Surface::new(Kind::Panel, "Window previews")?;
         let access = Access::new(&surface);
         let scene = g.scene(&surface)?;
-        let glass = Glass::new(g, t, 14. * s, s)?;
+        let glass = Glass::low(g, t, t.radius.medium * s, s)?;
         glass.place(EDGE * s, EDGE * s, w, h)?;
         scene.root.Children()?.InsertAtTop(&glass.root)?;
         let glow = g.comp.CreateSpriteVisual()?;
         glow.SetIsVisible(false)?;
         glow.SetSize(v2(tw, th))?;
-        glow.SetBrush(&g.draw(tw, th, |c| if t.glass { c.fill([0., 0., tw, th], 8. * s, t.fill) } else { c.stroke([s, s, tw - 2. * s, th - 2. * s], 8. * s, 2. * s, t.accent) })?)?;
+        glow.SetBrush(&g.draw(tw, th, |c| paint::lit(c, t, [0., 0., tw, th], t.radius.small * s, false, s))?)?;
         scene.root.Children()?.InsertAtTop(&glow)?;
 
         let (mut tiles, mut thumbs, mut titles) = (vec![], vec![], vec![]);
@@ -63,9 +63,9 @@ impl Peek {
             let label = g.comp.CreateSpriteVisual()?;
             label.SetOffset(v3(l, top + HIGH * s))?;
             label.SetSize(v2(tw, TITLE * s))?;
-            let wide = g.text_width(&title, Font::Text, 12. * s);
+            let wide = g.text_width(&title, Font::Text, t.size.small * s);
             let align = if wide > tw - 16. * s { Align::Left } else { Align::Center };
-            label.SetBrush(&g.draw(tw, TITLE * s, |c| c.text(&title, Font::Text, 12. * s, [8. * s, 0., tw - 16. * s, TITLE * s], align, t.text))?)?;
+            label.SetBrush(&g.draw(tw, TITLE * s, |c| c.text(&title, Font::Text, t.size.small * s, [8. * s, 0., tw - 16. * s, TITLE * s], align, t.text))?)?;
             scene.root.Children()?.InsertAtTop(&label)?;
 
             let inner = 6. * s;
@@ -95,7 +95,7 @@ impl Peek {
         let left = left.clamp(bounds.left + 8, (bounds.right - wi - 8).max(bounds.left + 8));
         let top = top.clamp(bounds.top + 8, (bounds.bottom - hi - 8).max(bounds.top + 8));
         surface.place(Rect::new(left - e, top - e, left + wi + e, top + hi + e));
-        if t.animate { scene.root.SetOpacity(0.)?; fade(&g.comp, &scene.root.cast()?, 1., 120)? }
+        appear(&g.comp, &scene.root.cast()?, ((x - left + e) as f32, (y - top + e) as f32), t)?;
         surface.show(true);
         let mut me = Self { _thumbs: thumbs, access, _scene: scene, surface, windows, titles, tiles, glow };
         me.tell(name);

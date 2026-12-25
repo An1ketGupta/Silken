@@ -1,4 +1,4 @@
-use crate::{Glass, Theme, motion::{fade, v2, v3}};
+use crate::{Glass, Theme, glass::ROOM, motion::{appear, v2, v3}, paint::picked};
 use platform::access::{Access, Control, Role};
 use platform::comp::*;
 use platform::gfx::{Align, Font, Gfx, Scene};
@@ -33,13 +33,14 @@ pub struct Menu<A> {
     selected: Option<usize>,
     pointer: Pointer,
     theme: Theme,
+    pressed: bool,
 }
 
 const PAD: f32 = 6.;
 const ROW: f32 = 32.;
 const LINE: f32 = 11.;
 /// Room around the panel for its shadow.
-const EDGE: f32 = 20.;
+const EDGE: f32 = ROOM;
 
 impl<A: Clone> Menu<A> {
     /// Opens at `at` in screen pixels, kept inside `bounds`.
@@ -66,7 +67,7 @@ impl<A: Clone> Menu<A> {
         let surface = Surface::new(Kind::Popup, title)?;
         let access = Access::new(&surface);
         let scene = g.scene(&surface)?;
-        let glass = Glass::new(g, theme, 14. * s, s)?;
+        let glass = Glass::new(g, theme, theme.radius.medium * s, s)?;
         glass.place(EDGE * s, EDGE * s, w, h)?;
         scene.root.Children()?.InsertAtTop(&glass.root)?;
         let labels = g.comp.CreateSpriteVisual()?;
@@ -74,7 +75,7 @@ impl<A: Clone> Menu<A> {
         labels.SetBrush(&g.draw(w, h, |c| {
             for (r, top) in rows.iter().zip(&tops) {
                 match r {
-                    Row::Line => c.fill([14. * s, top + 5. * s, w - 28. * s, 1.], 0., theme.fill)?,
+                    Row::Line => c.fill([14. * s, top + 5. * s, w - 28. * s, 1.], 0., theme.line)?,
                     Row::Item { label, checked, .. } => {
                         if *checked { c.text("\u{E73E}", Font::Icon, 12. * s, [PAD * s + 8. * s, *top, 20. * s, ROW * s], Align::Left, theme.text)? }
                         c.text(label, Font::Text, 13. * s, [indent + PAD * s, *top, w - indent - 2. * PAD * s, ROW * s], Align::Left, theme.text)?
@@ -86,8 +87,10 @@ impl<A: Clone> Menu<A> {
         let highlight = g.comp.CreateSpriteVisual()?;
         highlight.SetSize(v2(w - 2. * PAD * s, ROW * s))?;
         highlight.SetIsVisible(false)?;
-        glass.root.Children()?.InsertAtTop(&labels)?;
+        // In high contrast the highlight is solid, so it goes on top and brings its own text.
+        if theme.contrast { glass.root.Children()?.InsertAtTop(&labels)? }
         glass.root.Children()?.InsertAtTop(&highlight)?;
+        if !theme.contrast { glass.root.Children()?.InsertAtTop(&labels)? }
 
         let (wi, hi, e) = (w as i32, h as i32, (EDGE * s) as i32);
         let (left, top) = match from {
@@ -96,9 +99,11 @@ impl<A: Clone> Menu<A> {
         let left = left.clamp(bounds.left + 8, (bounds.right - wi - 8).max(bounds.left + 8));
         let top = top.clamp(bounds.top + 8, (bounds.bottom - hi - 8).max(bounds.top + 8));
         surface.place(Rect::new(left - e, top - e, left + wi + e, top + hi + e));
-        let mut me = Self { surface, _scene: scene, highlight, access, rows, tops, size: (w, h), scale, selected: None, pointer: Pointer::default(), theme: theme.clone() };
+        let mut me = Self { surface, _scene: scene, highlight, access, rows, tops, size: (w, h), scale, selected: None, pointer: Pointer::default(), theme: theme.clone(), pressed: false };
         if keyboard { me.step(g, 1)? } else { me.tell(title) }
-        if theme.animate { me._scene.root.SetOpacity(0.)?; fade(&g.comp, &platform::Interface::cast(&me._scene.root)?, 1., 120)? }
+        // It grows out of the place it was opened from.
+        let from = ((x - left + e) as f32, (y - top + e) as f32);
+        appear(&g.comp, &platform::Interface::cast(&me._scene.root)?, from, theme)?;
         Ok(me)
     }
 
@@ -116,6 +121,11 @@ impl<A: Clone> Menu<A> {
         self.access.set(title, Role::Menu, &c, self.selected.map_or(0, |i| i as u64 + 1));
     }
 
+    /// On the shadow, which belongs to our window but looks like the desktop.
+    fn outside(&self, x: i32, y: i32) -> bool {
+        let (x, y) = (x as f32 - EDGE * self.scale, y as f32 - EDGE * self.scale);
+        x < 0. || y < 0. || x > self.size.0 || y > self.size.1
+    }
     fn at(&self, x: i32, y: i32) -> Option<usize> {
         let (x, y, s) = (x as f32 - EDGE * self.scale, y as f32 - EDGE * self.scale, self.scale);
         if x < 0. || x > self.size.0 { return None }
@@ -125,6 +135,14 @@ impl<A: Clone> Menu<A> {
     fn select(&mut self, g: &Gfx, to: Option<usize>) -> Result<()> {
         if to == self.selected { return Ok(()) }
         self.selected = to;
+        self.pressed = false;
+        self.light(g)?;
+        self.tell("Menu");
+        Ok(())
+    }
+
+    fn light(&mut self, g: &Gfx) -> Result<()> {
+        let (to, pressed) = (self.selected, self.pressed);
         self.highlight.SetIsVisible(to.is_some())?;
         if let Some(i) = to && let Row::Item { label, checked, .. } = &self.rows[i] {
             let (s, t) = (self.scale, &self.theme);
@@ -132,12 +150,12 @@ impl<A: Clone> Menu<A> {
             let indent = if self.rows.iter().any(|r| matches!(r, Row::Item { checked: true, .. })) { 34. } else { 12. } * s;
             self.highlight.SetOffset(v3(PAD * s, self.tops[i]))?;
             self.highlight.SetBrush(&g.draw(w, ROW * s, |c| {
-                c.fill([0., 0., w, ROW * s], 8. * s, t.accent)?;
-                if *checked { c.text("\u{E73E}", Font::Icon, 12. * s, [8. * s, 0., 20. * s, ROW * s], Align::Left, t.on_accent)? }
-                c.text(label, Font::Text, 13. * s, [indent, 0., w - indent, ROW * s], Align::Left, t.on_accent)
+                picked(c, t, [0., 0., w, ROW * s], pressed, s)?;
+                if !t.contrast { return Ok(()) }
+                if *checked { c.text("\u{E73E}", Font::Icon, 12. * s, [8. * s, 0., 20. * s, ROW * s], Align::Left, t.on_pick)? }
+                c.text(label, Font::Text, 13. * s, [indent, 0., w - indent, ROW * s], Align::Left, t.on_pick)
             })?)?;
         }
-        self.tell("Menu");
         Ok(())
     }
 
@@ -160,7 +178,12 @@ impl<A: Clone> Menu<A> {
             // could pick something the user never chose, such as restarting the PC.
             Event::Move { x, y, .. } => if self.pointer.moved(x, y) { let i = self.at(x, y); self.select(g, i)? },
             Event::Leave { .. } => self.select(g, None)?,
-            Event::Up { x, y, .. } => if let Some(i) = self.at(x, y) { return Ok(self.pick(i)) },
+            Event::Down { x, y, .. } => if let Some(i) = self.at(x, y) { self.select(g, Some(i))?; self.pressed = true; self.light(g)? },
+            Event::Up { x, y, .. } => match self.at(x, y) {
+                Some(i) => return Ok(self.pick(i)),
+                None if self.outside(x, y) => return Ok(Outcome::Closed),
+                None => { self.pressed = false; self.light(g)? }
+            },
             Event::Key { key, with, .. } => match key {
                 Key::Tab if with.shift => self.step(g, -1)?,
                 Key::Home => { self.selected = None; self.step(g, 1)? }

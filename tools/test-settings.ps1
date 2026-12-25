@@ -21,7 +21,8 @@ $script:Shell = Start-Process $Exe "--data `"$data`"" -PassThru
 try {
   Check 'the first run asks its questions' (Wait-For { Find 'Welcome' } 8000); [void][Desk]::Calm(8000); Photo 'setup-1'
   Check 'over a dock that already works' ([Desk]::IsWindowVisible([Desk]::FindWindowW('ShellLayer.Surface', 'Dock picture')))
-  Press 0x0D; Check 'Enter moves on' (Wait-For { Find 'What would you like to use?' }); Photo 'setup-2'
+  Press 0x0D; Check 'Enter moves on to the look' (Wait-For { Find 'Choose your look' }); Photo 'setup-look'
+  Press 0x0D; Check 'asks what to use' (Wait-For { Find 'What would you like to use?' }); Photo 'setup-2'
   Press 0x0D; Check 'asks about the taskbar' (Wait-For { Find 'Set the Windows taskbar to auto-hide?' }); Photo 'setup-3'
   Press 0x0D; Check 'asks for a shortcut' (Wait-For { Find 'Open the launcher with a shortcut' }); Photo 'setup-4'
   Press 0x0D; Check 'asks about starting with Windows' (Wait-For { Find 'Start with Windows?' }); Photo 'setup-5'

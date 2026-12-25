@@ -7,7 +7,8 @@ use platform::finder::Finder;
 use platform::gfx::Gfx;
 use platform::shell::{Monitor, here};
 use platform::worker::{Job, Worker};
-use platform::{Event, Key, Result, Value, With, apps, clipboard, system};
+use platform::window::timer;
+use platform::{Event, Key, Result, Value, WinId, With, apps, clipboard, system};
 use shell_core::apps::{App, Handle};
 use shell_core::edit::Line;
 use shell_core::pointer::Pointer;
@@ -18,6 +19,7 @@ use ui::Theme;
 use ui::text::edit;
 
 pub const HOTKEY: i32 = 3;
+const TIMER_FIT: usize = 60;
 /// How long an app list counts as fresh, in milliseconds.
 const FRESH: u64 = 60_000;
 const FILES: usize = 4;
@@ -31,6 +33,7 @@ pub enum Request {
 pub struct Launcher {
     g: Rc<Gfx>,
     worker: Worker,
+    control: WinId,
     finder: Finder,
     theme: Theme,
     set: Settings,
@@ -59,9 +62,10 @@ pub struct Launcher {
 }
 
 impl Launcher {
-    pub fn new(g: Rc<Gfx>, worker: Worker, theme: Theme, set: Settings, screens: &[Monitor], apps: Vec<App>, history: History) -> Result<Self> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(g: Rc<Gfx>, worker: Worker, control: WinId, theme: Theme, set: Settings, screens: &[Monitor], apps: Vec<App>, history: History) -> Result<Self> {
         let mut l = Self {
-            g, worker, finder: Finder::start(), theme, set, screens: screens.to_vec(), apps, listed: None, history, panel: None, open: false, back: 0, line: Line::default(), hits: vec![], files: vec![],
+            g, worker, control, finder: Finder::start(), theme, set, screens: screens.to_vec(), apps, listed: None, history, panel: None, open: false, back: 0, line: Line::default(), hits: vec![], files: vec![],
             waiting: false, eager: false, chosen: None, moved: false, pointer: Pointer::default(), dragging: false, out: vec![],
         };
         l.refresh_apps();
@@ -96,7 +100,7 @@ impl Launcher {
         self.look_back();
         (self.open, self.pointer, self.dragging) = (true, Pointer::default(), false);
         self.typed()?;
-        if let Some(p) = &self.panel { p.show(&self.g, &self.theme)? }
+        if let Some(p) = &mut self.panel { p.show(&self.g, &self.theme)? }
         self.refresh_apps();
         Ok(())
     }
@@ -137,7 +141,7 @@ impl Launcher {
     }
     fn draw(&mut self) -> Result<()> {
         let Some(p) = &mut self.panel else { return Ok(()) };
-        p.draw(&self.g, &self.theme, &self.line, &self.hits, self.chosen, self.moved)?;
+        if p.draw(&self.g, &self.theme, &self.line, &self.hits, self.chosen, self.moved)? { timer(self.control, TIMER_FIT, self.theme.time.open + 20) }
         for (app, size) in p.wanted(&self.hits) { self.finder.picture(app, size) }
         Ok(())
     }
@@ -171,6 +175,7 @@ impl Launcher {
     pub fn handle(&mut self, e: &Event) -> Result<()> {
         match e {
             Event::Hotkey(HOTKEY) => return self.toggle(),
+            Event::Timer(TIMER_FIT) => { if let Some(p) = &mut self.panel { p.settle() } return Ok(()) }
             Event::Foreground if !self.open => { self.look_back(); return Ok(()) }
             Event::Apps(all) => {
                 self.listed = Some(system::age());

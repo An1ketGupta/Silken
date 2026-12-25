@@ -59,6 +59,9 @@ public class Desk{
 }
 '@ }
 [Desk]::Aware()
+# Moving the pointer doesn't count as using the PC, so the screens could turn off during a test. Windows then hardly draws anything. Ends with this process.
+Add-Type -Name Awake -Namespace S -MemberDefinition '[DllImport("kernel32.dll")]public static extern uint SetThreadExecutionState(uint f);' -ErrorAction SilentlyContinue
+[void][S.Awake]::SetThreadExecutionState(2147483651L)
 # An abort must end the whole test, not just one line.
 $ErrorActionPreference = 'Stop'
 # Never take over the screen while someone is in a call or using the PC.

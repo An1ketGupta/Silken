@@ -1,6 +1,7 @@
 //! What the bar says, separate from how it is drawn.
 use platform::gfx::{Font, Gfx};
-use platform::status::{Network, Status};
+use platform::status::{Cover, Network, Status};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side { Left, Middle, Right }
@@ -8,16 +9,37 @@ pub enum Side { Left, Middle, Right }
 pub enum Part { Menu, Name, Playing, Network, Volume, Battery, Clock }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Content { pub part: Part, pub icon: &'static str, pub text: String, pub label: String }
+pub struct Content {
+    pub part: Part,
+    pub cover: Option<Arc<Cover>>,
+    /// Before the text, or after it for what's playing.
+    pub icon: &'static str,
+    pub text: String,
+    /// More text, in the other style: the artist, or the time after the date.
+    pub aside: String,
+    pub label: String,
+}
 
 impl Content {
     pub const PAD: f32 = 8.;
-    fn new(part: Part, icon: &'static str, text: &str, label: String) -> Self { Self { part, icon, text: text.into(), label } }
-    pub fn width(&self, g: &Gfx, s: f32) -> f32 {
-        let font = if self.part == Part::Name { Font::Bold } else { Font::Text };
-        let text = if self.text.is_empty() { 0. } else { g.text_width(&self.text, font, super::TEXT * s).min(260. * s) + 1. };
+    pub const BETWEEN: f32 = 7.;
+    fn new(part: Part, icon: &'static str, text: &str, label: String) -> Self { Self { part, cover: None, icon, text: text.into(), aside: String::new(), label } }
+    pub fn fonts(&self) -> (Font, Font) { (if self.part == Part::Name { Font::Bold } else { Font::Text }, if self.part == Part::Clock { Font::Bold } else { Font::Text }) }
+    /// Widths of both texts, in pixels. A long title leaves some room for the artist.
+    pub fn texts(&self, g: &Gfx, px: f32, s: f32) -> (f32, f32) {
+        let (a, b) = self.fonts();
+        let of = |t: &str, f| if t.is_empty() { 0. } else { g.text_width(t, f, px) + 1. };
+        let (a, b) = (of(&self.text, a), of(&self.aside, b));
+        let most = 280. * s;
+        let first = a.min(most - b.min(90. * s));
+        (first, b.min(most - first))
+    }
+    pub fn width(&self, g: &Gfx, px: f32, s: f32) -> f32 {
+        let (a, b) = self.texts(g, px, s);
+        let text = a + if b > 0. { b + Self::BETWEEN * s } else { 0. };
+        let cover = if self.cover.is_some() { super::COVER + 7. - Self::PAD + 1. } else { 0. };
         let icon = if self.part == Part::Menu { 17. } else if self.icon.is_empty() { 0. } else { super::ICON + 2. + if self.text.is_empty() { 0. } else { 6. } };
-        (text + (icon + 2. * Self::PAD) * s).ceil()
+        (text + (icon + cover + 2. * Self::PAD) * s).ceil()
     }
 }
 
@@ -31,7 +53,7 @@ pub fn groups(app: &str, s: &Status, clock: &str, playing: bool) -> Vec<(Side, V
         let text = if m.artist.is_empty() { m.title.clone() } else { format!("{}, {}", m.title, m.artist) };
         // The icon shows what a click will do.
         let (icon, does) = if m.playing { ("\u{E769}", "Pause") } else { ("\u{E768}", "Play") };
-        middle.push(Content::new(Part::Playing, icon, &text, format!("{does} {text}")));
+        middle.push(Content { cover: m.cover.clone(), aside: m.artist.clone(), ..Content::new(Part::Playing, icon, &m.title, format!("{does} {text}")) });
     }
     let (icon, label) = match s.network {
         Network::Offline => ("\u{F384}", "Not connected".into()),
@@ -47,7 +69,8 @@ pub fn groups(app: &str, s: &Status, clock: &str, playing: bool) -> Vec<(Side, V
         let icon = if b.plugged_in { CHARGING } else { BATTERY }[(b.percent as usize + 5) / 10];
         right.push(Content::new(Part::Battery, icon, &format!("{}%", b.percent), format!("Battery {}%{}", b.percent, if b.plugged_in { ", plugged in" } else { "" })));
     }
-    right.push(Content::new(Part::Clock, "", clock, clock.into()));
+    let (date, time) = clock.rsplit_once("   ").unwrap_or(("", clock));
+    right.push(Content { aside: time.into(), ..Content::new(Part::Clock, "", date, clock.into()) });
     [(Side::Left, left), (Side::Middle, middle), (Side::Right, right)].into_iter().filter(|g| !g.1.is_empty()).collect()
 }
 
@@ -74,7 +97,7 @@ mod tests {
     }
     #[test]
     fn full_status_is_described_in_words() {
-        let s = Status { network: Network::Wifi { bars: 3 }, battery: Some(Battery { percent: 100, plugged_in: true }), volume: Some(Volume { percent: 45, muted: true }), media: Some(Media { title: "Low Water".into(), artist: "Harbour Lights".into(), playing: true, previous: false, next: true }), ..Default::default() };
+        let s = Status { network: Network::Wifi { bars: 3 }, battery: Some(Battery { percent: 100, plugged_in: true }), volume: Some(Volume { percent: 45, muted: true }), media: Some(Media { title: "Low Water".into(), artist: "Harbour Lights".into(), playing: true, previous: false, next: true, cover: None }), ..Default::default() };
         assert_eq!(labels(&s, true)[2..6], ["Pause Low Water, Harbour Lights", "Wi-Fi connected, 3 of 4 bars", "Volume muted", "Battery 100%, plugged in"]);
         assert!(!labels(&s, false).iter().any(|l| l.contains("Low Water")));
     }

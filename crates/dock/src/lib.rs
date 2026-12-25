@@ -11,24 +11,25 @@ mod visuals;
 use platform::access::{Access, Control, Role};
 use platform::files::Drops;
 use platform::gfx::Gfx;
-use platform::shell::{AppBar, Monitor};
+use platform::shell::{AppBar, Monitor, Moves};
 use platform::window::{Kind, Surface, cancel_timer, timer};
 use platform::worker::{Job, Worker};
 use platform::{Event, Key, Rect, Result, WinId, With, apps};
 use shell_core::apps::{App, Click, Handle, Item, Window, click, items, pin_at};
 use shell_core::layout::{Metrics, Rest, Slot, fit_icon, hit, insertion, rest};
-use shell_core::settings::{Edge, Mode, Settings};
+use shell_core::pixels::Dress;
+use shell_core::settings::{Edge, Hide, Mode, Settings};
 use peek::Peek;
 use std::rc::Rc;
 use ui::menu::From;
 use ui::{Menu, Outcome, Row, Theme};
-use visuals::Visuals;
+use visuals::{GROWN, Visuals};
 
 pub const TIMER_HIDE: usize = 10;
 pub const TIMER_PEEK: usize = 11;
+pub const TIMER_COVER: usize = 12;
 pub const HOTKEY: i32 = 1;
 const MARGIN: f32 = 8.;
-const AMP: f32 = 0.5;
 
 /// What the dock asks the app to do.
 pub enum Request { Settings(Settings), Pins(Vec<App>), OpenSettings, OpenOverview, Exit }
@@ -46,7 +47,7 @@ enum Act {
     Close(Vec<Handle>),
     Edge(Edge),
     Magnify,
-    AutoHide,
+    Hide(Hide),
     Previews,
     Resize(f32),
     Mode(Mode),
@@ -91,6 +92,9 @@ pub struct Dock {
     /// Files are being dragged over the dock.
     files: bool,
     fullscreen: bool,
+    /// Tells when windows move, for a dock that hides only under one.
+    moves: Option<Moves>,
+    covered: bool,
     tucked: bool,
     out: Vec<Request>,
 }
@@ -101,11 +105,11 @@ impl Dock {
         let access = Access::new(&input);
         let (bar, drops) = (AppBar::new(&input), Drops::new(&input)?);
         let v = Visuals::new(&g, &theme, monitor.scale)?;
-        let m = Metrics::new(set.dock.size, AMP, monitor.scale);
+        let m = Metrics::new(set.dock.size, GROWN, monitor.scale);
         let mut d = Self {
             g, worker, control, theme, set, monitor, pins, windows: vec![], items: vec![], bin: apps::recycle_bin(), drops, input, access, bar, v, m,
             slots: vec![], of_slot: vec![], rest: Rest::default(), front: apps::front().map_or(0, |f| f.0), hover: None, press: None, focus: None, menu: None, peek: None, on_peek: false, files: false,
-            fullscreen: false, tucked: false, out: vec![],
+            fullscreen: false, moves: None, covered: false, tucked: false, out: vec![],
         };
         d.reset()?;
         Ok(d)
@@ -127,7 +131,10 @@ impl Dock {
     fn reset(&mut self) -> Result<()> {
         self.items = items(&self.pins, &self.windows, &self.items);
         self.arrange(false)?;
-        self.tucked = self.set.dock.auto_hide;
+        self.moves = (self.set.dock.hide == Hide::Covered).then(Moves::new);
+        self.covered = false;
+        self.look_for_cover();
+        self.tucked = self.hides();
         self.v.tuck(&self.g, &self.theme, self.tucked, false)?;
         self.region();
         self.refresh_fullscreen();
@@ -139,15 +146,20 @@ impl Dock {
     /// Explorer restarts, so this can be repeated.
     pub fn reserve(&mut self) {
         // Registering also tells us about fullscreen apps, so auto-hide docks do it too.
-        if self.set.dock.auto_hide { self.bar.listen() } else {
+        if self.set.dock.hide != Hide::Never { self.bar.listen() } else {
             let size = self.m.thickness() + 2. * MARGIN * self.monitor.scale;
-            self.bar.reserve(Some(self.set.dock.edge), self.monitor.rect, size as i32);
+            self.bar.reserve(Some(self.set.dock.edge), self.monitor.free, size as i32);
         }
         self.place();
     }
 
+    /// Whether the dock should be away when nobody uses it.
+    fn hides(&self) -> bool { match self.set.dock.hide { Hide::Never => false, Hide::Covered => self.covered, Hide::Always => true } }
+    /// Finds out soon whether a window is where the dock would be.
+    fn look_for_cover(&self) { if self.moves.is_some() { timer(self.control, TIMER_COVER, 120) } }
+
     fn vertical(&self) -> bool { self.set.dock.edge != Edge::Bottom }
-    fn axis(&self) -> f32 { (if self.vertical() { self.monitor.rect.height() } else { self.monitor.rect.width() }) as f32 }
+    fn axis(&self) -> f32 { (if self.vertical() { self.monitor.free.height() } else { self.monitor.free.width() }) as f32 }
     /// Where the resting dock starts along its axis, measured from the monitor's edge.
     fn origin(&self) -> f32 { ((self.axis() - self.rest.length) / 2.).round() }
     /// Room beside the dock for enlarged icons.
@@ -166,7 +178,7 @@ impl Dock {
         of.push(Some(self.items.len()));
 
         let s = self.monitor.scale;
-        let amp = if self.set.dock.magnify && self.theme.animate { AMP } else { 0. };
+        let amp = if self.set.dock.magnify && self.theme.animate { GROWN } else { 0. };
         let icon = fit_icon(&slots, self.set.dock.size, 32., amp, s, self.axis() * 0.9);
         self.m = Metrics::new(icon, amp, s);
         self.rest = rest(&slots, &self.m);
@@ -174,18 +186,20 @@ impl Dock {
         self.place();
         let apps: Vec<Option<App>> = self.of_slot.iter().map(|o| o.map(|i| self.app(i).clone())).collect();
         let missing = self.v.arrange(&self.g, &self.theme, &self.m, self.set.dock.edge, self.origin(), &self.rest, &apps, animate && self.theme.animate)?;
-        for a in missing { self.worker.send(Job::Icon(a, self.icon_px())) }
+        let c = |v: [f32; 4]| [0, 1, 2].map(|i| (v[i] * 255.).round() as u8);
+        let plain = self.theme.contrast || !self.set.dock.tiles;
+        let how = Dress { tile: (!plain).then(|| self.theme.tile.map(c)), shadow: if self.theme.contrast { 0. } else { 0.3 } };
+        for a in missing { self.worker.send(Job::Dressed(a, self.icon_px(), how)) }
         self.marks()?;
         self.region();
         Ok(())
     }
 
-    /// Icons are drawn at their largest size, then scaled down.
-    fn icon_px(&self) -> u32 { (self.m.icon * (1. + AMP)).round() as u32 }
+    fn icon_px(&self) -> u32 { Visuals::picture_size(&self.m) }
     fn app(&self, i: usize) -> &App { self.items.get(i).map_or(&self.bin, |x| &x.app) }
 
     fn place(&self) {
-        let (r, s) = (self.monitor.rect, self.monitor.scale);
+        let (r, s) = (self.monitor.free, self.monitor.scale);
         let deep = self.m.thickness() + MARGIN * s + self.headroom();
         let label = if self.vertical() { 300. * s } else { 48. * s };
         let strip = |d: f32, from: i32, to: i32| {
@@ -198,6 +212,17 @@ impl Dock {
         };
         self.v.place(strip(deep + label, 0, self.axis() as i32));
         self.input.place(strip(deep, self.origin() as i32, (self.origin() + self.rest.length) as i32));
+    }
+
+    /// Where the dock is on the screen when it isn't hidden.
+    fn resting(&self) -> Rect {
+        let (r, far) = (self.monitor.free, (self.m.thickness() + MARGIN * self.monitor.scale) as i32);
+        let (a, b) = (self.origin() as i32, (self.origin() + self.rest.length) as i32);
+        match self.set.dock.edge {
+            Edge::Bottom => Rect::new(r.left + a, r.bottom - far, r.left + b, r.bottom),
+            Edge::Left => Rect::new(r.left, r.top + a, r.left + far, r.top + b),
+            Edge::Right => Rect::new(r.right - far, r.top + a, r.right, r.top + b),
+        }
     }
 
     /// Splits input-window coordinates into (along the dock, distance from the screen edge).
@@ -280,7 +305,7 @@ impl Dock {
         let Some((n, it)) = self.hover.and_then(|n| Some((n, self.items.get(self.of_slot[n]?)?))).filter(|(_, i)| !i.windows.is_empty()) else { self.close_peek(); return Ok(()) };
         if self.peek.as_ref().is_some_and(|p| p.windows.iter().all(|w| it.windows.contains(w)) && it.windows.iter().take(p.windows.len()).eq(&p.windows)) { return Ok(()) }
         let (at, from) = self.beside(self.rest.centers[n], self.headroom() + (peek::EDGE - 10.) * self.monitor.scale);
-        self.peek = Some(Peek::open(&self.g, &self.theme, self.monitor.scale, &it.app.name, at, from, self.monitor.rect, &it.windows, self.v.icon(&it.app.key))?);
+        self.peek = Some(Peek::open(&self.g, &self.theme, self.monitor.scale, &it.app.name, at, from, self.monitor.free, &it.windows, self.v.icon(&it.app.key))?);
         // The previews carry their own titles.
         self.v.label(&self.g, &self.theme, None, "")
     }
@@ -291,7 +316,7 @@ impl Dock {
         self.region();
         self.v.tuck(&self.g, &self.theme, on, true)
     }
-    fn plan_to_tuck(&self) { if self.set.dock.auto_hide && self.menu.is_none() && self.focus.is_none() && !self.on_peek { timer(self.control, TIMER_HIDE, 300) } }
+    fn plan_to_tuck(&self) { if self.hides() && self.menu.is_none() && self.focus.is_none() && !self.on_peek { timer(self.control, TIMER_HIDE, 300) } }
 
     pub fn handle(&mut self, e: &Event) -> Result<()> {
         if let Some(m) = &mut self.menu {
@@ -324,6 +349,7 @@ impl Dock {
         match *e {
             Event::WindowList(ref w) => {
                 self.windows = w.clone();
+                self.look_for_cover();
                 // A new window comes to the front before it is visible, so look again now.
                 if let Some((f, _)) = apps::front() { self.front = f }
                 let next = items(&self.pins, w, &self.items);
@@ -333,13 +359,21 @@ impl Dock {
                 if !same && self.files { self.drops.accept(false) }
                 if same { self.marks()?; if self.peek.is_some() { self.recheck_peek() } } else if self.press.is_none() { self.hover = None; self.close_peek(); self.v.label(&self.g, &self.theme, None, "")?; self.arrange(true)? }
             }
+            Event::WindowsMoved => self.look_for_cover(),
+            Event::Timer(TIMER_COVER) => if self.moves.is_some() { self.worker.send(Job::Covered(self.resting())) },
+            Event::Covered(on) => if self.moves.is_some() && on != self.covered {
+                self.covered = on;
+                if !on { self.tuck(false)? } else if self.hover.is_none() && self.press.is_none() && !self.files { self.plan_to_tuck() }
+            },
             Event::Foreground => {
+                if let Some(m) = &mut self.moves { m.follow() }
+                self.look_for_cover();
                 if let Some((f, _)) = apps::front() { self.front = f; self.marks()? }
                 if self.refresh_fullscreen() { self.show() }
             }
             Event::Fullscreen { win, .. } if win == me => if self.refresh_fullscreen() { self.show() },
-            Event::Icon { ref app, size, ref pixels } if size == self.icon_px() => self.v.set_icon(&self.g, &app.key, size, pixels)?,
-            Event::Timer(TIMER_HIDE) => if self.hover.is_none() && self.press.is_none() && self.menu.is_none() && self.focus.is_none() { self.tuck(true)? },
+            Event::Icon { ref app, size, ref pixels, dressed: true } if size == self.icon_px() => self.v.set_icon(&self.g, &app.key, size, pixels)?,
+            Event::Timer(TIMER_HIDE) => if self.hides() && self.hover.is_none() && self.press.is_none() && self.menu.is_none() && self.focus.is_none() { self.tuck(true)? },
             Event::Timer(TIMER_PEEK) => self.peek()?,
             Event::DragOver { win, x, y } if win == me => {
                 if !self.files { self.files = true; self.close_peek(); self.hover = None }
@@ -358,8 +392,11 @@ impl Dock {
                 self.close_peek();
                 let at = self.split(x, y).0;
                 self.press = hit(&self.slots, &self.rest, &self.m, at).map(|index| Press { index, at, dragging: false });
+                self.give(true)?;
             }
-            Event::Up { win, x, y } if win == me => if let Some(p) = self.press.take() {
+            Event::Up { win, x, y } if win == me => if self.press.is_some() {
+                self.give(false)?;
+                let p = self.press.take().unwrap();
                 let (at, _) = self.split(x, y);
                 if p.dragging { self.dropped(p.index, at)? } else if hit(&self.slots, &self.rest, &self.m, at) == Some(p.index) { self.clicked(p.index, false)? }
             },
@@ -400,7 +437,14 @@ impl Dock {
         self.set_hover(hit(&self.slots, &self.rest, &self.m, at))
     }
 
+    /// Shows that the icon under the button is pressed, or no longer.
+    fn give(&self, down: bool) -> Result<()> {
+        let Some(i) = self.press.as_ref().and_then(|p| self.of_slot[p.index]) else { return Ok(()) };
+        self.v.press(&self.g, &self.theme, &self.app(i).key, down)
+    }
+
     fn left(&mut self) -> Result<()> {
+        self.give(false)?;
         self.press = None;
         self.v.pointer(&self.g, &self.theme, None)?;
         self.set_hover(None)?;
@@ -497,7 +541,7 @@ impl Dock {
         let mut rows = vec![
             edge("Bottom", Edge::Bottom), edge("Left", Edge::Left), edge("Right", Edge::Right), Row::Line,
             Row::new("Larger icons", Act::Resize(8.)), Row::new("Smaller icons", Act::Resize(-8.)),
-            Row::check("Magnification", d.magnify, Act::Magnify), Row::check("Hide dock automatically", d.auto_hide, Act::AutoHide), Row::check("Window previews", d.previews, Act::Previews), Row::Line,
+            Row::check("Magnification", d.magnify, Act::Magnify), Row::check("Hide dock automatically", d.hide == Hide::Always, Act::Hide(Hide::Always)), Row::check("Hide dock when covered", d.hide == Hide::Covered, Act::Hide(Hide::Covered)), Row::check("Window previews", d.previews, Act::Previews), Row::Line,
             mode("Match Windows colours", Mode::Auto), mode("Light", Mode::Light), mode("Dark", Mode::Dark), Row::Line,
             Row::check("Show top bar", self.set.bar.enabled, Act::TopBar), Row::check("Auto-hide Windows taskbar", self.set.hide_taskbar, Act::Taskbar), Row::Line, Row::new("All settings", Act::OpenSettings), Row::new("Exit", Act::Exit),
         ];
@@ -509,12 +553,12 @@ impl Dock {
         self.v.label(&self.g, &self.theme, None, "")?;
         self.close_peek();
         let (at, from) = self.beside(at, if keyboard { 0. } else { self.headroom() });
-        self.menu = Some(Menu::open(&self.g, &self.theme, self.monitor.scale, title, at, from, self.monitor.rect, rows, keyboard)?);
+        self.menu = Some(Menu::open(&self.g, &self.theme, self.monitor.scale, title, at, from, self.monitor.free, rows, keyboard)?);
         Ok(())
     }
     /// A point beside the dock at `at` along it, `extra` further out than usual.
     fn beside(&self, at: f32, extra: f32) -> ((i32, i32), From) {
-        let (r, s) = (self.monitor.rect, self.monitor.scale);
+        let (r, s) = (self.monitor.free, self.monitor.scale);
         let away = (self.m.thickness() + (MARGIN + 10.) * s + extra) as i32;
         let along = (self.origin() + at) as i32;
         match self.set.dock.edge {
@@ -553,7 +597,8 @@ impl Dock {
             Act::Exit => { self.out.push(Request::Exit); return Ok(()) }
             Act::Edge(e) => s.dock.edge = e,
             Act::Magnify => s.dock.magnify ^= true,
-            Act::AutoHide => s.dock.auto_hide ^= true,
+            // Choosing the one that is on turns it off.
+            Act::Hide(h) => s.dock.hide = if s.dock.hide == h { Hide::Never } else { h },
             Act::Previews => s.dock.previews ^= true,
             Act::Resize(by) => s.dock.size += by,
             Act::Mode(m) => s.mode = m,

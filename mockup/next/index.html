@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>New look mockup</title>
+<!-- Open with ?scene=desktop&theme=tide&mode=light. Scenes: desktop panel launcher peek overview preview kinds settings setup themes compare notify -->
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1600px;height:900px;overflow:hidden}
+body{font:13px/1.4 "Segoe UI Variable Text","Segoe UI Variable","Segoe UI",sans-serif;color:var(--text);background:#111}
+i.f{font:normal 16px/1 "Segoe Fluent Icons";display:inline-block}
+b{font-weight:600}small{font-size:12px;color:var(--text2)}
+#s{position:absolute;inset:0;overflow:hidden;background:var(--wall) center/cover}
+.abs{position:absolute}
+.glass{background:var(--tint);backdrop-filter:blur(36px) var(--bf);border:1px solid var(--edge);
+ box-shadow:0 1px 2px rgba(var(--sh),.10),0 18px 48px -8px rgba(var(--sh),var(--sha)),inset 0 1px 0 var(--shine)}
+.glass.low{box-shadow:0 1px 2px rgba(var(--sh),.10),0 5px 14px -3px rgba(var(--sh),calc(var(--sha)*.65)),inset 0 1px 0 var(--shine)}
+/* bar */
+#bar{position:absolute;left:8px;right:8px;top:8px;height:34px;z-index:50}
+#bar>div{position:absolute;top:0;height:34px;border-radius:var(--rm);display:flex;align-items:center;padding:0 5px;gap:2px;white-space:nowrap}
+#bar span.b{height:26px;display:flex;align-items:center;gap:9px;padding:0 9px;border-radius:calc(var(--rm) - 4px)}
+#bar span.on{background:var(--fill2)}
+#bar .f{font-size:15px}
+.cover{border-radius:var(--rs);flex:none;background:var(--art) 62% 40%/330% auto;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+/* dock */
+#dock{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);height:68px;border-radius:var(--rl);display:flex;align-items:flex-end;gap:8px;padding:0 10px 11px;z-index:40}
+#dock .d{position:relative;flex:none}
+#dock .d svg{display:block;width:100%;height:100%;filter:drop-shadow(0 3px 4px rgba(var(--sh),.26))}
+#dock .d.run::after{content:"";position:absolute;left:50%;bottom:-7px;width:5px;height:3px;border-radius:2px;transform:translateX(-50%);background:var(--text2)}
+#dock .d.act::after{width:var(--mw);height:var(--mh);bottom:var(--mb);background:var(--accent);box-shadow:var(--mg)}
+#dock .sep{width:1px;height:32px;margin:0 3px 8px;background:var(--line)}
+.tip{position:absolute;padding:5px 11px;border-radius:var(--rs);white-space:nowrap;font-weight:600;font-size:12px}
+/* windows drawn by Windows: we don't change these */
+.w{position:absolute;border-radius:9px;overflow:hidden;background:var(--win);color:var(--text);box-shadow:0 0 0 1px var(--wline),0 26px 60px -10px rgba(0,0,0,.38);display:flex;flex-direction:column;transform-origin:0 0}
+.w .t{height:34px;display:flex;align-items:center;gap:9px;padding-left:12px;background:var(--win2);flex:none;font-size:12px}
+.w .t svg{width:18px;height:18px}
+.w .t em{margin-left:auto;font:10px "Segoe Fluent Icons";letter-spacing:34px;margin-right:-18px;font-style:normal}
+.w .c{flex:1;display:flex;min-height:0}
+.side{width:158px;background:var(--win2);padding:10px 8px;flex:none}.side p{padding:7px 10px;border-radius:5px;display:flex;gap:10px;align-items:center}.side .on{background:var(--fill2)}
+.pics{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;padding:16px;align-content:start;flex:1}
+.pics div{text-align:center;font-size:12px;padding:6px;border-radius:5px}.pics div.on{background:color-mix(in srgb,var(--accent) 20%,transparent)}
+.pics u{display:block;height:74px;border-radius:4px;margin-bottom:6px;background-size:cover}
+.art h1{font-size:26px;line-height:1.2;margin:16px 0 8px}.art p{line-height:1.75;color:var(--text2);max-width:62ch;margin-bottom:10px;font-size:14px}
+pre{font:13px/1.65 "Cascadia Code",Consolas,monospace;padding:14px 18px;color:#D5DAE3}
+/* panels */
+.panel{position:absolute;border-radius:var(--rl);z-index:60}
+.cc{width:360px;padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{min-height:58px;border-radius:var(--rm);background:var(--fill);display:flex;align-items:center;gap:11px;padding:10px}
+.tile .f{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--fill2);flex:none}
+.tile.on .f{background:var(--accent);color:var(--onacc)}
+.tile .f.go{width:auto;height:auto;background:none;color:var(--text2)}.tile span{line-height:1.3;min-width:0;overflow:hidden;white-space:nowrap}.tile small{display:block}.tile .go{margin-left:auto;background:none;width:auto;font-size:11px;color:var(--text2)}
+.wide{grid-column:1/-1}
+.sl{height:42px;border-radius:var(--rm);background:var(--fill);position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;padding:0 14px}
+.sl::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--v);background:var(--accent);opacity:.92}
+.sl::after{content:"";position:absolute;left:calc(var(--v) - 8px);top:11px;bottom:11px;width:3px;border-radius:2px;background:var(--onacc);opacity:.8}
+.sl .f{position:relative;color:var(--onacc)}.sl b{position:relative;font-weight:600;font-size:12px}
+.media{border-radius:var(--rm);background:var(--fill);padding:10px;display:flex;align-items:center;gap:12px}
+.media .k{margin-left:auto;display:flex;gap:4px;align-items:center}.media .k .f{width:32px;height:32px;display:grid;place-items:center;border-radius:50%}.media .k .p{background:var(--text);color:var(--pop);width:36px;height:36px}
+.foot{display:flex;justify-content:space-between;padding:4px 6px 0;color:var(--text2)}.foot span{display:flex;gap:8px;align-items:center}
+.n{border-radius:var(--rm);background:var(--fill);padding:11px 12px;display:flex;gap:12px}.n svg{width:34px;height:34px;flex:none}.n p{color:var(--text2)}.n small{margin-left:auto;white-space:nowrap}
+/* launcher */
+.la{width:660px;padding:8px}
+.la .q{height:54px;display:flex;align-items:center;gap:14px;padding:0 14px;font-size:21px}.la .q .f{font-size:20px;color:var(--text2)}
+.la h4{font-size:12px;font-weight:600;color:var(--text2);padding:10px 14px 5px}
+.r{height:46px;border-radius:var(--rm);display:flex;align-items:center;gap:13px;padding:0 14px;font-size:14px;position:relative}
+.r svg{width:30px;height:30px}.r>.f{width:30px;text-align:center;font-size:18px;color:var(--text2)}.r small{margin-left:auto;display:flex;align-items:center;gap:8px}
+.sel{background:color-mix(in srgb,var(--accent) var(--selp),transparent)!important}.sel::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:2px;background:var(--accent)}
+kbd{font:600 11px "Segoe UI Variable Text";padding:2px 7px;border-radius:5px;background:var(--fill2);color:var(--text)}
+/* our own windows */
+.own{position:absolute;border-radius:9px;background:var(--pop);box-shadow:0 0 0 1px var(--wline),0 30px 70px -10px rgba(0,0,0,.42);overflow:hidden;display:flex;flex-direction:column}
+.own .t{height:36px;display:flex;align-items:center;padding-left:14px;gap:9px;font-size:12px;flex:none}.own .t em{margin-left:auto;font:10px "Segoe Fluent Icons";letter-spacing:34px;margin-right:-18px}
+.nav{width:212px;padding:6px 10px;flex:none}.nav .r{height:40px;font-size:13px;margin-bottom:3px;border-radius:var(--rs)}.nav .r>.f{font-size:16px;width:20px;color:inherit}
+.card{background:var(--cardb);border:1px solid var(--line);border-radius:var(--rm);padding:14px 16px}
+.seg{display:inline-flex;background:var(--fill);border-radius:var(--rs);padding:3px}.seg span{padding:5px 15px;border-radius:calc(var(--rs) - 2px);font-weight:600}.seg .on{background:var(--cardt);box-shadow:0 1px 3px rgba(0,0,0,.16)}
+.sw{width:42px;height:22px;border-radius:11px;background:var(--accent);position:relative;flex:none}.sw::after{content:"";position:absolute;right:3px;top:3px;width:16px;height:16px;border-radius:50%;background:var(--onacc)}
+.sw.off{background:var(--fill2)}.sw.off::after{right:auto;left:3px;background:var(--text2)}
+.line{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.btn{padding:8px 18px;border-radius:var(--rs);background:var(--fill2);font-weight:600;display:inline-block}.btn.a{background:var(--accent);color:var(--onacc)}
+.mini{position:relative;border-radius:var(--rs);overflow:hidden;background-size:cover;background-position:center}
+.mini .g{position:absolute;background:var(--mt);border:1px solid var(--me)}
+.mini .g i{display:block;flex:none;width:9px;height:9px;border-radius:3px}
+h2.big{color:#fff;font-size:30px;letter-spacing:-.01em;font-weight:650}
+</style></head><body><div id="s"></div>
+<script>
+const P=new URLSearchParams(location.search),scene=P.get('scene')||'desktop',mode=P.get('mode')||'light';
+const TH={ // what a theme file would hold: values only
+ tide:{n:'Tide',l:'#0B7A75',d:'#63D4C8',r:[22,13,8],m:[18,3,-7],tint:[.70,.62],sat:1.8,note:'Calm water. The one in 1.0'},
+ ember:{n:'Ember',l:'#B8492A',d:'#FFA37A',r:[30,17,11],m:[6,6,-9],tint:[.72,.64],sat:1.9,note:'Warm, with rounder corners'},
+ moss:{n:'Moss',l:'#3A7446',d:'#9AD6A0',r:[16,10,6],m:[26,3,-8],tint:[.72,.64],sat:1.6,note:'Quiet green, tighter corners'},
+ dusk:{n:'Dusk',l:'#6349C0',d:'#BCA9FF',r:[26,15,10],m:[18,3,-7],tint:[.68,.58],sat:2.1,note:'The most colourful glass'},
+ paper:{n:'Paper',l:'#2F2F34',d:'#ECE8DF',r:[12,8,5],m:[14,2,-6],tint:[1,1],sat:1,note:'No glass. Lightest on battery'},
+ frost:{n:'Frost',l:'#235FB0',d:'#8FC0FF',r:[20,12,8],m:[18,3,-7],tint:[.70,.62],sat:1.7,note:'Clear, cold and bright'}};
+function css(k,m){const t=TH[k],D=m==='dark',a=D?t.d:t.l,paper=k==='paper';
+ const base=D?(paper?'32,32,35':'24,28,34'):(paper?'250,248,244':'250,251,252');
+ return {'--wall':`url(wall/${k}-${m}.jpg)`,'--art':`url(wall/${k==='ember'?'dusk':'ember'}-light.jpg)`,'--rl':t.r[0]+'px','--rm':t.r[1]+'px','--rs':t.r[2]+'px','--mw':t.m[0]+'px','--mh':t.m[1]+'px','--mb':t.m[2]+'px',
+ '--mg':k==='ember'||k==='dusk'?`0 0 8px ${a}`:'none','--tint':`rgba(${base},${t.tint[D?1:0]})`,'--bf':D?`saturate(${t.sat*1.5}) contrast(.42) brightness(.5)`:`saturate(${t.sat*1.7}) contrast(.36) brightness(1.5)`,'--edge':D?'rgba(255,255,255,.11)':paper?'rgba(40,36,28,.13)':'rgba(255,255,255,.62)','--shine':D?'rgba(255,255,255,.13)':'rgba(255,255,255,.85)',
+ '--sh':D?'0,0,0':'18,34,48','--sha':paper?.12:D?.55:.30,'--text':D?'#F4F5F7':'#15181D','--text2':D?'#BCC1CB':'#474E5B','--fill':D?'rgba(255,255,255,.075)':'rgba(20,26,36,.06)','--fill2':D?'rgba(255,255,255,.14)':'rgba(20,26,36,.10)','--line':D?'rgba(255,255,255,.10)':'rgba(20,26,36,.12)',
+ '--accent':a,'--onacc':D?'#10151A':'#FFFFFF','--selp':D?'24%':'16%','--pop':D?'#1C1F24':'#F4F5F7','--cardb':D?'rgba(255,255,255,.045)':'#FFFFFF','--cardt':D?'#3A3F48':'#FFFFFF','--win':D?'#1F1F1F':'#FFFFFF','--win2':D?'#2B2B2B':'#F3F3F3','--wline':D?'rgba(255,255,255,.13)':'rgba(0,0,0,.14)','--tile1':D?'#3A3F47':'#FFFFFF','--tile2':D?'#282C33':'#EEF1F4'}}
+const theme=P.get('theme')||'tide';const set=(e,k,m)=>{for(const[a,b]of Object.entries(css(k,m)))e.style.setProperty(a,b)};
+set(document.documentElement,theme,mode);const S=document.getElementById('s'),D=mode==='dark';
+const f=(c,x='')=>`<i class="f" style="${x}">&#x${c};</i>`;
+let gid=0;const lg=(a,b)=>{const i='g'+gid++;return[`<linearGradient id="${i}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`,`url(#${i})`]};
+// Stand-in app icons. The app shows each program's own icon on this shared tile.
+const G={
+ files:()=>{const[a,u]=lg('#FFDD80','#F6B12F');return a+`<path d="M10.500 17a3.500 3.500 0 0 1 3.500-3.500h6l3.200 3.300H34a3.500 3.500 0 0 1 3.500 3.500V26h-27z" fill="#DE9425"/><rect x="10.500" y="19.500" width="27" height="16.500" rx="3.500" fill="${u}"/><rect x="18" y="30" width="12" height="6" rx="2" fill="#3F8FD0"/>`},
+ browser:()=>{const[a,u]=lg('#4FC3F7','#2B62D9');return a+`<circle cx="24" cy="24" r="14.500" fill="${u}"/><path d="M31.500 16.500l-4.600 10.400L16.500 31.500l4.600-10.400z" fill="#fff"/><path d="M21.100 21.100l5.800 5.800-10.400 4.600z" fill="#BFD9FB"/>`},
+ mail:()=>{const[a,u]=lg('#5CB3FF','#2471E5');return a+`<rect x="9.500" y="13" width="29" height="22" rx="4.500" fill="${u}"/><path d="M11.500 17L24 26.500 36.500 17" fill="none" stroke="#fff" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>`},
+ calendar:()=>`<rect x="10.500" y="10.500" width="27" height="27" rx="6" fill="#fff"/><path d="M10.500 18.500v-2a6 6 0 0 1 6-6h15a6 6 0 0 1 6 6v2z" fill="#E5533D"/><rect x="10.500" y="10.500" width="27" height="27" rx="6" fill="none" stroke="#000" stroke-opacity=".12"/><text x="24" y="33.500" text-anchor="middle" font-family="Segoe UI Variable Display" font-weight="650" font-size="14" fill="#25282E">25</text>`,
+ notes:()=>{const[a,u]=lg('#FFE68A','#F8C93C');return a+`<path d="M12 14a4 4 0 0 1 4-4h16a4 4 0 0 1 4 4v14.500L27.500 38H16a4 4 0 0 1-4-4z" fill="${u}"/><path d="M36 28.500h-5a3.500 3.500 0 0 0-3.500 3.500v6z" fill="#D99E1C"/><path d="M17.500 17.500h13M17.500 22.500h13M17.500 27.500h6" stroke="#8A6414" stroke-width="2" stroke-linecap="round"/>`},
+ music:()=>{const[a,u]=lg('#FF7D6B','#E0356B');return a+`<circle cx="24" cy="24" r="14.500" fill="${u}"/><path d="M21 30V18.500l9-2v11" fill="none" stroke="#fff" stroke-width="2.400" stroke-linejoin="round"/><circle cx="18.800" cy="30" r="2.900" fill="#fff"/><circle cx="27.800" cy="27.700" r="2.900" fill="#fff"/>`},
+ photos:()=>{const[a,u]=lg('#8FD8F2','#D7F0E6');return a+`<rect x="9.500" y="11.500" width="29" height="25" rx="5" fill="${u}"/><circle cx="31" cy="18.500" r="3.200" fill="#FFB938"/><path d="M9.500 31l8-9 7.500 8 4.500-4.500 9 8.500a5 5 0 0 1-4.500 2.500H14.500a5 5 0 0 1-5-5z" fill="#2F9C78"/>`},
+ chat:()=>{const[a,u]=lg('#6FDC8C','#22A45D');return a+`<path d="M24 11c8.300 0 15 5.400 15 12s-6.700 12-15 12c-1.700 0-3.300-.2-4.800-.6L12.500 37l1.300-5.300C10.800 29.500 9 26.400 9 23c0-6.600 6.700-12 15-12z" fill="${u}"/><circle cx="17.500" cy="23" r="1.900" fill="#fff"/><circle cx="24" cy="23" r="1.900" fill="#fff"/><circle cx="30.500" cy="23" r="1.900" fill="#fff"/>`},
+ settings:()=>{const[a,u]=lg('#8C98A8','#56616F');return a+`<circle cx="24" cy="24" r="14.500" fill="${u}"/><text x="24" y="31" text-anchor="middle" font-family="Segoe Fluent Icons" font-size="14.500" fill="#fff">&#xE713;</text>`.replace('y="31"','y="24" dominant-baseline="central"')},
+ bin:()=>{const[a,u]=lg('#D5DEE6','#9FB0BE');return a+`<path d="M14 17h20l-1.700 17.500a3.500 3.500 0 0 1-3.500 3H19.200a3.500 3.500 0 0 1-3.500-3z" fill="${u}"/><rect x="11.500" y="12.500" width="25" height="4.500" rx="2.250" fill="#7F93A3"/><path d="M20 21.500l.7 11M28 21.500l-.7 11M24 21.500v11" stroke="#6E8292" stroke-width="1.800" stroke-linecap="round"/>`}};
+const FULL={terminal:['#343A46','#1A1D24','<path d="M13 17l7 7-7 7M24 31.500h11" fill="none" stroke="#8FE3C0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'],code:['#3A8DF0','#1C4FC4','<path d="M18.500 16L11 24l7.500 8M29.500 16l7.500 8-7.500 8" fill="none" stroke="#fff" stroke-width="3.200" stroke-linecap="round" stroke-linejoin="round"/>']};
+const ic=k=>{const F=FULL[k],[a,u]=F?lg(F[0],F[1]):lg('var(--tile1)','var(--tile2)');return `<svg viewBox="0 0 48 48"><defs></defs>${a}<rect x="1.500" y="1.500" width="45" height="45" rx="12" fill="${u}"/><rect x="2" y="2" width="44" height="44" rx="11.500" fill="none" stroke="${D||F?'#fff':'#0B1A28'}" stroke-opacity="${D||F?.12:.09}"/>${F?F[2]:G[k]()}</svg>`};
+const NAME={files:'Files',browser:'Browser',mail:'Mail',calendar:'Calendar',notes:'Notes',music:'Music',photos:'Photos',chat:'Chat',settings:'Settings',terminal:'Terminal',code:'Code'};
+const wave=`<svg width="19" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 4c3-4 5 3 8 0s5-3 8 0M1 10.500c3-4 5 3 8 0s5-3 8 0"/></svg>`;
+const bar=(app,on)=>`<div id="bar"><div class="glass low" style="left:0"><span class="b ${on==='menu'?'on':''}">${wave}</span><span class="b"><b>${app}</b></span></div>
+ <div class="glass low" style="left:50%;transform:translateX(-50%)"><span class="b" style="padding-left:3px"><i class="cover" style="width:24px;height:24px;border-radius:min(var(--rs),7px)"></i>Low Water <span style="color:var(--text2);margin-left:-3px">Harbour Lights</span>${f('E769','font-size:12px')}</span></div>
+ <div class="glass low" style="right:0"><span class="b ${on==='cc'?'on':''}">${f('E701')}${f('E767')}<span style="display:flex;gap:6px;align-items:center">${f('E858')}82%</span></span><span class="b ${on==='clock'?'on':''}">Fri 25 Dec&ensp;<b>9:41</b></span></div></div>`;
+const DOCK=['files','browser','mail','calendar','notes','music','photos','|','code','terminal','|','bin'];
+const dock=({act='files',run=['files','browser','music','notes','code'],hover=-1}={})=>`<div id="dock" class="glass">${(act==='settings'?DOCK.toSpliced(10,0,'settings'):DOCK).map((k,i)=>{if(k==='|')return'<i class="sep"></i>';const n=hover<0?0:Math.max(0,Math.cos(Math.min(Math.abs(i-hover)/2.6,1)*Math.PI/2))**2,z=Math.round(48*(1+.5*n));return`<div class="d ${run.includes(k)||k===act?'run':''} ${k===act?'act':''}" data-k="${k}" style="width:${z}px;height:${z}px">${ic(k)}</div>`}).join('')}</div>`;
+// Windows, as Windows draws them
+const cap=(k,t)=>`<div class="t">${ic(k)}${t}<em>&#xE921;&#xE922;&#xE8BB;</em></div>`;
+const PIC=[['tide','light','60% 40%'],['ember','light','30% 50%'],['frost','light','40% 60%'],['moss','light','60% 60%'],['dusk','light','50% 50%'],['frost','dark','40% 50%'],['ember','dark','30% 50%'],['tide','dark','70% 50%']],PN=['Harbour morning','Red dunes','First snow','Valley walk','Evening ridge','Moon over the pass','Desert night','Night tide'];
+const WIN={
+ files:(sel=2)=>cap('files','Pictures')+`<div class="c"><div class="side"><p>${f('E80F')}Home</p><p>${f('E8A5')}Documents</p><p>${f('E896')}Downloads</p><p class="on">${f('E8B9')}Pictures</p><p>${f('E8D6')}Music</p></div><div class="pics">${PIC.map((p,i)=>`<div class="${i===sel?'on':''}"><u style="background:url(wall/${p[0]}-${p[1]}.jpg) ${p[2]}/160% auto"></u>${PN[i]}</div>`).join('')}</div></div>`,
+ browser:(a=0)=>a===1?cap('browser','Tide table for Saturday')+`<div class="c"><div class="art" style="padding:26px 40px;flex:1"><h1>Tide table for Saturday</h1>${['High water|05:52|3.4 m','Low water|12:08|0.6 m','High water|18:17|3.2 m','Path opens|10:10|to 14:05'].map(x=>`<div class="line" style="padding:17px 0;border-bottom:1px solid var(--wline);font-size:17px">${x.split('|').map(y=>`<span style="flex:1">${y}</span>`).join('')}</div>`).join('')}</div></div>`:a===2?cap('browser','Ferries to the island')+`<div class="c"><div class="art" style="flex:1"><div style="height:300px;background:url(wall/dusk-light.jpg) 50% 60%/cover"></div><div style="padding:0 34px"><h1>Ferries to the island</h1><p>Every hour from pier 2, from 7:40 until 21:40. Bicycles travel free on weekdays.</p></div></div></div>`:cap('browser','How tides shape a harbour town')+`<div class="c"><div class="art" style="padding:18px 30px;flex:1"><div style="height:190px;border-radius:8px;background:url(wall/tide-light.jpg) 60% 45%/cover"></div><h1>How tides shape a harbour town</h1><p>Twice a day the water leaves, and the town rearranges itself around what it uncovers: slipways, moorings, a narrow path to the island that exists for only four hours.</p><p>Fishermen here still plan the week from a printed table pinned beside the kitchen door.</p></div></div>`,
+ notes:()=>cap('notes','Weekend trip')+`<div class="c"><div class="art" style="padding:14px 24px"><h1 style="font-size:21px;margin-top:4px">Weekend trip</h1><p style="color:inherit">Ferry leaves at 9:40<br>Book the table for Saturday<br>Take the long lens<br>Check the tide times before the island walk</p></div></div>`,
+ music:()=>cap('music','Harbour Lights')+`<div class="c" style="padding:20px;gap:22px"><i class="cover" style="width:170px;height:170px"></i><div style="flex:1"><h1 style="font-size:23px;line-height:1.2">Harbour Lights</h1><small>Album, 2026</small>${['Low Water|3:42','Slack Tide|4:10','Breakwater|2:58','Night Ferry|5:21'].map((x,i)=>{const[a,b]=x.split('|');return`<div class="line" style="padding:9px 0;border-bottom:1px solid var(--wline)"><span>${i?a:`<b>${a}</b>`}</span><small>${b}</small></div>`}).join('')}</div></div>`,
+ code:()=>cap('code','tides.rs')+`<div class="c" style="background:#1B1E25"><pre><span style="color:#C49BFF">pub fn</span> <span style="color:#7CC4FF">next_high</span>(now: Time) -> Time {
+    <span style="color:#7F8898">// Two high tides a day, 12 h 25 min apart</span>
+    <span style="color:#C49BFF">let</span> gap = minutes(<span style="color:#FFB37A">745</span>);
+    <span style="color:#C49BFF">let</span> since = now - LAST_HIGH;
+    LAST_HIGH + gap * (since / gap + <span style="color:#FFB37A">1</span>)
+}
+
+<span style="color:#C49BFF">pub fn</span> <span style="color:#7CC4FF">path_is_open</span>(now: Time) -> bool {
+    <span style="color:#C49BFF">let</span> low = next_high(now) - minutes(<span style="color:#FFB37A">372</span>);
+    (now - low).abs() < hours(<span style="color:#FFB37A">2</span>)
+}</pre></div>`,
+ mail:()=>cap('mail','Inbox')+`<div class="c"><div class="side" style="width:230px;padding:8px">${['Mira Solberg|Saturday’s ferry','Harbour Cafe|Your table is booked','Print Lab|Photos are ready','Tomas Reed|Map of the island'].map((x,i)=>`<p class="${i?'':'on'}" style="display:block"><b>${x.split('|')[0]}</b><br><small>${x.split('|')[1]}</small></p>`).join('')}</div><div class="art" style="padding:16px 24px"><h1 style="font-size:20px;margin-top:0">Saturday’s ferry</h1><p>The 9:40 still has room. I’ll bring coffee if you bring the map. Low water is just after noon, so we can walk across.</p><p>Mira</p></div></div>`,
+ photos:()=>cap('photos','Night tide')+`<div class="c" style="background:url(wall/tide-dark.jpg) center/cover"></div>`,
+ terminal:()=>cap('terminal','Terminal')+`<div class="c" style="background:#15171C"><pre>PS C:\\Tides> cargo test
+<span style="color:#8FE3C0">test next_high_is_later ... ok
+test path_opens_twice ... ok</span>
+
+test result: ok. 2 passed</pre></div>`};
+const win=(k,x,y,w,h,s=1,a,extra='')=>`<div class="w" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;transform:scale(${s});${extra}">${WIN[k](a)}</div>`;
+const pic=(k,w,h,W,a=k==='files'?-1:0)=>`<div style="position:relative;width:${W}px;height:${Math.round(h*W/w)}px;border-radius:6px;overflow:hidden;box-shadow:0 0 0 1px var(--wline)">${win(k,0,0,w,h,W/w,a,'border-radius:0;box-shadow:none')}</div>`;
+const desk=(top='')=>win('browser',760,84,700,560)+win('music',905,430,560,300)+win('files',150,150,820,470);
+const control=(x='')=>`<div class="panel glass cc" style="${x}">
+ <div class="tile on">${f('E701')}<span><b>Wi-Fi</b><small>Connected</small></span><i class="f go">&#xE76C;</i></div><div class="tile on">${f('E702')}<span><b>Bluetooth</b><small>On</small></span><i class="f go">&#xE76C;</i></div>
+ <div class="tile">${f('E708')}<span><b>Focus</b><small>Open settings</small></span></div><div class="tile">${f('E793')}<span><b>Night light</b><small>Open settings</small></span></div>
+ <div class="sl wide" style="--v:70%">${f('E706')}<b>70</b></div><div class="sl wide" style="--v:45%">${f('E767')}<b>45</b></div>
+ <div class="media wide"><i class="cover" style="width:58px;height:58px"></i><span><b style="font-size:14px">Low Water</b><br><small>Harbour Lights</small></span><span class="k">${f('E892')}<i class="f p">&#xE769;</i>${f('E893')}</span></div>
+ <div class="foot wide"><span>${f('E858')}82%</span><span>${f('E713','font-size:14px')}All settings</span></div></div>`;
+const launcher=(x='')=>`<div class="panel glass la" style="${x}"><div class="q">${f('E721')}<span>no<span style="border-left:2px solid var(--accent);margin-left:1px"></span></span></div>
+ <h4>Apps</h4><div class="r sel">${ic('notes')}<b>Notes</b><small>App <kbd>Enter</kbd></small></div><div class="r">${ic('music')}Now playing<small>Music</small></div>
+ <h4>Settings</h4><div class="r">${f('EA8F')}Notifications<small>Windows settings</small></div>
+ <h4>Files</h4><div class="r">${f('E8A5')}Notes from Tuesday.txt<small>Downloads</small></div><div class="r">${f('E8A5')}Northern route.pdf<small>Documents</small></div>
+ <h4>Web</h4><div class="r">${f('E774')}Search the web for “no”<small>Default browser</small></div></div>`;
+const mini=(k,m,h,x='')=>{const c=css(k,m),t=TH[k];return`<div class="mini" style="height:${h}px;background-image:${c['--wall']};--mt:${c['--tint']};--me:${c['--edge']};${x}"><div class="g" style="left:5px;top:5px;width:34px;height:9px;border-radius:${t.r[1]/3.2}px"></div><div class="g" style="right:5px;top:5px;width:48px;height:9px;border-radius:${t.r[1]/3.2}px"></div>
+ <div class="g" style="left:50%;bottom:6px;transform:translateX(-50%);display:flex;gap:3px;padding:4px 5px;border-radius:${t.r[0]/3}px">${['#F6B12F','#2B62D9','#E0356B','#2F9C78',c['--accent']].map(q=>`<i style="background:${q}"></i>`).join('')}</div></div>`};
+const own=(x,y,w,h,title,body)=>`<div class="own" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><div class="t"><span style="color:var(--accent);display:flex">${wave}</span>${title}<em>&#xE921;&#xE922;&#xE8BB;</em></div>${body}</div>`;
+const NAV=[['General','E713'],['Dock','E75B'],['Top bar','E737'],['Launcher','E721'],['Appearance','E790'],['Licence','E8D7'],['Privacy','E72E'],['About','E946']];
+const accents=['#0B7A75','#2563EB','#7C3AED','#DB2777','#DC2626','#EA580C','#15803D','#64748B'];
+const pv=(x,y,w,h,name,info,body,n='')=>`<div class="panel glass" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;display:flex;flex-direction:column;padding:8px"><div style="height:42px;display:flex;align-items:center;gap:12px;padding:0 8px;flex:none"><b style="font-size:14px">${name}</b><small>${info}</small><span style="margin-left:auto;display:flex;gap:14px;align-items:center">${n?`<small>${n}</small>${f('E76B','font-size:13px')}${f('E76C','font-size:13px')}`:''}<span class="btn" style="padding:5px 13px">Open</span>${f('E8BB','font-size:12px')}</span></div><div style="flex:1;min-height:0;border-radius:calc(var(--rl) - 8px);overflow:hidden;position:relative">${body}</div></div>`;
+const play=(v,a,b,on='#fff',bg='rgba(0,0,0,.5)')=>`<div style="position:absolute;left:14px;right:14px;bottom:14px;height:42px;border-radius:var(--rm);background:${bg};color:${on};display:flex;align-items:center;gap:14px;padding:0 16px">${f('E768','font-size:14px')}<span>${a}</span><span style="flex:1;height:4px;border-radius:2px;background:color-mix(in srgb,currentColor 28%,transparent)"><span style="display:block;width:${v}%;height:4px;border-radius:2px;background:currentColor"></span></span><span>${b}</span>${f('E767','font-size:14px')}</div>`;
+const paper=(w,big)=>`<div style="width:${w}px;background:#fff;color:#23262C;padding:${w*.09}px;font-size:${big}px;line-height:1.6;box-shadow:0 2px 14px rgba(0,0,0,.18)"><div style="font-size:${big*1.9}px;font-weight:650;line-height:1.2;margin-bottom:${big*.8}px">Northern route</div><p>Leave the harbour two hours before low water and keep the red markers to your left. The path is firm sand until the third post.</p><div style="height:${w*.32}px;margin:${big}px 0;background:url(wall/frost-light.jpg) 40% 60%/cover"></div><p>Turn back when the water reaches the second post. The tide comes in faster than most people walk, and it fills the channel by the village first.</p><p style="margin-top:${big*.8}px">Boots, a map and one flask of something hot are enough.</p></div>`;
+const SC={
+ desktop:()=>bar('Files')+desk()+dock(),
+ panel:()=>bar('Files','cc')+desk()+dock()+control('right:8px;top:50px'),
+ launcher:()=>bar('Files')+desk()+dock()+launcher('left:470px;top:180px'),
+ peek:()=>bar('Browser')+win('files',150,130,820,470)+win('music',890,250,560,300)+dock({act:'browser',hover:1})+`<div class="panel glass" id="pk" style="bottom:122px;padding:10px;display:flex;gap:10px">${[[0,'How tides shape a harbour town'],[1,'Tide table for Saturday'],[2,'Ferries to the island']].map((q,i)=>`<div class="${i===1?'':''}" style="padding:8px;border-radius:var(--rm);position:relative;${i?'':'background:var(--fill2)'}"><div class="line" style="height:26px;margin-bottom:5px;width:216px"><b style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${q[1]}</b>${i?'':f('E8BB','font-size:10px')}</div>${pic('browser',700,560,216,q[0])}</div>`).join('')}</div>`,
+ overview:()=>{const L=[['files',820,470],['browser',820,560],['music',620,330],['code',700,430],['mail',760,470],['notes',560,360],['photos',760,450]],s=.5,rows=[[0,1,2],[3,4,5,6]];let y=138,o='';for(const r of rows){const ws=r.map(i=>L[i][1]*s*(r.length>3?.88:1)),gap=44;let x=(1600-ws.reduce((a,b)=>a+b)-gap*(r.length-1))/2;const H=Math.max(...r.map((i,j)=>L[i][2]*ws[j]/L[i][1]));r.forEach((i,j)=>{const h=L[i][2]*ws[j]/L[i][1],t=y+(H-h);if(i===1)o+=`<div class="abs" style="left:${x-11}px;top:${t-11}px;width:${ws[j]+22}px;height:${h+62}px;border-radius:var(--rl);background:color-mix(in srgb,var(--accent) 22%,transparent);border:2px solid var(--accent)"></div>`;o+=`<div class="abs" style="left:${x}px;top:${t}px;filter:drop-shadow(0 14px 22px rgba(0,0,0,.28))">${pic(L[i][0],L[i][1],L[i][2],ws[j])}</div><div class="abs" style="left:${x}px;top:${t+h+12}px;width:${ws[j]}px;display:flex;justify-content:center;align-items:center;gap:9px"><span style="width:24px;height:24px">${ic(L[i][0])}</span><b>${['Pictures','How tides shape a harbour town','Harbour Lights','tides.rs','Inbox','Weekend trip','Night tide'][i]}</b>${i===1?`<span style="position:absolute;right:2px">${f('E8BB','font-size:11px')}</span>`:''}</div>`;x+=ws[j]+gap});y+=H+110}
+  return `<div class="abs" style="inset:-40px;background:var(--wall) center/cover;filter:blur(26px) saturate(1.2)"></div><div class="abs" style="inset:0;background:${D?'rgba(10,14,20,.46)':'rgba(246,249,251,.42)'}"></div>`+o},
+ preview:()=>bar('Files')+win('files',90,130,820,470,1,4)+dock()+pv(470,92,1040,690,'Evening ridge.jpg','JPEG&ensp;2400 × 1350&ensp;332 KB',`<div style="position:absolute;inset:0;background:url(wall/dusk-light.jpg) center/cover"></div>`,'5 of 8'),
+ kinds:()=>pv(60,40,725,400,'Northern route.pdf','PDF&ensp;4 pages&ensp;1.2 MB',`<div style="position:absolute;inset:0;background:${D?'#2A2D33':'#DADEE3'};display:flex;justify-content:center;gap:16px;padding-top:18px">${paper(440,13)}</div><span class="abs" style="right:14px;bottom:14px;background:rgba(0,0,0,.62);color:#fff;border-radius:8px;padding:4px 11px;font-size:12px">1 / 4</span>`)
+  +pv(815,40,725,400,'tides.rs','Text&ensp;11 lines&ensp;412 bytes',`<div style="position:absolute;inset:0;background:#1B1E25">${WIN.code().split('#1B1E25">')[1]}</div>`)
+  +pv(60,462,725,400,'Night ferry.mp4','Video&ensp;0:48&ensp;86 MB',`<div style="position:absolute;inset:0;background:url(wall/ember-dark.jpg) center/cover"></div>${play(36,'0:17','0:48')}`)
+  +pv(815,462,725,400,'Low Water.flac','Audio&ensp;3:42&ensp;24 MB',`<div style="position:absolute;inset:0;background:var(--fill)"></div><div style="position:absolute;left:44px;top:42px;display:flex;gap:30px;align-items:center"><i class="cover" style="width:200px;height:200px;border-radius:var(--rm)"></i><div><div style="font-size:27px;font-weight:650;line-height:1.25">Low Water</div><div style="font-size:15px;color:var(--text2);margin-top:4px">Harbour Lights</div></div></div>${play(58,'2:09','3:42','var(--text)','var(--fill2)')}`),
+ settings:()=>bar('Settings')+dock({act:'settings'}).replace('<i class="sep">',`<i class="sep">`)+own(270,74,1060,718,'Settings',`<div style="display:flex;flex:1;min-height:0"><div class="nav">${NAV.map(n=>`<div class="r ${n[0]==='Appearance'?'sel':''}">${f(n[1])}${n[0]==='Appearance'?`<b>${n[0]}</b>`:n[0]}</div>`).join('')}</div><div style="flex:1;padding:4px 26px 0 14px;display:flex;flex-direction:column;gap:12px"><div style="font-size:24px;font-weight:650;line-height:1.3">Appearance</div>
+  <div class="card"><div class="line" style="margin-bottom:12px"><span><b>Theme</b><br><small>Colours, corners, glass and wallpaper together</small></span><div class="seg"><span>Same as Windows</span><span class="${D?'':'on'}">Light</span><span class="${D?'on':''}">Dark</span></div></div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px 14px">${Object.keys(TH).map(k=>`<div style="padding:5px;border-radius:calc(var(--rs) + 5px);${k===theme?'box-shadow:0 0 0 2px var(--accent)':''}">${mini(k,mode,112)}<div class="line" style="padding:7px 5px 3px"><b>${TH[k].n}</b>${k===theme?f('E73E','font-size:13px;color:var(--accent)'):''}</div></div>`).join('')}</div></div>
+  <div class="card line"><span><b>Accent</b><br><small>From the theme, the wallpaper or your own</small></span><span style="display:flex;gap:9px;align-items:center"><div class="seg" style="margin-right:6px"><span class="on">Theme</span><span>Wallpaper</span></div>${accents.map(a=>`<i style="width:22px;height:22px;border-radius:50%;background:${a}"></i>`).join('')}</span></div>
+  <div class="card line"><span><b>Matching icon tiles</b><br><small>Puts every app icon on the same rounded tile</small></span><i class="sw"></i></div>
+  </div></div>`),
+ setup:()=>bar('Setup')+dock({act:'files',run:['files']})+own(390,120,820,610,'Set up',`<div style="padding:14px 44px 28px;flex:1;display:flex;flex-direction:column"><div style="font-size:28px;font-weight:650;line-height:1.3">Choose your look</div><div style="color:var(--text2);font-size:14px;margin:4px 0 22px">You can change it at any time in Settings.</div><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px">${[['light','Light'],['dark','Dark'],['auto','Same as Windows']].map(([m,n])=>`<div style="padding:7px;border-radius:calc(var(--rs) + 7px);${m===mode?'box-shadow:0 0 0 2px var(--accent)':'box-shadow:0 0 0 1px var(--line)'}">${m==='auto'?`<div style="position:relative;height:146px">${mini(theme,'light',146,'position:absolute;inset:0')}${mini(theme,'dark',146,'position:absolute;inset:0;clip-path:polygon(62% 0,100% 0,100% 100%,38% 100%)')}</div>`:mini(theme,m,146)}<div style="text-align:center;padding:9px 0 3px"><b>${n}</b></div></div>`).join('')}</div>
+  <div class="card line" style="margin-top:20px"><span><b>Accent</b></span><span style="display:flex;gap:10px">${accents.map((a,i)=>`<i style="width:24px;height:24px;border-radius:50%;background:${a};${i?'':'box-shadow:0 0 0 2px var(--pop),0 0 0 4px '+a}"></i>`).join('')}</span></div><div class="card line" style="margin-top:12px"><span><b>Use our wallpaper</b><br><small>Yours is kept, and you can put it back</small></span><i class="sw"></i></div><div class="line" style="margin-top:auto"><span class="btn">Skip</span><span style="display:flex;gap:7px">${[0,1,0,0,0,0].map(x=>`<i style="width:${x?20:7}px;height:7px;border-radius:4px;background:${x?'var(--accent)':'var(--fill2)'}"></i>`).join('')}</span><span class="btn a">Next</span></div></div>`),
+ notify:()=>bar('Files','clock')+desk()+dock()+`<div class="panel glass" style="right:8px;top:50px;width:384px;padding:12px;display:flex;flex-direction:column;gap:8px"><div class="line" style="padding:4px 6px"><b style="font-size:15px">Notifications</b><small>Clear all</small></div>${[['calendar','Ferry to the island','Tomorrow at 9:40, pier 2','now'],['chat','Mira Solberg','I’ll bring coffee if you bring the map','4 min'],['mail','Harbour Cafe','Your table for Saturday is booked','1 h'],['photos','Photos','24 pictures are ready','2 h']].map(n=>`<div class="n">${ic(n[0])}<div style="flex:1"><div style="display:flex"><b>${n[1]}</b><small>${n[3]}</small></div><p>${n[2]}</p></div></div>`).join('')}</div>`,
+ themes:()=>{S.style.background='#101215';return `<div style="padding:26px 40px">${'<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:22px 24px">'+Object.keys(TH).map(k=>`<div style="color:#fff"><div style="height:276px;border-radius:12px;overflow:hidden;position:relative"><img src="shots/t-${k}-light.png" style="width:100%;height:276px;object-fit:cover;display:block"><img src="shots/t-${k}-dark.png" style="position:absolute;inset:0;width:100%;height:276px;object-fit:cover;clip-path:polygon(58% 0,100% 0,100% 100%,42% 100%)"></div><div style="padding:9px 4px 0;display:flex;gap:12px;align-items:baseline"><b style="font-size:17px">${TH[k].n}</b><span style="color:#AEB4BE">${TH[k].note}</span></div></div>`).join('')+'</div>'}</div>`},
+ card:()=>`<div class="abs" style="zoom:1.5;inset:0;width:1067px;height:600px">${D?control('right:26px;top:26px'):control('left:26px;top:26px')}${dock()}</div>`,
+ compare:()=>{S.style.background='#101215';return ''}
+};
+function put(){S.innerHTML=SC[scene]();
+ if(scene==='compare'){ // left: pictures the desktop tests took of the app. right: this design, over the same dark window
+  const box=(L,T,W,H,m,html)=>{const e=document.createElement('div');e.className='abs';e.style.cssText=`left:${L}px;top:${T}px;width:${W}px;height:${H}px;border-radius:14px;overflow:hidden;color:var(--text)`;set(e,theme,m);e.innerHTML=html;S.append(e)};
+  const real=(L,T,W,H,src,w,x,y)=>box(L,T,W,H,'dark',`<img src="${src}" style="position:absolute;left:${-x*.8}px;top:${-y*.8}px;width:${w*.8}px">`);
+  const bg='<div class="abs" style="inset:0;background:#191919"></div>',R='../../scratch/';
+  S.insertAdjacentHTML('beforeend',['Today','New look'].map((t,i)=>`<b class="abs" style="color:#fff;font-size:22px;left:${i?824:40}px;top:22px">${t}</b>`).join(''));
+  real(40,70,366,368,R+'panel-light.png',930,468,11);real(420,70,366,368,R+'panel-dark.png',930,468,11);
+  box(824,70,366,384,'light',bg+control('left:3px;top:4px'));box(1204,70,366,384,'dark',bg+control('left:3px;top:4px'));
+  real(40,472,640,214,R+'launcher-app.png',800,0,72);
+  box(824,472,746,250,'dark',bg+`<div class="panel glass la" style="left:43px;top:14px"><div class="q">${f('E721')}<span>charcter<span style="border-left:2px solid var(--accent);margin-left:1px"></span></span></div><h4>Apps</h4><div class="r sel">${ic('notes')}<b>Character Map</b><small>App <kbd>Enter</kbd></small></div><h4>Web</h4><div class="r">${f('E774')}Search the web for “charcter”<small>Default browser</small></div></div>`);
+  real(40,740,746,100,R+'peek.png',1120,94,355);
+  box(824,740,746,100,'dark','<div class="abs" style="inset:0;background:var(--wall) 50% 80%/1600px auto"></div>'+dock({hover:4}))}
+ if(scene==='peek'){const a=document.querySelector('[data-k=browser]').getBoundingClientRect(),p=document.getElementById('pk');p.style.left=Math.max(12,a.left+a.width/2-p.offsetWidth/2)+'px'}}
+put();
+</script></body></html>

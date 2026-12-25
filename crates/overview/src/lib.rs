@@ -95,7 +95,7 @@ impl Overview {
         o.fill(&self.g, &self.theme, &self.windows, &self.icons)?;
         if keyboard { let first = o.start(); o.light(first, true)? }
         self.ask_for_icons(&o);
-        for s in o.screens.iter().rev() { s.show(&self.g, self.theme.animate)? }
+        for s in o.screens.iter().rev() { s.show(&self.g, &self.theme)? }
         self.open = Some(o);
         Ok(())
     }
@@ -116,8 +116,8 @@ impl Overview {
         self.asked = None;
         if give_back && o.back != 0 && !apps::minimized(o.back) { apps::focus(o.back) }
         if self.theme.animate {
-            for mut s in o.screens { s.empty(); fade(&self.g.comp, &s.root()?, 0., 110)?; self.closing.push(s) }
-            timer(self.control, TIMER_GONE, 120);
+            for mut s in o.screens { s.empty(); fade(&self.g.comp, &s.root()?, 0., self.theme.time.close)?; self.closing.push(s) }
+            timer(self.control, TIMER_GONE, self.theme.time.close + 10);
         }
         Ok(())
     }
@@ -130,7 +130,7 @@ impl Overview {
                 if o.fill(&self.g, &self.theme, &self.windows, &self.icons)? { let o = self.open.as_ref().unwrap(); self.ask_for_icons(o) }
                 return Ok(());
             }
-            Event::Icon { app, size, pixels } => {
+            Event::Icon { app, size, pixels, dressed: false } => {
                 let Some(o) = &self.open else { return Ok(()) };
                 let wanted = |t: &Tile| t.app.key == app.key && o.screens[t.screen].icon(t.at) == *size;
                 if !o.tiles.iter().any(wanted) { return Ok(()) }

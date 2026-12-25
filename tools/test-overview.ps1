@@ -51,7 +51,7 @@ try {
     if ($look -ne 'dark') { Open-It; [Desk]::Shot(0, 0, 1920, 1080, "$Root\scratch\overview-$look.png"); [Desk]::Keys(0x1B); Check "$look`: Esc closes it" (Wait-For { -not (Is-Open) }); Stop-Shell }
   }
   $front = [Desk]::Front(); Open-It
-  Check 'a resting pointer leaves the keyboard alone' ((Focused) -like "$front*") "$(Focused)"
+  Check 'a resting pointer leaves the keyboard alone' ((Focused) -like "$front*") "in front was '$front', the keyboard is on '$(Focused)'"
   [Desk]::Keys(0x1B); Check 'Esc goes back to the same window' (Wait-For { [Desk]::Front() -eq $front -and -not (Is-Open) }) "$([Desk]::Front())"
   Open-It; $gone = (Focused) -replace ',.*'; [Desk]::Keys(0x2E)
   Check 'Delete closes a window' (Wait-For { -not (Tile "$gone*") }) $gone
@@ -70,9 +70,10 @@ try {
   if ((Focused) -like 'Ov ask*') { [Desk]::Keys(0x2E); Check 'a question comes to the front' (Wait-For { -not (Is-Open) -and [Desk]::Front() -eq 'Ov question' }) "$([Desk]::Front())" } else { Check 'starts on the window with the question' $false "$(Focused)" }
   $mine[-1] | Stop-Process; [void](Wait-For { [Desk]::Front() -ne 'Ov question' })
 
-  # Memory after opening it again and again
-  $m = foreach ($round in 1..3) { foreach ($k in 1..5) { Open-It; [Desk]::Keys(0x1B); [void](Wait-For { -not (Is-Open) }); Start-Sleep -Milliseconds 150 }; (Get-Usage).PrivateMB }
-  Check 'opening it again and again leaves nothing behind' ($m[2] - $m[0] -lt 2) "$($m -join ' ') MB"
+  # Memory after opening it again and again. The first 15 fill caches, so growth counts from there, over 20 more. In a run of 120 it then stayed level.
+  $m = foreach ($round in 1..7) { foreach ($k in 1..5) { Open-It; [Desk]::Keys(0x1B); [void](Wait-For { -not (Is-Open) }); Start-Sleep -Milliseconds 150 }; (Get-Usage).PrivateMB }
+  Check 'opening it again and again leaves nothing behind' ($m[6] - $m[2] -lt 2) "$($m -join ' ') MB"
+  "     memory after 5, 10, 15 ... openings: $($m -join ' ') MB"
   Get-Content "$data\logs\shell.log" | Select-String 'overview toggled' | ForEach-Object { [double]([regex]::Match($_, '([\d.]+) ms$').Groups[1].Value) } | Measure-Object -Maximum | ForEach-Object { "opening or closing took at most $($_.Maximum) ms of our time, $($_.Count) times" }
   Check 'no errors were logged' (-not (Select-String -Path "$data\logs\shell.log" -Pattern 'crash|overview:|stopped')) "$(Select-String -Path "$data\logs\shell.log" -Pattern 'crash|overview:|stopped' | Select-Object -First 2)"
 } finally {

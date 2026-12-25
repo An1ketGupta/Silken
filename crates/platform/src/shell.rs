@@ -7,17 +7,32 @@ use std::sync::{Mutex, OnceLock, atomic::{AtomicU32, Ordering}, mpsc::{Sender, c
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::{Accessibility::*, HiDpi::*, Shell::*, WindowsAndMessaging::*};
-use windows::core::BOOL;
+use windows::core::{BOOL, w};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Monitor { pub rect: Rect, pub work: Rect, pub scale: f32, pub primary: bool }
+pub struct Monitor { pub rect: Rect, /** Without the taskbar, unless it hides itself. Space that we reserve still counts as free. */ pub free: Rect, pub work: Rect, pub scale: f32, pub primary: bool }
 
 impl Monitor {
     /// Whether nothing we draw for would change. The work area doesn't count, as we change that ourselves.
-    pub fn same(&self, o: &Self) -> bool { (self.rect, self.scale, self.primary) == (o.rect, o.scale, o.primary) }
+    pub fn same(&self, o: &Self) -> bool { (self.rect, self.free, self.scale, self.primary) == (o.rect, o.free, o.scale, o.primary) }
 }
 
 pub(crate) fn from(r: RECT) -> Rect { Rect::new(r.left, r.top, r.right, r.bottom) }
+
+/// Every taskbar that is always there. Windows 11 26H2 lets the user put it at any edge.
+fn taskbars() -> Vec<Rect> {
+    if taskbar::auto_hides() { return vec![] }
+    // Asked for, as the window itself may still be on its way there.
+    let mut d = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, ..Default::default() };
+    let mut all = if unsafe { SHAppBarMessage(ABM_GETTASKBARPOS, &mut d) } != 0 { vec![from(d.rc)] } else { vec![] };
+    let mut last = None;
+    while let Ok(h) = unsafe { FindWindowExW(None, last, w!("Shell_SecondaryTrayWnd"), None) } {
+        let mut r = RECT::default();
+        if unsafe { IsWindowVisible(h).as_bool() && GetWindowRect(h, &mut r).is_ok() } { all.push(from(r)) }
+        last = Some(h);
+    }
+    all
+}
 
 pub fn monitors() -> Vec<Monitor> {
     extern "system" fn each(m: HMONITOR, _: HDC, _: *mut RECT, out: LPARAM) -> BOOL {
@@ -26,13 +41,15 @@ pub fn monitors() -> Vec<Monitor> {
             if GetMonitorInfoW(m, &mut i).as_bool() {
                 let (mut x, mut y) = (96, 96);
                 let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y);
-                (*(out.0 as *mut Vec<Monitor>)).push(Monitor { rect: from(i.rcMonitor), work: from(i.rcWork), scale: x as f32 / 96., primary: i.dwFlags & 1 != 0 });
+                (*(out.0 as *mut Vec<Monitor>)).push(Monitor { rect: from(i.rcMonitor), free: from(i.rcMonitor), work: from(i.rcWork), scale: x as f32 / 96., primary: i.dwFlags & 1 != 0 });
             }
         }
         true.into()
     }
     let mut v: Vec<Monitor> = vec![];
     unsafe { let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&mut v as *mut _ as isize)); }
+    let bars = taskbars();
+    for m in &mut v { m.free = bars.iter().fold(m.free, |r, b| r.without(*b)) }
     v.sort_by_key(|m| (!m.primary, m.rect.left, m.rect.top));
     v
 }
@@ -53,6 +70,11 @@ pub mod taskbar {
     pub fn auto_hides() -> bool {
         let mut d = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, ..Default::default() };
         unsafe { SHAppBarMessage(ABM_GETSTATE, &mut d) as u32 & ABS_AUTOHIDE != 0 }
+    }
+    /// The only place where Windows lets it hide itself.
+    pub fn at_bottom() -> bool {
+        let mut d = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, ..Default::default() };
+        unsafe { SHAppBarMessage(ABM_GETTASKBARPOS, &mut d) == 0 || d.uEdge == ABE_BOTTOM }
     }
     pub fn set_auto_hide(on: bool) {
         if on == auto_hides() { return }
@@ -151,3 +173,25 @@ impl Watcher {
 }
 impl Default for Watcher { fn default() -> Self { Self::new() } }
 impl Drop for Watcher { fn drop(&mut self) { for h in &self.0 { unsafe { let _ = UnhookWinEvent(*h); } } } }
+
+/// Tells when windows of the app in front move or change size, as [`Event::WindowsMoved`]. Windows sends a lot of these,
+/// so it only runs while something needs them, and only for one app.
+pub struct Moves(Vec<HWINEVENTHOOK>);
+impl Moves {
+    pub fn new() -> Self { let mut m = Self(vec![]); m.follow(); m }
+    /// Call when another app came to the front.
+    pub fn follow(&mut self) {
+        extern "system" fn moved(_: HWINEVENTHOOK, _: u32, h: HWND, object: i32, child: i32, _: u32, _: u32) {
+            if object == OBJID_WINDOW.0 && child == 0 && unsafe { GetAncestor(h, GA_ROOT) } == h { post(Event::WindowsMoved) }
+        }
+        self.stop();
+        unsafe {
+            let mut pid = 0;
+            let thread = GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+            if thread != 0 { self.0.push(SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(moved), pid, thread, WINEVENT_OUTOFCONTEXT)) }
+        }
+    }
+    fn stop(&mut self) { for h in self.0.drain(..) { unsafe { let _ = UnhookWinEvent(h); } } }
+}
+impl Default for Moves { fn default() -> Self { Self::new() } }
+impl Drop for Moves { fn drop(&mut self) { self.stop() } }

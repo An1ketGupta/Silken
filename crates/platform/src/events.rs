@@ -44,12 +44,19 @@ pub enum Event {
     Files { win: WinId, x: i32, y: i32, paths: Vec<String> },
     /// The PC woke up, or its clock or time zone was changed.
     ClockChanged,
+    /// The screens were turned off, as they are some time after locking, or on again.
+    Screens(bool),
     /// An assistive tool acted on a control.
     Access { win: WinId, id: u64, focus: bool },
     Set { win: WinId, id: u64, value: Value },
     /// Top-level windows changed; ask the worker for a new list.
     WindowsChanged,
     WindowList(Vec<Window>),
+    Wallpaper(crate::wallpaper::Wall),
+    /// A window in the app in front was moved or resized. Only sent while someone holds [`crate::shell::Moves`].
+    WindowsMoved,
+    /// Whether a window covers the area that was asked about.
+    Covered(bool),
     Foreground,
     Displays,
     Theme,
@@ -58,7 +65,7 @@ pub enum Event {
     WorkAreaChanged { win: WinId },
     Timer(usize),
     Hotkey(i32),
-    Icon { app: App, size: u32, pixels: Vec<u8> },
+    Icon { app: App, size: u32, pixels: Vec<u8>, dressed: bool },
     Status(crate::status::Status),
     Startup(crate::startup::Startup),
     /// Answers for the launcher.
@@ -83,7 +90,7 @@ pub fn post(e: Event) {
     let mut q = QUEUE.lock().unwrap();
     // Broadcasts reach every window we own; one copy is enough.
     let same = |a: &Event| std::mem::discriminant(a) == std::mem::discriminant(&e);
-    if matches!(e, Event::WindowsChanged | Event::Foreground | Event::Displays | Event::Theme | Event::ExplorerRestarted) && q.iter().any(same) { return }
+    if matches!(e, Event::WindowsChanged | Event::WindowsMoved | Event::Foreground | Event::Displays | Event::Theme | Event::ExplorerRestarted) && q.iter().any(same) { return }
     q.push_back(e);
     if q.len() == 1 {
         unsafe { let _ = PostThreadMessageW(UI_THREAD.load(Ordering::Relaxed), WAKE, WPARAM(0), LPARAM(0)); }

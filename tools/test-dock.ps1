@@ -23,6 +23,8 @@ function Click-On($c, [switch]$Right) { Go $c.X $c.Y; [Desk]::Click([bool]$Right
 function Away { Go 960 420; Start-Sleep -Milliseconds 250 }
 function Open-Windows($argline) { Start-Process $ps "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\window.ps1`" $argline" -PassThru }
 
+Add-Type -Name Z -Namespace S -MemberDefinition '[DllImport("user32.dll")]public static extern bool IsZoomed(IntPtr h);[StructLayout(LayoutKind.Sequential)]public struct P{public int x,y;}[DllImport("user32.dll")]public static extern IntPtr WindowFromPoint(P p);[DllImport("user32.dll")]public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);public static uint Owner(int x,int y){P p;p.x=x;p.y=y;uint o;GetWindowThreadProcessId(WindowFromPoint(p),out o);return o;}' -ErrorAction SilentlyContinue
+
 $bar0 = [Desk]::Taskbar(); $work0 = [Desk]::Work()
 $mine = @()
 Start-Shell $data
@@ -95,6 +97,23 @@ try {
   Stop-Shell
   foreach ($p in $mine) { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue } }
 }
+# Hiding only while a window covers it, set before starting.
+$data = "$Root\scratch\test-covered"; Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $data | Out-Null
+"[dock]`nhide = `"covered`"" | Set-Content "$data\settings.toml" -Encoding ascii
+# Whether the place of the bin still belongs to us. Its picture can't tell, as the Windows taskbar may come up there too.
+function Tucked { $r = Find 'Recycle Bin'; [S.Z]::Owner($r.X, $r.Y) -ne $Shell.Id }
+Start-Shell $data
+try {
+  Check 'hiding when covered takes no space' (([Desk]::Work() -split ',')[3] -eq ($work0 -split ',')[3]) ([Desk]::Work())
+  $f = Open-Windows '-Titles Cover -Maximized -Seconds 30'
+  Check 'a window over the dock hides it' (Wait-For { [Desk]::Front() -eq 'Cover' -and (Tucked) } 8000)
+  [Desk]::Shot(400, 780, 1120, 300, "$Root\scratch\covered.png")
+  Go 960 1079; Check 'the edge brings it back' (Wait-For { -not (Tucked) } 2000); Start-Sleep -Milliseconds 400; [Desk]::Shot(400, 780, 1120, 300, "$Root\scratch\covered-revealed.png")
+  Away; Check 'and moving away hides it again' (Wait-For { Tucked } 3000)
+  $theirs = [bool](Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -ne $f.Id -and [S.Z]::IsZoomed($_.MainWindowHandle) })
+  Stop-Process -Id $f.Id; Start-Sleep -Milliseconds 1200
+  if ($theirs) { 'SKIPPED coming back: a maximised window of yours still covers the dock' } else { Check 'without the window it is back' (-not (Tucked)) }
+} finally { Stop-Shell; if ($f -and -not $f.HasExited) { Stop-Process -Id $f.Id } }
 Check 'exit restores the desktop' ([Desk]::Work() -eq $work0 -and [Desk]::Taskbar() -eq $bar0)
 Check 'nothing was logged' (-not (Test-Path "$data\logs\shell.log")) (Get-Content "$data\logs\shell.log" -ErrorAction SilentlyContinue)
 "$fail failed"

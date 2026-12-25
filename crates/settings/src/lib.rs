@@ -13,22 +13,25 @@ use platform::window::{Keys, Kind, Surface, cancel_timer, timer};
 use platform::{Event, Interface, Key, Rect, Result, Value, WinId, With};
 use shell_core::edit::Line;
 use shell_core::product::NAME;
-use shell_core::settings::{Settings, parse_color};
+use shell_core::settings::{Mode, Settings, parse_color};
 use std::rc::Rc;
-use ui::Theme;
+use ui::look::TIDE;
 use ui::motion::{blink, v2, v3};
+use ui::{Theme, paint::{lit, outline, picked, ring, soft}};
 use ui::text::{edit, wrap};
 
 /// Resizing the dock moves other windows, so wait until the slider rests.
 pub const TIMER_APPLY: usize = 30;
 
-const SIDE: f32 = 190.;
-const WIDE: f32 = 760.;
-const HIGH: f32 = 560.;
-const SETUP: (f32, f32) = (600., 430.);
+const SIDE: f32 = 204.;
+const WIDE: f32 = 800.;
+const HIGH: f32 = 600.;
+const SETUP: (f32, f32) = (640., 500.);
 const MARGIN: f32 = 24.;
+/// Between a card's border and what is in it.
+const PAD: f32 = 16.;
 const SMALL: f32 = 12.;
-const NORMAL: f32 = 14.;
+const NORMAL: f32 = 13.;
 
 pub enum Request {
     Settings(Settings),
@@ -39,6 +42,8 @@ pub enum Request {
     Forget,
     /// The questions were answered or skipped.
     Welcomed,
+    /// Leave safe mode.
+    Normal,
     Exit,
     Close,
     /// Use this key.
@@ -98,8 +103,12 @@ pub struct Window {
     scroll: f32,
     tall: f32,
     pending: bool,
+    /// Small wallpapers for light and dark, in the size they were last drawn at.
+    walls: Option<Walls>,
     out: Vec<Request>,
 }
+/// The size, and the pixels of both.
+type Walls = ((u32, u32), [Vec<u8>; 2]);
 
 fn inside([x, y, w, h]: [f32; 4], px: f32, py: f32) -> bool { px >= x && px < x + w && py >= y && py < y + h }
 /// Content controls are numbered from here, 20 to a row. The pages in the side list come first.
@@ -129,7 +138,7 @@ impl Window {
         let mut w = Self {
             g, control, access, _scene: scene, surface, back, side, view, content, ring, theme, scale: monitor.scale, set, startup: None, known, page: if let Start::Page(p) = start { p } else { Page::General }, step: (start == Start::Setup).then_some(0), ended: start == Start::Ended, recording: false,
             line: Line::default(), shift: 0., caret,
-            spots: vec![], texts: vec![], focus: 0, keyboard: false, hover: 0, pressed: 0, scroll: 0., tall: 0., pending: false, out: vec![],
+            spots: vec![], texts: vec![], focus: 0, keyboard: false, hover: 0, pressed: 0, scroll: 0., tall: 0., pending: false, walls: None, out: vec![],
         };
         w.place(monitor);
         w.start_focus();
@@ -190,7 +199,7 @@ impl Window {
 
         if !self.plain() {
             for (i, (page, name, _)) in PAGES.iter().enumerate() {
-                spots.push(Spot { id: i as u64 + 1, group: 1, area: [10., 16. + i as f32 * 40., SIDE - 20., 36.], act: Act::Go(*page), label: name.to_string(), help: String::new(), role: Role::Tab, state: State::Chosen(*page == self.page), disabled: false });
+                spots.push(Spot { id: i as u64 + 1, group: 1, area: [12., 16. + i as f32 * 42., SIDE - 20., 38.], act: Act::Go(*page), label: name.to_string(), help: String::new(), role: Role::Tab, state: State::Chosen(*page == self.page), disabled: false });
             }
             self.side.SetSize(v2(SIDE * s, h * s))?;
             let hover = self.hover;
@@ -198,17 +207,17 @@ impl Window {
                 for (spot, (page, name, icon)) in spots.iter().zip(PAGES) {
                     let [x, y, w, h] = spot.area.map(|v| v * s);
                     let on = page == self.page;
-                    if on { c.fill([x, y, w, h], 8. * s, t.accent)? } else if hover == spot.id { soft(c, &t, [x, y, w, h], 8. * s, s)? }
-                    let ink = if on { t.on_accent } else { t.text };
-                    c.text(icon, Font::Icon, 16. * s, [x + 12. * s, y, 20. * s, h], Align::Left, ink)?;
-                    c.text(name, if on { Font::Bold } else { Font::Text }, NORMAL * s, [x + 42. * s, y, w - 50. * s, h], Align::Left, ink)?;
+                    if on { picked(c, &t, [x, y, w, h], false, s)? } else if hover == spot.id { lit(c, &t, [x, y, w, h], t.radius.small * s, false, s)? }
+                    let ink = if on { t.on_pick } else { t.text };
+                    c.text(icon, Font::Icon, 16. * s, [x + 14. * s, y, 20. * s, h], Align::Left, ink)?;
+                    c.text(name, if on { Font::Bold } else { Font::Text }, t.size.list * s, [x + 45. * s, y, w - 50. * s, h], Align::Left, ink)?;
                 }
-                c.fill([SIDE * s - 1., 0., 1., h * s], 0., t.fill)
+                Ok(())
             })?)?;
         }
         self.side.SetIsVisible(!self.plain())?;
 
-        let paint = lay_out(&g, s, w, h, &items, self.plain(), left, &mut spots, &mut texts);
+        let paint = lay_out(&g, s, w, h, &items, self.plain(), self.step, left, &mut spots, &mut texts);
         self.tall = paint.tall;
         self.scroll = self.scroll.clamp(0., (self.tall - h).max(0.));
         self.view.SetOffset(v3((left * s).round(), 0.))?;
@@ -227,8 +236,14 @@ impl Window {
             self.caret.SetBrush(&g.solid(t.text)?)?;
             blink(&g.comp, &self.caret.cast()?, t.animate)?;
         }
-        let (hover, recording, shift) = (self.hover, self.recording, self.shift);
-        self.content.SetBrush(&g.draw(w * s, self.tall * s, |c| paint.draw(&g, c, &t, s, left, &spots, hover, recording, shift))?)?;
+        if let Some(p) = spots.iter().find(|p| p.role == Role::RadioButton && p.help == LOOKS) {
+            let size = (((p.area[2] - 2. * FRAME) * s).round() as u32, ((p.area[3] - FRAME - CAPTION) * s).round() as u32);
+            if self.walls.as_ref().is_none_or(|w| w.0 != size) {
+                self.walls = Some((size, TIDE.small_wall.map(|f| platform::picture::read(f, size).unwrap_or_else(|| vec![128; (size.0 * size.1 * 4) as usize]))));
+            }
+        }
+        let now = Now { hover: self.hover, pressed: self.pressed, recording: self.recording, shift: self.shift, walls: self.walls.as_ref() };
+        self.content.SetBrush(&g.draw(w * s, self.tall * s, |c| paint.draw(&g, c, &t, s, left, &spots, &now))?)?;
         (self.spots, self.texts) = (spots, texts);
         self.mark()
     }
@@ -246,8 +261,8 @@ impl Window {
             let (w, h) = ((w + 8.) * s, (h + 8.) * s);
             self.ring.SetOffset(v3((x - 4.) * s, (y - 4.) * s))?;
             self.ring.SetSize(v2(w, h))?;
-            let ink = self.theme.text;
-            self.ring.SetBrush(&self.g.draw(w, h, |c| c.stroke([s, s, w - 2. * s, h - 2. * s], 10. * s, 2. * s, ink))?)?;
+            let t = &self.theme;
+            self.ring.SetBrush(&self.g.draw(w, h, |c| ring(c, t, [0., 0., w, h], (t.radius.small + 3.) * s, s))?)?;
         }
         let px = |[x, y, w, h]: [f32; 4]| Rect::new((x * s) as i32, (y * s) as i32, ((x + w) * s) as i32, ((y + h) * s) as i32);
         let mut c = vec![];
@@ -362,6 +377,7 @@ impl Window {
             Act::Go(p) => { (self.page, self.scroll) = (p, 0.); if self.known.problem.starts_with(TRY) { self.known.problem.clear() } }
             Act::Record => return self.record(!self.recording),
             Act::Startup => { let on = self.startup == Some(Startup::On); self.startup = None; self.out.push(Request::Startup(!on)) }
+            Act::Normal => self.out.push(Request::Normal),
             Act::StartupApps => self.out.push(Request::StartupApps),
             Act::Forget => self.out.push(Request::Forget),
             Act::Setup => { self.step = Some(0); self.focus = 0; self.scroll = 0. }
@@ -414,11 +430,12 @@ impl Window {
                 self.pressed = self.at(x, y);
                 if self.recording && !self.spots.iter().any(|p| p.id == self.pressed && p.act == Act::Record) { self.record(false)? }
                 if self.pressed != 0 { self.focus = self.pressed; if self.typing() { self.point(x, false)? } else { self.slide_to(x)? } }
-                return self.mark();
+                return self.draw();
             }
             Event::Up { win, x, y } if win == me => {
                 let was = std::mem::take(&mut self.pressed);
-                if was != 0 && was == self.at(x, y) { return self.press(was) }
+                if was != 0 && was == self.at(x, y) { self.press(was)? }
+                return self.draw();
             }
             Event::Wheel { win, by } if win == me => {
                 let view = self.viewport()[3];
@@ -472,204 +489,302 @@ const INSET: f32 = 12.;
 
 fn title(setup: bool, ended: bool) -> String { if ended { NAME.into() } else if setup { format!("Set up {NAME}") } else { format!("{NAME} Settings") } }
 
-/// A quiet background. High contrast has no quiet colours, so it gets an outline.
-fn soft(c: &Canvas, t: &Theme, area: [f32; 4], r: f32, s: f32) -> Result<()> {
-    if t.fill[3] < 1. { return c.fill(area, r, t.fill) }
-    let [x, y, w, h] = area;
-    c.stroke([x + s / 2., y + s / 2., w - s, h - s], r, s, t.text)
+/// What the look is called to assistive tools, which is also how we find its pictures.
+const LOOKS: &str = "Colours";
+/// Around a picture of the look, and below it for its name.
+const FRAME: f32 = 6.;
+const CAPTION: f32 = 32.;
+
+enum Paint { Card([f32; 4]), Text { text: String, font: Font, px: f32, area: [f32; 4], align: Align, second: bool }, Warn([f32; 4]), Line([f32; 3]), /** Behind the options of a choice. */ Groove([f32; 4]), /** How far setup has come. */ Dots([f32; 4], usize), Spot(usize, Draw) }
+enum Draw { Switch, Option, Look(Mode), Colour(Option<[u8; 3]>), Slider, Shortcut(String), Button { main: bool }, Field }
+struct Painting { parts: Vec<Paint>, tall: f32 }
+/// What changes while the pointer moves.
+struct Now<'a> { hover: u64, pressed: u64, recording: bool, shift: f32, walls: Option<&'a Walls> }
+
+struct Maker<'a> {
+    g: &'a Gfx,
+    s: f32,
+    /// The left and right end of where things go now, which is narrower inside a card.
+    x: f32,
+    right: f32,
+    y: f32,
+    row: u64,
+    parts: Vec<Paint>,
+    /// Where the open card starts, among the parts and on the page.
+    card: Option<(usize, f32)>,
+    spots: &'a mut Vec<Spot>,
+    texts: &'a mut Vec<(Role, String, [f32; 4])>,
 }
 
-enum Paint { Text { text: String, font: Font, px: f32, area: [f32; 4], second: bool }, Warn([f32; 4]), Line(f32), Spot(usize, Draw) }
-enum Draw { Switch, Option, Colour(Option<[u8; 3]>), Slider, Shortcut(String), Button { main: bool }, Field }
-struct Painting { parts: Vec<Paint>, tall: f32, wide: f32 }
+impl Maker<'_> {
+    fn width(&self, t: &str, f: Font, px: f32) -> f32 { self.g.text_width(t, f, px * self.s) / self.s }
+    /// Writes text over as many lines as it needs, and moves below it.
+    fn say(&mut self, text: &str, font: Font, px: f32, [x, wide]: [f32; 2], second: bool, role: Option<Role>) {
+        let (top, line) = (self.y, (px * 1.45).round());
+        for l in wrap(self.g, text, font, px * self.s, wide * self.s) {
+            self.parts.push(Paint::Text { text: l, font, px, area: [x, self.y, wide + 2., line], align: Align::Left, second });
+            self.y += line;
+        }
+        if let Some(r) = role { self.texts.push((r, text.into(), [x, top, wide, self.y - top])) }
+    }
+    fn label(&mut self, text: &str, y: f32, high: f32, wide: f32) { self.parts.push(Paint::Text { text: text.into(), font: Font::Bold, px: NORMAL, area: [self.x, y, wide, high], align: Align::Left, second: false }) }
+    #[allow(clippy::too_many_arguments)]
+    fn spot(&mut self, part: u64, area: [f32; 4], act: Act, label: &str, help: &str, role: Role, state: State, disabled: bool, how: Draw) {
+        let id = FIRST + self.row * 20;
+        self.spots.push(Spot { id: id + part, group: if role == Role::Button { id + part } else { id }, area, act, label: label.into(), help: help.into(), role, state, disabled });
+        self.parts.push(Paint::Spot(self.spots.len() - 1, how));
+    }
+    /// Starts a row of a card: the next one below the last, or the first of a new card.
+    fn begin(&mut self) {
+        if self.card.is_some() { self.parts.push(Paint::Line([self.x, self.y, self.right - self.x])); return }
+        self.card = Some((self.parts.len(), self.y));
+        (self.x, self.right) = (self.x + PAD, self.right - PAD);
+    }
+    fn end(&mut self) {
+        let Some((at, top)) = self.card.take() else { return };
+        (self.x, self.right) = (self.x - PAD, self.right + PAD);
+        self.parts.insert(at, Paint::Card([self.x, top, self.right - self.x, self.y - top]));
+        self.y += 12.;
+    }
+    /// Words side by side, of which one is chosen. Returns where they end.
+    fn options(&mut self, label: &str, options: &[(&str, Act)], chosen: Option<usize>, x: f32, y: f32) -> f32 {
+        // Bold is wider, so nothing shifts when the choice moves.
+        let widths: Vec<f32> = options.iter().map(|o| (self.width(o.0, Font::Bold, NORMAL) + 24.).round()).collect();
+        let all = widths.iter().sum::<f32>();
+        self.parts.push(Paint::Groove([x, y, all + 6., 32.]));
+        let mut at = x + 3.;
+        for (n, ((name, act), w)) in options.iter().zip(widths).enumerate() {
+            self.spot(n as u64, [at, y + 3., w, 26.], *act, name, label, Role::RadioButton, State::Chosen(Some(n) == chosen), false, Draw::Option);
+            at += w;
+        }
+        x + all + 6.
+    }
+}
 
 /// Gives every item its place. Positions are at 100% scaling, across the whole window and down the page.
 #[allow(clippy::too_many_arguments)]
-fn lay_out(g: &Gfx, s: f32, w: f32, h: f32, items: &[Item], setup: bool, left: f32, spots: &mut Vec<Spot>, texts: &mut Vec<(Role, String, [f32; 4])>) -> Painting {
-    let (x, wide) = (left + MARGIN, w - 2. * MARGIN);
-    let right = x + wide;
-    let width = |t: &str, f, px: f32| g.text_width(t, f, px * s) / s;
-    let (mut parts, mut y, mut row) = (vec![], MARGIN, 0u64);
-    let mut say = |parts: &mut Vec<Paint>, text: &str, font: Font, px: f32, x: f32, y: &mut f32, wide: f32, second: bool, role: Option<Role>| {
-        let (top, line) = (*y, (px * 1.45).round());
-        for l in wrap(g, text, font, px * s, wide * s) { parts.push(Paint::Text { text: l, font, px, area: [x, *y, wide + 2., line], second }); *y += line }
-        if let Some(r) = role { texts.push((r, text.into(), [x, top, wide, *y - top])) }
-    };
+fn lay_out(g: &Gfx, s: f32, w: f32, h: f32, items: &[Item], setup: bool, step: Option<usize>, left: f32, spots: &mut Vec<Spot>, texts: &mut Vec<(Role, String, [f32; 4])>) -> Painting {
+    let (edge, wide) = (left + MARGIN, w - 2. * MARGIN);
+    let mut m = Maker { g, s, x: edge, right: edge + wide, y: MARGIN, row: 0, parts: vec![], card: None, spots, texts };
     for item in items {
-        let id = FIRST + row * 20;
-        let mut spot = |area, act, label: &str, help: &str, role, state, disabled, part: u64| { spots.push(Spot { id: id + part, group: if role == Role::Button { id + part } else { id }, area, act, label: label.into(), help: help.into(), role, state, disabled }); spots.len() - 1 };
+        if !matches!(item, Item::Switch { .. } | Item::Choice { .. } | Item::Colours { .. } | Item::Slider { .. } | Item::Shortcut { .. }) { m.end() } else { m.begin() }
+        let (x, right) = (m.x, m.right);
+        let inner = right - x;
         match item {
-            Item::Title(t) => { say(&mut parts, t, Font::Bold, 20., x, &mut y, wide, false, Some(Role::Heading)); y += 10. }
-            Item::Text(t) => { y += if matches!(parts.last(), Some(Paint::Line(_))) { 12. } else { 4. }; say(&mut parts, t, Font::Text, NORMAL, x, &mut y, wide, true, Some(Role::Label)); y += 8. }
-            Item::Warning(t) => { parts.push(Paint::Warn([x, y, 18., 20.])); say(&mut parts, t, Font::Text, NORMAL, x + 26., &mut y, wide - 26., false, Some(Role::Label)); y += 10. }
+            Item::Title(t) => { m.say(t, Font::Bold, 22., [x, inner], false, Some(Role::Heading)); m.y += 10. }
+            Item::Text(t) => { m.say(t, Font::Text, NORMAL, [x, inner], true, Some(Role::Label)); m.y += 10. }
+            Item::Warning(t) => { m.parts.push(Paint::Warn([x, m.y, 18., 20.])); m.say(t, Font::Text, NORMAL, [x + 26., inner - 26.], false, Some(Role::Label)); m.y += 10. }
+            Item::News(t) => { m.say(t, Font::Text, NORMAL, [x, inner], true, Some(Role::Label)); m.y += 10. }
+            Item::Report(t) => { for l in t.lines() { m.say(l, Font::Text, SMALL, [x + 12., inner - 12.], true, Some(Role::Label)) } m.y += 8. }
             Item::Switch { label, help, on, disabled, act } => {
-                let top = y;
-                y += 9.;
-                say(&mut parts, label, Font::Text, NORMAL, x, &mut y, wide - 70., false, None);
-                say(&mut parts, help, Font::Text, SMALL, x, &mut y, wide - 70., true, None);
-                y += 9.;
-                let i = spot([x, top, wide, y - top], *act, label, help, Role::Switch, State::On(*on), *disabled, 0);
-                parts.extend([Paint::Spot(i, Draw::Switch), Paint::Line(y)]);
-                row += 1;
+                let top = m.y;
+                m.y += 9.;
+                m.say(label, Font::Bold, NORMAL, [x, inner - 64.], false, None);
+                m.say(help, Font::Text, SMALL, [x, inner - 64.], true, None);
+                m.y += 9.;
+                m.spot(0, [x, top, inner, m.y - top], *act, label, help, Role::Switch, State::On(*on), *disabled, Draw::Switch);
+                m.row += 1;
+            }
+            Item::Looks { label, options, chosen } => {
+                let gap = 12.;
+                let one = (inner - gap * (options.len() - 1) as f32) / options.len() as f32;
+                let high = ((one - 2. * FRAME) * 0.56).round() + FRAME + CAPTION;
+                for (n, (name, act)) in options.iter().enumerate() {
+                    let Act::Mode(mode) = *act else { continue };
+                    m.spot(n as u64, [x + n as f32 * (one + gap), m.y, one, high], *act, name, label, Role::RadioButton, State::Chosen(n == *chosen), false, Draw::Look(mode));
+                }
+                m.y += high + 12.;
+                m.row += 1;
             }
             Item::Choice { label, options, chosen } => {
-                y += 8.;
-                say(&mut parts, label, Font::Text, NORMAL, x, &mut y, wide, false, None);
-                y += 6.;
-                let mut at = x;
-                for (n, (name, act)) in options.iter().enumerate() {
-                    // Bold is wider, so nothing shifts when the choice moves.
-                    let wn = width(name, Font::Bold, NORMAL) + 28.;
-                    if at + wn > right { (at, y) = (x, y + 40.) }
-                    let i = spot([at, y, wn, 34.], *act, name, label, Role::RadioButton, State::Chosen(n == *chosen), false, n as u64);
-                    parts.push(Paint::Spot(i, Draw::Option));
-                    at += wn + 8.;
-                }
-                y += 46.;
-                parts.push(Paint::Line(y));
-                row += 1;
+                let need: f32 = options.iter().map(|o| (m.width(o.0, Font::Bold, NORMAL) + 24.).round()).sum::<f32>() + 6.;
+                let beside = m.width(label, Font::Bold, NORMAL) + need + 16. <= inner;
+                let y = m.y;
+                m.label(label, y + 10., 32., inner);
+                let at = if beside { y + 10. } else { y + 42. };
+                m.options(label, options, Some(*chosen), if beside { right - need } else { x }, at);
+                m.y = at + 42.;
+                m.row += 1;
             }
             Item::Colours { label, options, chosen } => {
-                y += 8.;
-                say(&mut parts, label, Font::Text, NORMAL, x, &mut y, wide, false, None);
-                y += 6.;
-                let mut at = x;
-                for (n, (name, colour)) in options.iter().enumerate() {
-                    let wn = if colour.is_none() { width(name, Font::Bold, NORMAL) + 28. } else { 34. };
-                    let i = spot([at, y, wn, 34.], Act::Accent(*colour), name, label, Role::RadioButton, State::Chosen(Some(n) == *chosen), false, n as u64);
-                    parts.push(Paint::Spot(i, match colour { None => Draw::Option, Some(c) => Draw::Colour(parse_color(c)) }));
-                    at += wn + 8.;
+                const DOT: f32 = 28.;
+                let y = m.y;
+                m.label(label, y + 11., 32., inner);
+                let words: Vec<(&str, Act)> = options.iter().filter(|o| o.1.is_none_or(|c| parse_color(c).is_none())).map(|o| (o.0, Act::Accent(o.1))).collect();
+                let dots = &options[words.len()..];
+                let mut at = right - dots.len() as f32 * DOT + 2.;
+                let wide = words.iter().map(|o| (m.width(o.0, Font::Bold, NORMAL) + 24.).round()).sum::<f32>() + 6.;
+                m.options(label, &words, *chosen, at - 12. - wide, y + 11.);
+                for (n, (name, colour)) in dots.iter().enumerate() {
+                    let n = n + words.len();
+                    m.spot(n as u64, [at, y + 13., DOT, DOT], Act::Accent(*colour), name, label, Role::RadioButton, State::Chosen(Some(n) == *chosen), false, Draw::Colour(colour.and_then(parse_color)));
+                    at += DOT;
                 }
-                y += 46.;
-                parts.push(Paint::Line(y));
-                row += 1;
+                m.y += 54.;
+                m.row += 1;
             }
             Item::Slider { label, now, min, max, step } => {
-                y += 8.;
-                let shown = format!("{now:.0} px");
-                parts.push(Paint::Text { text: shown.clone(), font: Font::Text, px: NORMAL, area: [right - 60., y, 60., 20.], second: true });
-                say(&mut parts, label, Font::Text, NORMAL, x, &mut y, wide - 70., false, None);
-                let i = spot([x, y, wide, 34.], Act::Size(*now), label, "", Role::Slider, State::Range { now: *now as f64, min: *min as f64, max: *max as f64, step: *step as f64, shown }, false, 0);
-                parts.push(Paint::Spot(i, Draw::Slider));
-                y += 42.;
-                parts.push(Paint::Line(y));
-                row += 1;
+                let (y, shown) = (m.y, format!("{now:.0} px"));
+                m.label(label, y + 8., 34., 120.);
+                m.parts.push(Paint::Text { text: shown.clone(), font: Font::Text, px: NORMAL, area: [right - 50., y + 8., 50., 34.], align: Align::Right, second: true });
+                m.spot(0, [x + 130., y + 8., inner - 190., 34.], Act::Size(*now), label, "", Role::Slider, State::Range { now: *now as f64, min: *min as f64, max: *max as f64, step: *step as f64, shown }, false, Draw::Slider);
+                m.y += 50.;
+                m.row += 1;
             }
             Item::Shortcut { label, now, recording } => {
-                y += 10.;
+                let y = m.y;
                 let text = if *recording { "Press the keys now".to_string() } else { now.clone() };
-                let wn = (width(&text, Font::Bold, NORMAL) + 32.).max(150.);
-                parts.push(Paint::Text { text: label.to_string(), font: Font::Text, px: NORMAL, area: [x, y, wide - wn - 12., 36.], second: false });
-                let i = spot([right - wn, y, wn, 36.], Act::Record, &format!("{label}, {text}"), "Press to choose different keys", Role::Button, State::None, false, 0);
-                parts.push(Paint::Spot(i, Draw::Shortcut(text)));
-                y += 46.;
-                parts.push(Paint::Line(y));
-                y += 8.;
-                row += 1;
+                let wn = (m.width(&text, Font::Bold, NORMAL) + 32.).max(150.);
+                m.label(label, y + 10., 34., inner - wn - 12.);
+                m.spot(0, [right - wn, y + 10., wn, 34.], Act::Record, &format!("{label}, {text}"), "Press to choose different keys", Role::Button, State::None, false, Draw::Shortcut(text));
+                m.y += 54.;
+                m.row += 1;
             }
             Item::Buttons(all) => {
-                y += 14.;
+                m.y += 2.;
                 // In setup they sit at the bottom right, with the way out on the left.
-                if setup { y = y.max(h - 36. - MARGIN) }
-                let widths: Vec<f32> = all.iter().map(|b| (width(b.0, Font::Bold, NORMAL) + 32.).max(if setup { 92. } else { 0. })).collect();
+                if setup { m.y = m.y.max(h - 36. - MARGIN) }
+                let widths: Vec<f32> = all.iter().map(|b| (m.width(b.0, Font::Bold, NORMAL) + 32.).max(if setup { 88. } else { 0. })).collect();
                 let mut at = if setup { right - widths.iter().sum::<f32>() - 8. * (all.len() - 1) as f32 } else { x };
+                if let Some(n) = step { m.parts.push(Paint::Dots([x, m.y, inner, 36.], n)) }
                 for (n, ((name, act), wn)) in all.iter().zip(&widths).enumerate() {
                     let here = if *act == Act::Skip || (setup && *act == Act::Exit) { x } else { at };
-                    let i = spot([here, y, *wn, 36.], *act, name, "", Role::Button, State::None, false, n as u64);
-                    parts.push(Paint::Spot(i, Draw::Button { main: matches!(act, Act::Next | Act::Buy) }));
+                    m.spot(n as u64, [here, m.y, *wn, 36.], *act, name, "", Role::Button, State::None, false, Draw::Button { main: matches!(act, Act::Next | Act::Buy) });
                     at += wn + 8.;
                 }
-                y += 36.;
-                row += 1;
+                m.y += 44.;
+                m.row += 1;
             }
             Item::Field { label, hint, line, button, act } => {
-                y += 18.;
-                say(&mut parts, label, Font::Text, NORMAL, x, &mut y, wide, false, None);
-                y += 6.;
-                let wn = width(button, Font::Bold, NORMAL) + 32.;
-                let i = spot([x, y, wide - wn - 8., 36.], Act::Field, label, "", Role::TextInput, State::Text { line: line.clone(), hint: hint.to_string() }, false, 0);
-                let b = spot([right - wn, y, wn, 36.], *act, button, "", Role::Button, State::None, false, 1);
-                parts.extend([Paint::Spot(i, Draw::Field), Paint::Spot(b, Draw::Button { main: false })]);
-                y += 46.;
-                row += 1;
+                m.y += 8.;
+                m.say(label, Font::Bold, NORMAL, [x, inner], false, None);
+                m.y += 6.;
+                let wn = m.width(button, Font::Bold, NORMAL) + 32.;
+                m.spot(0, [x, m.y, inner - wn - 8., 36.], Act::Field, label, "", Role::TextInput, State::Text { line: line.clone(), hint: hint.to_string() }, false, Draw::Field);
+                m.spot(1, [right - wn, m.y, wn, 36.], *act, button, "", Role::Button, State::None, false, Draw::Button { main: false });
+                m.y += 46.;
+                m.row += 1;
             }
-            Item::News(t) => { say(&mut parts, t, Font::Text, NORMAL, x, &mut y, wide, true, Some(Role::Label)); y += 10. }
-            Item::Report(t) => for l in t.lines() { say(&mut parts, l, Font::Text, SMALL, x + 12., &mut y, wide - 12., true, Some(Role::Label)) },
         }
     }
-    Painting { parts, tall: (y + MARGIN).max(h), wide: w }
+    m.end();
+    // The space below the last item is the page's own margin.
+    Painting { tall: (m.y - 8. + MARGIN).max(h), parts: m.parts }
+}
+
+/// A small picture of the desktop in this look, drawn over its wallpaper.
+fn desk(c: &Canvas, [x, y, w, h]: [f32; 4], dark: bool, accent: Rgba) -> Result<()> {
+    let shade = if dark { &TIDE.dark } else { &TIDE.light };
+    let glass = shade.mix.tint();
+    let glass = [glass[0], glass[1], glass[2], 0.8];
+    let (k, high) = (w / 100., w / 26.);
+    for area in [[x + 2. * k, y + 2. * k, 14. * k, high], [x + 78. * k, y + 2. * k, 20. * k, high]] { c.fill(area, high * 0.4, glass)? }
+    let (dw, dh) = (31. * k, 8. * k);
+    let (dx, dy) = (x + (w - dw) / 2., y + h - dh - 2.5 * k);
+    c.fill([dx, dy, dw, dh], dh * 0.36, glass)?;
+    let colours = [[0.96, 0.69, 0.2, 1.], [0.15, 0.39, 0.92, 1.], [0.88, 0.2, 0.42, 1.], [0.18, 0.62, 0.45, 1.], accent];
+    for (i, ink) in colours.into_iter().enumerate() { c.fill([dx + (2.8 + i as f32 * 5.4) * k, dy + 2. * k, 4. * k, 4. * k], 1.1 * k, ink)? }
+    Ok(())
 }
 
 impl Painting {
     #[allow(clippy::too_many_arguments)]
-    fn draw(&self, g: &Gfx, c: &Canvas, t: &Theme, s: f32, left: f32, spots: &[Spot], hover: u64, recording: bool, shift: f32) -> Result<()> {
+    fn draw(&self, g: &Gfx, c: &Canvas, t: &Theme, s: f32, left: f32, spots: &[Spot], now: &Now) -> Result<()> {
         // Pages are drawn from their own left edge.
         let px = |[x, y, w, h]: [f32; 4]| [(x - left) * s, y * s, w * s, h * s];
+        let r = t.radius.small * s;
         for p in &self.parts {
             match p {
-                Paint::Text { text, font, px: size, area, second } => {
-                    let align = if text.ends_with(" px") { Align::Right } else { Align::Left };
-                    c.text(text, *font, size * s, px(*area), align, if *second { t.text2 } else { t.text })?
+                Paint::Card(area) => {
+                    let a = px(*area).map(f32::round);
+                    if !t.contrast { c.fill(a, t.radius.medium * s, t.card)? }
+                    outline(c, a, t.radius.medium * s, s.round(), t.line)?
                 }
+                Paint::Text { text, font, px: size, area, align, second } => c.text(text, *font, size * s, px(*area), *align, if *second { t.text2 } else { t.text })?,
                 Paint::Warn(area) => c.text("\u{E7BA}", Font::Icon, 16. * s, px(*area), Align::Left, t.text)?,
-                Paint::Line(y) => c.fill([MARGIN * s, y * s, (self.wide - 2. * MARGIN) * s, 1.], 0., t.fill)?,
+                Paint::Line([x, y, w]) => { let [x, y, w, _] = px([*x, *y, *w, 0.]); c.fill([x, y.round(), w, s.round()], 0., t.line)? }
+                Paint::Groove(area) => soft(c, t, px(*area), r + 2. * s, t.fill, s)?,
+                Paint::Dots(area, n) => {
+                    let [x, y, w, h] = px(*area);
+                    let (d, long, gap) = (6. * s, 18. * s, 7. * s);
+                    let mut at = x + (w - (STEPS - 1) as f32 * (d + gap) - long) / 2.;
+                    for i in 0..STEPS {
+                        let wide = if i == *n { long } else { d };
+                        c.fill([at, y + (h - d) / 2., wide, d], d / 2., if i == *n { t.accent } else { [t.text2[0], t.text2[1], t.text2[2], if t.contrast { 1. } else { 0.35 }] })?;
+                        at += wide + gap;
+                    }
+                }
                 Paint::Spot(i, how) => {
                     let p = &spots[*i];
-                    let (a, over) = (px(p.area), hover == p.id);
+                    let (a, over, down) = (px(p.area), now.hover == p.id, now.pressed == p.id);
                     let [x, y, w, h] = a;
                     let ghost = |c: Rgba| if p.disabled { [c[0], c[1], c[2], c[3] * 0.45] } else { c };
+                    let on = matches!(p.state, State::On(true) | State::Chosen(true));
                     match how {
                         Draw::Switch => {
-                            let on = p.state == State::On(true);
                             let (pw, ph) = (42. * s, 22. * s);
                             let (px, py) = (x + w - pw, y + (h - ph) / 2.);
-                            if on { c.fill([px, py, pw, ph], ph / 2., ghost(t.accent))? } else { c.stroke([px + s / 2., py + s / 2., pw - s, ph - s], ph / 2., 1.5 * s, ghost(t.text2))? }
+                            if on { c.fill([px, py, pw, ph], ph / 2., ghost(t.accent))? } else { outline(c, [px, py, pw, ph], ph / 2., 1.5 * s, ghost(t.text2))? }
                             let d = if over { 16. } else { 14. } * s;
                             let from = (ph - d) / 2.;
                             c.fill([if on { px + pw - d - from } else { px + from }, py + from, d, d], d / 2., ghost(if on { t.on_accent } else { t.text2 }))?;
                         }
                         Draw::Option => {
-                            let on = p.state == State::Chosen(true);
-                            if on { c.fill(a, 8. * s, t.accent)? } else { soft(c, t, a, 8. * s, if over { 2. * s } else { s })? }
-                            c.text(&p.label, if on { Font::Bold } else { Font::Text }, NORMAL * s, a, Align::Center, if on { t.on_accent } else { t.text })?;
+                            if on {
+                                let paper = if t.contrast { t.accent } else if t.dark { [1., 1., 1., 0.16] } else { [1.; 4] };
+                                if !t.contrast && !t.dark { c.fill([x, y + s, w, h], r - s, [0., 0., 0., 0.10])? }
+                                c.fill(a, r - s, paper)?
+                            } else if over { lit(c, t, a, r - s, down, s)? }
+                            c.text(&p.label, if on { Font::Bold } else { Font::Text }, NORMAL * s, a, Align::Center, if on && t.contrast { t.on_accent } else { t.text })?;
+                        }
+                        Draw::Look(mode) => {
+                            let ra = t.radius.medium * s;
+                            if on { outline(c, a, ra, 2. * s, t.accent)? } else { outline(c, a, ra, if over { 2. } else { 1. } * s, if over { t.text2 } else { t.line })? }
+                            if let Some(((pw, ph), walls)) = now.walls {
+                                let at = [(x + FRAME * s).round(), (y + FRAME * s).round()];
+                                let area = [at[0], at[1], *pw as f32, *ph as f32];
+                                let one = |c: &Canvas, dark: bool| { c.photo(&walls[dark as usize], (*pw, *ph), at, ra - FRAME * s * 0.6)?; desk(c, area, dark, t.accent) };
+                                one(c, *mode == Mode::Dark)?;
+                                if *mode == Mode::Auto { c.within([at[0] + (*pw as f32 / 2.).round(), at[1], *pw as f32, *ph as f32], |c| one(c, true))? }
+                            }
+                            c.text(&p.label, Font::Bold, NORMAL * s, [x, y + h - CAPTION * s, w, CAPTION * s], Align::Center, t.text)?;
                         }
                         Draw::Colour(rgb) => {
                             let [r, gr, b] = rgb.unwrap_or_default().map(|v| v as f32 / 255.);
-                            let on = p.state == State::Chosen(true);
-                            let pad = if on || over { 5. } else { 3. } * s;
+                            let pad = if on || !over { 4. } else { 3. } * s;
                             c.fill([x + pad, y + pad, w - 2. * pad, h - 2. * pad], h / 2., [r, gr, b, 1.])?;
-                            if on { c.stroke([x + s, y + s, w - 2. * s, h - 2. * s], h / 2., 2. * s, t.text)?; c.text("\u{E73E}", Font::Icon, 12. * s, a, Align::Center, [1.; 4])? }
+                            if on { outline(c, a, h / 2., 2. * s, t.text)?; c.text("\u{E73E}", Font::Icon, 10. * s, a, Align::Center, [1.; 4])? }
                         }
                         Draw::Slider => {
                             let State::Range { now, min, max, .. } = p.state else { continue };
                             let (mid, k) = (y + h / 2., KNOB * s);
                             let at = x + k + (w - 2. * k) * ((now - min) / (max - min)) as f32;
-                            c.fill([x, mid - 2. * s, w, 4. * s], 2. * s, t.text2)?;
-                            c.fill([x, mid - 2. * s, at - x, 4. * s], 2. * s, t.accent)?;
+                            soft(c, t, [x, mid - 3. * s, w, 6. * s], 3. * s, t.press, s)?;
+                            c.fill([x, mid - 3. * s, at - x, 6. * s], 3. * s, t.accent)?;
                             let k = if over { k + s } else { k };
-                            c.fill([at - k, mid - k, 2. * k, 2. * k], k, t.text)?;
-                            c.fill([at - k + 3. * s, mid - k + 3. * s, 2. * k - 6. * s, 2. * k - 6. * s], k, t.accent)?;
+                            c.fill([at - k, mid - k, 2. * k, 2. * k], k, t.accent)?;
+                            c.fill([at - k * 0.42, mid - k * 0.42, 0.84 * k, 0.84 * k], k, t.on_accent)?;
                         }
                         Draw::Shortcut(text) => {
-                            soft(c, t, a, 8. * s, s)?;
-                            if recording || over { c.stroke([x + s, y + s, w - 2. * s, h - 2. * s], 8. * s, 2. * s, if recording { t.accent } else { t.text2 })? }
+                            soft(c, t, a, r, if down { t.press } else { t.fill }, s)?;
+                            if now.recording || over { outline(c, a, r, 2. * s, if now.recording { t.accent } else { t.text2 })? }
                             c.text(text, Font::Bold, NORMAL * s, a, Align::Center, t.text)?;
                         }
                         Draw::Field => {
                             let State::Text { line, hint } = &p.state else { continue };
-                            c.stroke([x + s / 2., y + s / 2., w - s, h - s], 8. * s, if over { 1.5 * s } else { s }, t.text2)?;
+                            outline(c, a, r, if over { 1.5 * s } else { s }, t.text2)?;
                             let (text, inner) = (line.text(), w - 2. * INSET * s);
-                            let along = |byte| x + INSET * s + g.text_at(text, Font::Text, NORMAL * s, byte) - shift;
+                            let along = |byte| x + INSET * s + g.text_at(text, Font::Text, NORMAL * s, byte) - now.shift;
                             c.within([x + INSET * s - 1., y, inner + 2., h], |c| {
                                 let (from, to) = line.selection();
                                 if from != to { c.fill([along(from), y + 7. * s, along(to) - along(from), h - 14. * s], 3. * s, [t.accent[0], t.accent[1], t.accent[2], 0.45])? }
                                 if text.is_empty() { c.text(hint, Font::Text, NORMAL * s, [x + INSET * s, y, inner, h], Align::Left, t.text2) }
-                                else { c.text(text, Font::Text, NORMAL * s, [x + INSET * s - shift, y, 100_000., h], Align::Left, t.text) }
+                                else { c.text(text, Font::Text, NORMAL * s, [x + INSET * s - now.shift, y, 100_000., h], Align::Left, t.text) }
                             })?;
                         }
                         Draw::Button { main } => {
-                            if *main { c.fill(a, 8. * s, t.accent)? } else { soft(c, t, a, 8. * s, s)? }
-                            if over { c.stroke([x + s, y + s, w - 2. * s, h - 2. * s], 8. * s, 1.5 * s, if *main { t.on_accent } else { t.text2 })? }
+                            if *main { c.fill(a, r, if down { [t.accent[0], t.accent[1], t.accent[2], 0.85] } else { t.accent })? } else { soft(c, t, a, r, if down || over { t.press } else { t.fill }, s)? }
+                            if over && (*main || t.contrast) { outline(c, a, r, 1.5 * s, if *main { t.on_accent } else { t.text2 })? }
                             c.text(&p.label, Font::Bold, NORMAL * s, a, Align::Center, if *main { t.on_accent } else { t.text })?;
                         }
                     }

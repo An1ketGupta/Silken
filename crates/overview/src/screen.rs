@@ -12,7 +12,7 @@ use shell_core::layout::contain;
 use shell_core::overview::{Area, Room, Tile, arrange};
 use shell_core::pointer::Pointer;
 use std::cell::Cell;
-use ui::Theme;
+use ui::{Theme, paint};
 use ui::glass::backdrop;
 use ui::motion::{fade, v2, v3};
 
@@ -22,8 +22,6 @@ const GAP: f32 = 28.;
 const CAPTION: f32 = 40.;
 /// How far the highlight reaches around a window.
 const RING: f32 = 8.;
-const RADIUS: f32 = 14.;
-const TITLE: f32 = 13.;
 const SMALL_ICON: f32 = 20.;
 const LARGE_ICON: f32 = 64.;
 const BUTTON: f32 = 28.;
@@ -71,17 +69,18 @@ impl Screen {
         all.InsertAtTop(&backdrop(g, t)?)?;
 
         // One small stretched picture, so moving the highlight draws nothing.
-        let side = (2. * RADIUS + 12.) * s;
+        let round = (t.radius.medium + 3.) * s;
+        let side = 2. * round + 12. * s;
         let img = g.draw(side.round(), side.round(), |c| {
             let side = side.round();
             // High contrast uses solid colours, which would cover the title.
-            if t.fill[3] < 1. { c.fill([0., 0., side, side], RADIUS * s, faint(t.fill))? }
-            c.stroke([1.5 * s, 1.5 * s, side - 3. * s, side - 3. * s], (RADIUS - 1.5) * s, 3. * s, t.accent)
+            if !t.contrast { c.fill([0., 0., side, side], round, t.pick)? }
+            paint::outline(c, [0., 0., side, side], round, if t.contrast { 3. } else { 2. } * s, t.accent)
         })?;
         img.SetStretch(CompositionStretch::Fill)?;
         let nine = g.comp.CreateNineGridBrush()?;
         nine.SetSource(&img)?;
-        nine.SetInsets(((RADIUS + 4.) * s).round())?;
+        nine.SetInsets((round + 4. * s).round())?;
         let ring = g.comp.CreateSpriteVisual()?;
         ring.SetBrush(&nine)?;
         ring.SetIsVisible(false)?;
@@ -103,7 +102,7 @@ impl Screen {
 
         let (w, h) = ((460. * s).round(), (28. * s).round());
         let hint = g.comp.CreateSpriteVisual()?;
-        if main { hint.SetBrush(&g.draw(w, h, |c| c.text("Enter switches  \u{2022}  Delete closes the window  \u{2022}  Esc goes back", Font::Text, 12. * s, [0., 0., w, h], Align::Center, t.text))?)? }
+        if main { hint.SetBrush(&g.draw(w, h, |c| c.text("Enter switches  \u{2022}  Delete closes the window  \u{2022}  Esc goes back", Font::Text, t.size.small * s, [0., 0., w, h], Align::Center, t.text2))?)? }
         hint.SetSize(v2(w, h))?;
         hint.SetOffset(v3(((monitor.rect.width() as f32 - w) / 2.).round(), (monitor.rect.height() as f32 - h - 8. * s).round()))?;
         hint.SetIsVisible(false)?;
@@ -144,7 +143,7 @@ impl Screen {
         };
         if none {
             let (tw, th) = (400. * s, 40. * s);
-            sprite([(w - tw) / 2., (h - th) / 2., tw, th])?.SetBrush(&g.draw(tw.round(), th.round(), |c| c.text("No open windows", Font::Text, 20. * s, [0., 0., tw, th], Align::Center, t.text))?)?;
+            sprite([(w - tw) / 2., (h - th) / 2., tw, th])?.SetBrush(&g.draw(tw.round(), th.round(), |c| c.text("No open windows", Font::Text, t.size.input * s, [0., 0., tw, th], Align::Center, t.text))?)?;
         }
         for (i, (win, tile)) in list.iter().zip(&self.tiles).enumerate() {
             let [px, py, pw, ph] = tile.picture;
@@ -157,15 +156,15 @@ impl Screen {
             let place = if self.cards[i] {
                 let (cw, ch) = (pw.round(), ph.round());
                 sprite(tile.picture)?.SetBrush(&g.draw(cw, ch, |c| {
-                    if t.fill[3] < 1. { c.fill([0., 0., cw, ch], RADIUS * s, faint(t.fill))? } else { c.stroke([s, s, cw - 2. * s, ch - 2. * s], RADIUS * s, s, t.edge)? }
-                    if win.minimized && ch > d + 60. * s { c.text("Minimised", Font::Text, 12. * s, [0., (ch + d) / 2. + 2. * s, cw, 24. * s], Align::Center, t.text)? }
+                    paint::soft(c, t, [0., 0., cw, ch], t.radius.medium * s, faint(t.fill), s)?;
+                    if win.minimized && ch > d + 60. * s { c.text("Minimised", Font::Text, t.size.small * s, [0., (ch + d) / 2. + 2. * s, cw, 24. * s], Align::Center, t.text2)? }
                     Ok(())
                 })?)?;
                 let d = d.min(ph * 0.7).min(pw * 0.7);
                 [px + (pw - d) / 2., py + (ph - d) / 2. - if win.minimized && ph > d + 60. * s { 10. * s } else { 0. }, d, d]
             } else {
                 if let (Some((_, p)), Some(z)) = (self.thumbs.iter().find(|x| x.0 == win.handle), sizes[i]) { p.place(pixels(contain((z.0 as f32, z.1 as f32), tile.picture))) }
-                let long = g.text_width(title, Font::Text, TITLE * s) + d + 8. * s;
+                let long = g.text_width(title, Font::Text, t.size.body * s) + d + 8. * s;
                 [if long <= free { x + (tw - long) / 2. } else { x + edge }, py + ph + (high - d) / 2., d, d]
             };
             let icon = sprite(place)?;
@@ -173,9 +172,9 @@ impl Screen {
             self.icons.push(icon);
             let from = if self.cards[i] { x + (BUTTON + 6.) * s } else { place[0] + d + 8. * s };
             let wide = (x + tw - (BUTTON + 6.) * s - from).max(1.);
-            let align = if self.cards[i] && g.text_width(title, Font::Text, TITLE * s) <= wide { Align::Center } else { Align::Left };
+            let align = if self.cards[i] && g.text_width(title, Font::Text, t.size.body * s) <= wide { Align::Center } else { Align::Left };
             let (wide, high) = (wide.round(), high.round());
-            sprite([from, py + ph, wide, high])?.SetBrush(&g.draw(wide, high, |c| c.text(title, Font::Text, TITLE * s, [0., 0., wide, high], align, t.text))?)?;
+            sprite([from, py + ph, wide, high])?.SetBrush(&g.draw(wide, high, |c| c.text(title, Font::Text, t.size.body * s, [0., 0., wide, high], align, t.text))?)?;
         }
         Ok(())
     }
@@ -213,8 +212,8 @@ impl Screen {
         self.button.SetBrush(&self.cross[close as usize])
     }
 
-    pub fn show(&self, g: &Gfx, animate: bool) -> Result<()> {
-        if animate { self.scene.root.SetOpacity(0.)?; fade(&g.comp, &self.root()?, 1., 140)? }
+    pub fn show(&self, g: &Gfx, t: &Theme) -> Result<()> {
+        if t.animate { self.scene.root.SetOpacity(0.)?; fade(&g.comp, &self.root()?, 1., t.time.open * 3 / 4)? }
         self.surface.show(true);
         if self.main { self.surface.activate(); }
         Ok(())

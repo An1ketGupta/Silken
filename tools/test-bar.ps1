@@ -23,12 +23,12 @@ try {
   [Desk]::Shot(0, 0, 1920, 200, "$Root\scratch\bar-max.png")
 
   # Status changes must arrive as events, within a second
-  $before = (Find 'Volume*').Name
+  [void](Wait-For { Find 'Volume*' }); $before = (Find 'Volume*').Name
   [Desk]::Keys(0xAD); $t = [Diagnostics.Stopwatch]::StartNew()
   $ok = Wait-For { (Find 'Volume*').Name -ne $before } 2000; $ms = $t.ElapsedMilliseconds
   [Desk]::Keys(0xAD); $back = Wait-For { (Find 'Volume*').Name -eq $before } 2000
   Check "mute shows within a second ($ms ms)" ($ok -and $ms -lt 1000)
-  Check 'volume is back as it was' $back (Find 'Volume*').Name
+  Check 'volume is back as it was' $back "it was '$before', now '$((Find 'Volume*').Name)'"
 
   $p = Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\media.ps1`" -Seconds 25" -PassThru; $mine += $p
   $seen = Wait-For { Find 'Pause Silent Test, Shell' } 16000

@@ -26,8 +26,9 @@ use platform::window::{ask_for_settings, ask_to_quit, drop_hotkey, hotkey, start
 use platform::worker::{Job, Worker};
 use platform::{Event, Rect, Result, WinId, clipboard, crash, gfx::Gfx, notice};
 use serde::{Deserialize, Serialize};
+use platform::wallpaper::{self, Ask, Wall};
 use settings::{Known, Page, Start};
-use shell_core::{apps::{App, Handle}, licence::Stand, product, search::History, settings::Settings, shortcut::Shortcut, store};
+use shell_core::{apps::{App, Handle}, licence::Stand, product, runs::Runs, search::History, settings::Settings, shortcut::Shortcut, store};
 use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
 use ui::Theme;
 
@@ -65,6 +66,7 @@ impl Taskbar {
     fn new(dir: &Path) -> Self { let file = dir.join("restore.toml"); Self { original: store::load(&file), file } }
     fn hide(&mut self, on: bool) {
         if !on { return self.restore() }
+        if !taskbar::at_bottom() { return }
         if self.original.auto_hide.is_none() {
             self.original.auto_hide = Some(taskbar::auto_hides());
             // Without a saved state we couldn't undo the change later, so leave the taskbar alone.
@@ -112,6 +114,7 @@ fn look() -> platform::theme::System {
     let asked = argument("--look").unwrap_or_default();
     if asked.contains("contrast") { s.contrast = Some([[0, 0, 0], [255, 255, 255], [26, 235, 255], [0, 0, 0]]) }
     if asked.contains("still") { s.animations = false }
+    if asked.contains("solid") { s.transparency = false }
     s
 }
 
@@ -120,7 +123,7 @@ fn monitors() -> Vec<Monitor> {
     if !std::env::args().any(|a| a == "--split") { return all }
     all.into_iter().take(1).flat_map(|m| {
         let half = m.rect.left + m.rect.width() / 2;
-        let part = |l, r, scale, primary| Monitor { rect: Rect::new(l, m.rect.top, r, m.rect.bottom), work: Rect::new(l, m.work.top, r, m.work.bottom), scale, primary };
+        let part = |l, r, scale, primary| Monitor { rect: Rect::new(l, m.rect.top, r, m.rect.bottom), free: Rect::new(l.max(m.free.left), m.free.top, r.min(m.free.right), m.free.bottom), work: Rect::new(l, m.work.top, r, m.work.bottom), scale, primary };
         [part(m.rect.left, half, m.scale, true), part(half, m.rect.right, m.scale * 1.4, false)]
     }).collect()
 }
@@ -148,6 +151,12 @@ struct Shell<'a> {
     licence: Licence,
     /// The trial is over, so nothing but one window is shown.
     locked: bool,
+    /// The Windows taskbar was at the bottom when last seen.
+    low: bool,
+    /// The app kept crashing, so nothing but Settings is shown.
+    safe: bool,
+    /// A slideshow or something else that we couldn't put back is on the desktop.
+    fixed_wall: bool,
     /// The page our notification is about.
     about: Page,
     note: &'a dyn Fn(&str),
@@ -156,7 +165,7 @@ struct Shell<'a> {
 impl Shell<'_> {
     /// Creates, updates or removes each piece to match the settings.
     fn build(&mut self) -> Result<()> {
-        if self.locked {
+        if self.locked || self.safe {
             (self.bar, self.dock, self.panel, self.overview, self.launcher) = (None, None, None, None, None);
             return self.refresh();
         }
@@ -201,11 +210,11 @@ impl Shell<'_> {
     }
     fn known(&self) -> Known {
         let report = self.set.crash_reports.then(|| std::fs::read_to_string(self.dir.join(LAST_CRASH)).ok()).flatten();
-        Known { problem: self.problem.clone(), licence: self.licence.view(), report }
+        Known { safe: self.safe, aside: !taskbar::at_bottom(), problem: self.problem.clone(), licence: self.licence.view(), report, wall: self.fixed_wall.then_some("Your wallpaper changes by itself, so we couldn't put it back. Choose a picture in Windows first") }
     }
     /// The parts that can wait until the dock and bar are visible.
     fn finish(&mut self) -> Result<()> {
-        if self.locked { return Ok(()) }
+        if self.locked || self.safe { return Ok(()) }
         self.reserve();
         if self.set.control_center.enabled && self.panel.is_none() {
             self.panel = Some(ControlCenter::new(self.g.clone(), self.worker.clone(), self.watch.clone(), self.control, Theme::new(&self.system, &self.set)));
@@ -215,9 +224,14 @@ impl Shell<'_> {
         }
         if self.set.launcher.enabled && self.launcher.is_none() {
             let (apps, history) = (store::load::<Installed>(&self.dir.join("apps.toml")).apps, store::load::<History>(&self.dir.join("history.toml")));
-            self.launcher = Some(Launcher::new(self.g.clone(), self.worker.clone(), Theme::new(&self.system, &self.set), self.set.clone(), &self.screens, apps, history)?);
+            self.launcher = Some(Launcher::new(self.g.clone(), self.worker.clone(), self.control, Theme::new(&self.system, &self.set), self.set.clone(), &self.screens, apps, history)?);
         }
         Ok(())
+    }
+    /// What the wallpaper should be: ours in the current look, or the user's own.
+    fn wallpaper(&self) -> Ask {
+        let on = self.set.wallpaper && !self.locked && !self.safe;
+        Ask { dir: self.dir.clone(), files: ui::look::TIDE.wall, dark: on.then(|| Theme::new(&self.system, &self.set).dark) }
     }
     /// Closes everything when the trial is over, and brings it back once there is a licence.
     fn follow_licence(&mut self) -> Result<()> {
@@ -230,13 +244,14 @@ impl Shell<'_> {
             for (id, _) in FIXED { drop_hotkey(id) }
         }
         self.build()?;
-        self.taskbar.borrow_mut().hide(self.set.hide_taskbar && !ended);
-        if !ended { fixed_shortcuts(); self.take_shortcut(None) }
+        self.taskbar.borrow_mut().hide(self.set.hide_taskbar && !ended && !self.safe);
+        self.worker.send(Job::Wallpaper(Some(self.wallpaper())));
+        if !ended && !self.safe { fixed_shortcuts(); self.take_shortcut(None) }
         self.open(Start::Page(Page::Licence))
     }
     /// Tells the user something quietly, at most one thing at a time and never during setup.
     fn remind(&mut self) {
-        if self.locked || self.window.is_some() { return }
+        if self.locked || self.safe || self.window.is_some() { return }
         let crash = self.dir.join(CRASHED);
         if self.set.crash_reports && crash.exists() {
             let _ = std::fs::rename(crash, self.dir.join(LAST_CRASH));
@@ -267,12 +282,13 @@ impl Shell<'_> {
         let Some(m) = screens.iter().find(|m| m.rect.contains(x, y)).or(screens.first()).copied() else { return Ok(()) };
         self.window = Some(settings::Window::open(self.g.clone(), self.control, Theme::new(&self.system, &self.set), self.set.clone(), m, start, self.known())?);
         self.worker.send(Job::Startup(None, testing()));
+        if !self.set.wallpaper { self.worker.send(Job::Wallpaper(None)) }
         Ok(())
     }
     /// Asks for the launcher's shortcut. If another app has it, goes back to `old`.
     fn take_shortcut(&mut self, old: Option<&str>) {
         self.problem.clear();
-        if !self.set.launcher.enabled { return drop_hotkey(launcher::HOTKEY) }
+        if !self.set.launcher.enabled || self.safe { return drop_hotkey(launcher::HOTKEY) }
         let ask = |s: &str| Shortcut::parse(s).is_some_and(|s| hotkey(launcher::HOTKEY, s));
         let new = self.set.launcher.shortcut.clone();
         if ask(&new) { return }
@@ -329,23 +345,32 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     let licence = Licence::open(dir, pretend_shop().or_else(product::shop), argument("--trial-day").and_then(|d| d.parse::<u64>().ok()).map(|d| d.saturating_sub(1)));
     let locked = licence.stand().ended();
 
+    let runs_file = dir.join("runs.toml");
+    let mut runs: Runs = store::load(&runs_file);
+    let safe = runs.begin(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
+    let _ = store::save(&runs_file, &runs);
+    let ended_well = { let f = runs_file.clone(); move || { let _ = std::fs::remove_file(&f); } };
+    if safe { note("started in safe mode after three crashes") }
+
     let taskbar = Rc::new(RefCell::new(Taskbar::new(dir)));
-    taskbar.borrow_mut().hide(set.hide_taskbar && !locked);
+    taskbar.borrow_mut().hide(set.hide_taskbar && !locked && !safe);
     // Once is enough. After that, only the user opens it.
-    if locked && licence.told() && platform::startup::at_sign_in() { return Ok(()) }
-    { let t = taskbar.clone(); session.on_end(move || t.borrow_mut().restore()); }
+    if locked && licence.told() && platform::startup::at_sign_in() { ended_well(); return Ok(()) }
+    { let (t, well) = (taskbar.clone(), ended_well.clone()); session.on_end(move || { t.borrow_mut().restore(); well() }); }
 
     step("settings read");
     let g = Rc::new(Gfx::new()?);
     step("graphics ready");
-    let mut s = Shell { g, worker: Worker::start(), watch: Watch::start(), control: session.id(), system: look(), screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, window: None, dir: dir.into(), problem: String::new(), taskbar: taskbar.clone(), licence, locked, about: Page::Licence, note };
+    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), control: session.id(), system: look(), screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, window: None, dir: dir.into(), problem: String::new(), taskbar: taskbar.clone(), licence, locked, safe, low: taskbar::at_bottom(), fixed_wall: false, about: Page::Licence, note };
     s.build()?;
     step("on screen");
     let _windows = Watcher::new();
-    if locked { s.open(Start::Ended)? } else {
+    if locked { s.open(Start::Ended)? } else if safe { s.open(Start::Page(Page::General))? } else {
         for key in fixed_shortcuts() { note(&format!("Ctrl+Alt+{key} is taken by another app")) }
         s.take_shortcut(None);
     }
+    // Also puts the user's own back if a crash left ours.
+    s.worker.send(Job::Wallpaper(Some(s.wallpaper())));
     s.licence.check();
     let r = s.follow_licence();
     s.check("licence", r);
@@ -353,7 +378,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     if !s.problem.is_empty() { note("the launcher's shortcut is taken by another app") }
 
     let only = argument("--only");
-    let mut ask = setup && !s.set.welcomed;
+    let mut ask = setup && !s.set.welcomed && !safe;
     platform::run(|e| {
         let mut rebuild = false;
         match &e {
@@ -369,20 +394,32 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 s.remind();
                 match break_down.take().as_deref() { Some("panic") => panic!("asked to crash, but not to tell `a secret`"), Some("fault") => crash::fault(), _ => {} }
             }
+            Event::Wallpaper(w) => {
+                s.fixed_wall = *w == Wall::Moving;
+                // Theirs now, so it isn't ours to change.
+                if *w != Wall::Fine && s.set.wallpaper { s.set.wallpaper = false; s.save("settings.toml", &s.set) }
+                let r = s.refresh();
+                s.check("settings", r);
+            }
             Event::ShowSettings => { let r = s.open(Start::Page(Page::General)); s.check("settings", r) }
             Event::Notice => { let r = s.open(Start::Page(s.about)); s.check("settings", r) }
             Event::Licence(what, reply) => { s.licence.answer(*what, reply); let r = s.follow_licence(); s.check("licence", r) }
             // The PC may have slept through a day of the trial, or through the monthly check.
             Event::Timer(TIMER_TRIAL) | Event::ClockChanged => { s.licence.check(); let r = s.follow_licence(); s.check("licence", r); s.remind() }
-            Event::Theme | Event::Displays => timer(session.id(), TIMER_REBUILD, 250),
+            // The taskbar may have moved, or shown or hidden itself for good.
+            Event::Theme | Event::Displays | Event::WorkAreaChanged { .. } => timer(session.id(), TIMER_REBUILD, 250),
             Event::Timer(TIMER_REBUILD) => {
                 let (now, seen) = (look(), monitors());
                 let moved = seen.len() != s.screens.len() || seen.iter().zip(&s.screens).any(|(a, b)| !a.same(b));
                 rebuild = now != s.system || moved;
+                let low = taskbar::at_bottom();
+                if low && !s.low { taskbar.borrow_mut().hide(s.set.hide_taskbar && !s.locked && !s.safe) }
+                s.low = low;
                 (s.system, s.screens) = (now, seen);
+                if rebuild && s.set.wallpaper { s.worker.send(Job::Wallpaper(Some(s.wallpaper()))) }
             }
             Event::ExplorerRestarted => {
-                taskbar.borrow_mut().hide(s.set.hide_taskbar && !s.locked);
+                taskbar.borrow_mut().hide(s.set.hide_taskbar && !s.locked && !s.safe);
                 s.reserve();
             }
             Event::Hotkey(control_center::HOTKEY) => if let Some(m) = s.screens.first().copied() { s.toggle_panel(m, true, platform::apps::front().map_or(0, |f| f.0)) },
@@ -450,10 +487,21 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     settings::Request::StartupApps => s.worker.send(Job::Open("ms-settings:startupapps".into())),
                     // All of ours are let go, or pressing one would do its job instead of being recorded.
                     settings::Request::Recording(true) => { drop_hotkey(launcher::HOTKEY); for (id, _) in FIXED { drop_hotkey(id) } }
-                    settings::Request::Recording(false) => { fixed_shortcuts(); s.take_shortcut(None) }
+                    settings::Request::Recording(false) => { if !s.safe { fixed_shortcuts(); } s.take_shortcut(None) }
                     settings::Request::Forget => match &mut s.launcher { Some(l) => l.forget(), None => s.save("history.toml", &History::default()) },
                     settings::Request::Welcomed => { s.set.welcomed = true; s.save("settings.toml", &s.set) }
-                    settings::Request::Close => s.window = None,
+                    // In safe mode there would be nothing left on screen to reach us by.
+                    settings::Request::Close => { if s.safe { return false } s.window = None }
+                    settings::Request::Normal => {
+                        s.safe = false;
+                        // From here on, crashes count afresh.
+                        ended_well();
+                        taskbar.borrow_mut().hide(s.set.hide_taskbar);
+                        fixed_shortcuts();
+                        s.take_shortcut(None);
+                        s.worker.send(Job::Wallpaper(Some(s.wallpaper())));
+                        rebuild = true;
+                    }
                     settings::Request::Exit => return false,
                     settings::Request::Activate(key) => { s.licence.activate(&key); news = true }
                     settings::Request::Deactivate => { s.licence.deactivate(); news = true }
@@ -473,13 +521,14 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
         if let Some(n) = wanted {
             let mut n = n.tidy();
             n.welcomed |= s.set.welcomed;
-            if n.hide_taskbar != s.set.hide_taskbar { taskbar.borrow_mut().hide(n.hide_taskbar) }
+            if n.hide_taskbar != s.set.hide_taskbar { taskbar.borrow_mut().hide(n.hide_taskbar && !s.safe) }
             // A dock at the side starts below the bar, so both have to ask for space again, in order.
             if n.bar.enabled != s.set.bar.enabled { platform::shell::ask_again() }
             let old = std::mem::replace(&mut s.set, n);
             if (old.launcher.enabled, &old.launcher.shortcut) != (s.set.launcher.enabled, &s.set.launcher.shortcut) { s.take_shortcut(Some(&old.launcher.shortcut)) }
             rebuild = true;
             s.save("settings.toml", &s.set);
+            if (old.wallpaper, old.mode) != (s.set.wallpaper, s.set.mode) && (old.wallpaper || s.set.wallpaper) { s.worker.send(Job::Wallpaper(Some(s.wallpaper()))) }
             REPORTS.store(s.set.crash_reports, Ordering::Relaxed);
             // Whoever turns reports off doesn't want the old one kept either.
             if old.crash_reports && !s.set.crash_reports { for f in [CRASHED, LAST_CRASH] { let _ = std::fs::remove_file(dir.join(f)); } }
@@ -488,7 +537,11 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
         true
     });
     notice::hide(s.control);
+    // The desktop goes back to how it was. Whoever chose another wallpaper meanwhile keeps that next time, too.
+    let mine = Ask { dark: None, ..s.wallpaper() };
+    if s.set.wallpaper && wallpaper::show(&mine).is_ok_and(|w| w == Wall::Theirs) { s.set.wallpaper = false; s.save("settings.toml", &s.set) }
     drop(s);
     taskbar.borrow_mut().restore();
+    ended_well();
     Ok(())
 }

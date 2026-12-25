@@ -1,14 +1,19 @@
 //! What the panel shows and where, separate from how it is drawn. Sizes are pixels at 100% scaling.
 use platform::access::{Role, State};
 use platform::radio::Radio;
-use platform::status::{Network, Status};
+use platform::status::{Cover, Network, Status};
+use std::sync::Arc;
 
 pub const WIDTH: f32 = 360.;
 const PAD: f32 = 12.;
 const GAP: f32 = 8.;
-const TILE: f32 = 56.;
-const ROW: f32 = 46.;
-const MEDIA: f32 = 60.;
+const TILE: f32 = 58.;
+const ROW: f32 = 44.;
+const MEDIA: f32 = 76.;
+/// The part of a slider that is always filled and holds its icon.
+pub const CAP: f32 = 42.;
+/// Beside a slider: its number.
+pub const NUMBER: f32 = 40.;
 const FOOT: f32 = 30.;
 /// Width of the small arrow that opens the matching Windows page.
 const MORE: f32 = 28.;
@@ -27,6 +32,12 @@ pub enum Look {
     Card,
     Tile { icon: &'static str, name: &'static str, detail: String, on: bool },
     Icon(&'static str),
+    /// The left end of a slider. Quiet when muted.
+    Cap(&'static str, bool),
+    /// The picture of what is playing.
+    Cover(Option<Arc<Cover>>),
+    /// A filled round button.
+    Round(&'static str),
     Slider(u8),
     Track { title: String, artist: String },
     Link { icon: &'static str, text: String },
@@ -56,16 +67,15 @@ impl Item {
     pub fn contains(&self, x: f32, y: f32) -> bool {
         let [l, t, w, h] = self.area;
         // Beside the track is a number. Clicking it must not jump to full volume.
-        let (l, w) = if let Look::Slider(_) = self.look { let (a, b) = track(self.area); (a - THUMB / 2., b + THUMB) } else { (l, w) };
+        let (l, w) = if let Look::Slider(_) = self.look { let (a, b) = track(self.area); (a, b + 6.) } else { (l, w) };
         x >= l && x < l + w && y >= t && y < t + h
     }
     /// Where the parts are the same, only the changed pictures need drawing again.
     pub fn same_place(&self, o: &Self) -> bool { self.part == o.part && self.area == o.area }
 }
 
-pub const THUMB: f32 = 18.;
-/// Left end and length of the line the thumb moves along.
-pub fn track([l, _, w, _]: [f32; 4]) -> (f32, f32) { (l + THUMB / 2. + 2., w - THUMB - 38.) }
+/// Left end and length of the part that fills up.
+pub fn track([l, _, w, _]: [f32; 4]) -> (f32, f32) { (l, w - NUMBER) }
 
 /// A value the user has just chosen, shown until Windows confirms it.
 pub type Held = Option<(Part, u8)>;
@@ -126,34 +136,36 @@ pub fn layout(s: &Status, held: Held) -> (Vec<Item>, f32) {
 
     let mut slider = |y: &mut f32, part: Part, name: &str, value: u8, shown: String, icon: Item, page: (Part, &str)| {
         v.push(Item::new(Part::None, [PAD, *y, full, ROW], Look::Card, ""));
-        v.push(Item { area: [PAD + 8., *y + 9., 28., 28.], ..icon });
-        v.push(Item::new(part, [PAD + 40., *y, full - 40. - MORE, ROW], Look::Slider(value), name).state(State::Range { now: value as f64, min: 0., max: 100., step: 2., shown }));
+        v.push(Item { area: [PAD, *y, CAP, ROW], ..icon });
+        v.push(Item::new(part, [PAD + CAP, *y, full - CAP - MORE, ROW], Look::Slider(value), name).state(State::Range { now: value as f64, min: 0., max: 100., step: 2., shown }));
         v.push(Item::new(page.0, [PAD + full - MORE, *y, MORE, ROW], Look::Icon(arrow), page.1));
         *y += ROW + GAP;
     };
     if let Some(b) = level(s, held, Part::Brightness) {
-        slider(&mut y, Part::Brightness, "Brightness", b, format!("{b}%"), Item::new(Part::None, place, Look::Icon("\u{E706}"), ""), (Part::Display, "Display settings"));
+        slider(&mut y, Part::Brightness, "Brightness", b, format!("{b}%"), Item::new(Part::None, place, Look::Cap("\u{E706}", false), ""), (Part::Display, "Display settings"));
     }
     if let (Some(p), Some(real)) = (level(s, held, Part::Volume), s.volume) {
         let (icon, shown) = if real.muted { ("\u{E74F}", format!("{p}%, muted")) } else { (match p { 0 => "\u{E992}", 1..=33 => "\u{E993}", 34..=66 => "\u{E994}", _ => "\u{E995}" }, format!("{p}%")) };
-        let mute = Item::new(Part::Mute, place, Look::Icon(icon), "Mute").state(State::On(real.muted));
+        let mute = Item::new(Part::Mute, place, Look::Cap(icon, real.muted), "Mute").state(State::On(real.muted));
         slider(&mut y, Part::Volume, "Volume", p, shown, mute, (Part::Sound, "Sound settings"));
     }
 
     if let Some(m) = &s.media {
         v.push(Item::new(Part::None, [PAD, y, full, MEDIA], Look::Card, ""));
-        v.push(Item::new(Part::None, [PAD + 8., y + 14., 32., 32.], Look::Icon("\u{E8D6}"), ""));
-        let buttons = 3. * 36. + 8.;
+        v.push(Item::new(Part::None, [PAD + 10., y + 10., 56., 56.], Look::Cover(m.cover.clone()), ""));
+        let buttons = 34. + 40. + 34. + 8.;
         let label = if m.artist.is_empty() { m.title.clone() } else { format!("{}, {}", m.title, m.artist) };
-        v.push(Item::new(Part::Track, [PAD + 48., y, full - 48. - buttons - 4., MEDIA], Look::Track { title: m.title.clone(), artist: m.artist.clone() }, label));
+        v.push(Item::new(Part::Track, [PAD + 78., y, full - 78. - buttons - 4., MEDIA], Look::Track { title: m.title.clone(), artist: m.artist.clone() }, label));
         let play = if m.playing { ("\u{E769}", "Pause") } else { ("\u{E768}", "Play") };
         for (i, (part, (icon, name), can)) in [(Part::Previous, ("\u{E892}", "Previous track"), m.previous), (Part::Play, play, true), (Part::Next, ("\u{E893}", "Next track"), m.next)].into_iter().enumerate() {
-            v.push(Item::new(part, [PAD + full - buttons + i as f32 * 36., y + 14., 32., 32.], Look::Icon(icon), name).disabled(!can));
+            // The middle one is larger.
+            let (x, size) = [(0., 32.), (35., 38.), (76., 32.)][i];
+            v.push(Item::new(part, [PAD + full - buttons + x, y + (MEDIA - size) / 2., size, size], if i == 1 { Look::Round(icon) } else { Look::Icon(icon) }, name).disabled(!can));
         }
         y += MEDIA + GAP;
     }
 
-    let (mut left, right) = (PAD, 128.);
+    let (mut left, right) = (PAD, 112.);
     if let Some(b) = s.battery {
         let text = format!("{}%{}", b.percent, if b.plugged_in { ", plugged in" } else { "" });
         v.push(Item::new(Part::Battery, [left, y, full - right - GAP, FOOT], Look::Link { icon: if b.plugged_in { "\u{E83E}" } else { "\u{E83F}" }, text: text.clone() }, format!("Battery {text}. Opens Windows settings")));
@@ -172,7 +184,7 @@ mod tests {
     fn laptop() -> Status {
         Status {
             network: Network::Wifi { bars: 3 }, wifi: Some(ON), bluetooth: Some(ON), brightness: Some(67), volume: Some(Volume { percent: 38, muted: false }),
-            battery: Some(Battery { percent: 79, plugged_in: false }), media: Some(Media { title: "Low Water".into(), artist: "Harbour Lights".into(), playing: true, previous: false, next: true }),
+            battery: Some(Battery { percent: 79, plugged_in: false }), media: Some(Media { title: "Low Water".into(), artist: "Harbour Lights".into(), playing: true, previous: false, next: true, cover: None }),
         }
     }
     fn find(s: &Status, held: Held, p: Part) -> Option<Item> { layout(s, held).0.into_iter().find(|i| i.part == p) }

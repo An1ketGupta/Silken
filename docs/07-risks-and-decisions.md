@@ -82,5 +82,19 @@
 | 2026-12-25 | Keep debugging information in a separate file for each release, and never ship it | Crash reports can't be read without it | Proposed |
 | 2026-12-25 | Ask osv.dev instead of using `cargo audit` and `cargo deny` | Same list of known holes, with nothing to install | Proposed |
 | 2026-12-25 | The logo is a white wave over three dots on teal | The menu's wave, and running apps in a dock. Readable at 16 px | Proposed |
+| 2026-12-25 | Before the first sale, improve the look (M7) and prove the performance (M8). File preview moves from M7 to M12 | Your choice. The app looks flatter and greyer than the approved mockup | Agreed |
+| 2026-12-25 | One theme in 1.0, a choice of themes in 1.1 | Your choice | Agreed |
+| 2026-12-25 | Themes contain only values, never code. This changes "Core customisation only" and the exclusion of full themes | Themes with code are a security and support burden, and can slow drawing down | Proposed |
+| 2026-12-25 | The accent colour is the theme's own unless the user picks another. Replaces the Windows accent as the default | The look is designed around it. The Windows accent is one choice in Settings | Proposed |
+| 2026-12-25 | App icons sit on matching tiles by default, with a switch | Old and new icons otherwise have very different shapes and sizes | Proposed |
+| 2026-12-25 | Our wallpaper is off unless chosen, and the user's own comes back on exit | We give back whatever we take from the desktop | Proposed |
+| 2026-12-25 | The bar reserves 46 px instead of 40 | Room for its shadow. A maximised window would otherwise cut it off | Proposed |
+| 2026-12-25 | Glass is made by one effect of ours on Windows' blurred backdrop | Stronger colours, and light panels that stay light. It costs about 4% more graphics use, and only while something moves behind it | Confirmed by measurement |
+| 2026-12-25 | No animation may repeat without an end | An invisible blinking cursor kept Windows drawing 60 times a second | Confirmed by measurement |
+| 2026-12-25 | After a fault, end the process at once instead of letting Windows write its report | Windows held our frozen pieces on screen for 10 to 17 seconds. Our own report is written first. Windows' crash statistics no longer see these faults | Proposed |
+| 2026-12-25 | Safe mode counts starts that never ended properly, not reported crashes | It also catches a program that was killed or never got as far as a report | Proposed |
+| 2026-12-25 | Our pieces sit beside a visible Windows taskbar at any edge | Windows 11 26H2 lets the user move it, and our bar covered it | Confirmed by test |
+| 2026-12-25 | Keep finished dock icons on disk, and fetch new ones one at a time | Windows takes 15 to 130 ms for each. Asked for several at once, it sometimes answered with a blank icon | Confirmed on screen |
+| 2026-12-25 | No efficiency mode for background work | It uses 0.9 s of processor time per start, then nothing | Confirmed by measurement |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

@@ -7,7 +7,7 @@ The [interactive mockup](../mockup/index.html) shows this design in a browser. T
 1. **Calm by default.** Nothing moves unless the user does something.
 2. **One material, one motion.** Every piece shares the same glass, corners, spacing and springs.
 3. **Inspired by macOS, not copied.** We take the ideas of polish and consistency. Icons, colours, sounds, names and layouts are our own.
-4. **Native to Windows.** Use Windows fonts, accent colour and accessibility settings.
+4. **Native to Windows.** Use Windows fonts and accessibility settings. The accent colour is the theme's own, and Settings offers the Windows one.
 
 ## Our own identity
 
@@ -22,36 +22,42 @@ The [interactive mockup](../mockup/index.html) shows this design in a browser. T
 | Token | Value |
 |---|---|
 | Spacing unit | 4 px; use multiples of it |
-| Corner radius: small / medium / large | 8 / 14 / 22 px |
+| Corner radius: small / medium / large | 8 / 13 / 22 px |
 | Dock icon at rest | 48 px (user range 32-72) |
 | Dock icon at full magnification | 1.5x |
 | Dock padding / gap between icons | 8 px / 6 px |
 | Dock distance from the screen edge | 8 px |
-| Top bar height | 32 px |
-| Launcher width | 640 px, about a quarter of the way down the screen |
+| Top bar height | 32 px, and it reserves 46 px with its margin and shadow |
+| Launcher | 660 px wide, a fifth of the way down the screen, a 64 px search line and 46 px rows |
 | Smallest click target | 28 px |
 
 All sizes are at 100% scaling.
 
 ### Colour
 
+These belong to **Tide**, the theme of version 1.0. A theme is only values, in `crates/ui/src/look.rs`.
+
 | Token | Light | Dark |
 |---|---|---|
-| Glass tint | `#F6F7F9` at 72% | `#1B1D22` at 72% |
-| Glass border | `#FFFFFF` at 50% | `#FFFFFF` at 12% |
-| Solid fallback | `#F1F2F5` | `#202228` |
-| Primary text | `#16181D` | `#F3F4F6` |
-| Secondary text | `#4B5160` | `#B4B9C4` |
-| Accent | Windows accent colour, or the user's choice | Same |
+| Glass | 19% of the blurred desktop with its colours 2.6 times as strong, on a light base | 15%, 2.4 times as strong, on a dark base |
+| Glass border, and the line along the top | `#FFFFFF` at 45% and 95% | `#FFFFFF` at 10% and 24% |
+| Shadow | Falls downwards, `#122130` at 30%; smaller for the bar | Black at 50% |
+| Solid fallback | `#F4F5F7` | `#1C1F24` |
+| Primary text | `#15181D` | `#F4F5F7` |
+| Secondary text | `#474E5B` | `#BCC1CB` |
+| Accent | `#0B7A75` | `#63D4C8` |
+| Selected row | 16% accent, with a small marker | 24% accent, with a small marker |
 
-Text over glass must keep a contrast of at least 4.5:1 on both a white and a black wallpaper. If the tint can't achieve that, it becomes more opaque.
+The user can choose the Windows accent or one of eight colours instead. Each is made lighter or darker until it stands out from the panel by 4.5:1.
+
+Text over glass must keep a contrast of at least 4.5:1 on both a white and a black wallpaper. Tests check this over black, white and every pure colour. The light base is what keeps light panels light over a dark window.
 
 ### Type and icons
 
 - **Font:** Segoe UI Variable. It comes with Windows 11, so nothing needs bundling or licensing.
-- **Sizes:** 12 px secondary, 13 px bar and lists, 20 px launcher input.
+- **Sizes:** 12 px secondary, 13 px bar and lists, 14 px launcher rows, 20 px launcher input, 22 px page titles.
 - **Interface icons:** Segoe Fluent Icons, also included with Windows 11.
-- **App icons:** each app's own icon, unmodified.
+- **App icons:** each app's own icon, brought to the same visual size, on a matching rounded tile. A switch under Appearance removes the tiles. Icons that already fill a square become the tile themselves.
 
 ### Motion
 
@@ -59,9 +65,14 @@ Text over glass must keep a contrast of at least 4.5:1 on both a white and a bla
 |---|---|
 | Dock magnification | Follows the pointer directly; a spring settles it when the pointer leaves |
 | Launching an app | One small bounce, repeated at most three times until its window appears |
-| Opening a panel | 160 ms: fade, and scale from 97% to 100% |
+| Opening a panel or menu | 180 ms: fade, and scale from 97% to 100% |
+| The launcher's list growing or shrinking | 200 ms |
+| Pressing a button or dock icon | It darkens or shrinks a little at once |
 | Closing a panel | 110 ms fade |
 | Dock auto-hide | 200 ms slide, after a 300 ms delay |
+| The text cursor | Blinks for five seconds, then stays, as in Windows |
+
+Nothing may keep moving on its own, not even unseen: while anything moves, Windows draws the whole screen 60 times a second.
 
 If "Animation effects" is off in Windows, magnification and movement are replaced by short fades.
 
@@ -73,12 +84,14 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 - **Click:** not running → launch. In the background → focus. Already in front → minimise. Several windows → show the window list.
 - **Too many icons:** shrink to 32 px first, then scroll.
 - **Neighbours:** magnification affects about two icons on each side of the pointer.
+- **Hiding:** never, always, or only while a window covers its place. The last two reserve no space.
 - **Clicks outside the visible dock** must always reach the app behind it.
+- **Windows taskbar:** if it is visible, at any edge, the dock and the bar sit beside it, never on it.
 
 ### Top bar
 
 - **Left:** menu button and active app name.
-- **Centre:** now playing, when there is something playing.
+- **Centre:** the cover, title and artist, when something is playing.
 - **Right:** network, volume, battery, then date and time.
 - The bar follows the user's Windows regional format for the clock.
 
@@ -97,7 +110,7 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 - **Width:** 360 px. The mockup's 336 px was too narrow for "Not connected" beside the arrow.
 - **Tiles:** Wi-Fi and Bluetooth are switches, with an arrow that opens the matching Windows page. Focus and Night light only open Windows settings. Without Wi-Fi hardware, a Network link takes its place.
 - **Sliders:** brightness, on laptop screens only, and volume. The speaker icon mutes. Arrow keys and the wheel move a slider by 2%.
-- **Media:** title, artist, previous, play or pause, and next, when something is playing.
+- **Media:** cover, title, artist, previous, play or pause, and next, when something is playing.
 - **Footer:** battery and all Windows settings.
 - **Turning it off** is in Settings, under General. The three bar items then open the Windows controls.
 - A switch shows what Windows reports, never what the click hoped for. While a radio is changing, it says "Turning on" or "Turning off".
@@ -126,12 +139,21 @@ While a shortcut is being recorded, our own shortcuts are let go so they can be 
 ### First run
 
 1. Welcome, with a live dock already visible.
-2. Choose which pieces to turn on.
-3. "Set the Windows taskbar to auto-hide?" with **Yes** and **Keep it visible**, and a note that exiting restores it.
-4. Choose the launcher shortcut.
-5. Ask whether to start with Windows.
+2. Choose light or dark, an accent, and whether to use our wallpaper. It is off unless chosen.
+3. Choose which pieces to turn on.
+4. "Set the Windows taskbar to auto-hide?" with **Yes** and **Keep it visible**, and a note that exiting restores it.
+5. Choose the launcher shortcut.
+6. Ask whether to start with Windows.
 
 The user can skip the setup at any step. Skipping leaves the taskbar unchanged.
+
+### Wallpaper
+
+Ours is only shown if the user turns it on. Theirs is noted first and comes back when they turn ours off or exit, also after a crash. If they choose another one meanwhile, that one stays. With a slideshow or Windows Spotlight the switch is off, because we couldn't bring those back.
+
+### Safe mode
+
+After three crashes within five minutes, only Settings opens, with a **Start normally** button and all switches, so the user can turn off what causes it.
 
 ### When the trial ends
 

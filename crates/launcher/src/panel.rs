@@ -7,21 +7,21 @@ use platform::window::{Keys, Kind, Surface};
 use platform::{Interface, Rect, Result, WinId};
 use shell_core::{apps::App, edit::Line, search::{Hit, Open}};
 use std::collections::HashMap;
-use ui::motion::{appear, blink, v2, v3};
-use ui::{Glass, Theme};
+use ui::glass::{ROOM as EDGE, rounded};
+use ui::motion::{appear, blink, resize, v2, v3};
+use ui::{Glass, Theme, paint};
 
-const WIDTH: f32 = 640.;
-const FIELD: f32 = 60.;
-const TEXT: f32 = 20.;
+const WIDTH: f32 = 660.;
+const FIELD: f32 = 64.;
 /// Where the typed text starts, after the magnifying glass.
-const LEFT: f32 = 54.;
-const ROW: f32 = 42.;
+const LEFT: f32 = 57.;
+const ROW: f32 = 46.;
 const SUM: f32 = 60.;
 const HEAD: f32 = 28.;
 const PAD: f32 = 8.;
-const ICON: f32 = 26.;
-/// Room for the shadow.
-const EDGE: f32 = 20.;
+const ICON: f32 = 28.;
+/// Where icons and headings start.
+const SIDE: f32 = 23.;
 const HINT: &str = "Search apps and files, or calculate";
 /// Pictures kept, about 7 KB each at 125% scaling.
 const PICTURES: usize = 120;
@@ -61,6 +61,7 @@ pub struct Panel {
     glass: Glass,
     field: SpriteVisual,
     caret: SpriteVisual,
+    /// Everything on the glass. Cut off where the glass ends, as that grows and shrinks.
     list: SpriteVisual,
     glow: SpriteVisual,
     icons: ContainerVisual,
@@ -70,6 +71,10 @@ pub struct Panel {
     /// How far long text has moved to the left.
     shift: f32,
     height: f32,
+    /// In physical pixels: how high the window is, which may still be shrinking.
+    window: i32,
+    text: f32,
+    shown: bool,
     rows: Vec<(f32, f32, bool)>,
     blinks: bool,
 }
@@ -81,59 +86,81 @@ impl Panel {
         surface.keys(Keys::Typing);
         let access = Access::new(&surface);
         let scene = g.scene(&surface)?;
-        let glass = Glass::new(g, t, 22. * s, s)?;
+        let glass = Glass::new(g, t, t.radius.large * s, s)?;
         scene.root.Children()?.InsertAtTop(&glass.root)?;
         let sprite = || g.comp.CreateSpriteVisual();
         let (field, caret, list, glow, icons) = (sprite()?, sprite()?, sprite()?, sprite()?, g.comp.CreateContainerVisual()?);
-        caret.SetSize(v2((1.5 * s).max(1.).round(), 24. * s))?;
-        caret.SetBrush(&g.solid(t.text)?)?;
-        let top = glass.root.Children()?;
+        caret.SetSize(v2((2. * s).max(1.).round(), 26. * s))?;
+        caret.SetBrush(&g.solid(t.accent)?)?;
+        let on = g.comp.CreateContainerVisual()?;
+        on.SetRelativeSizeAdjustment(v2(1., 1.))?;
+        on.SetClip(&rounded(&g.comp, &glass.root.cast()?, t.radius.large * s)?)?;
+        glass.root.Children()?.InsertAtTop(&on)?;
+        let top = on.Children()?;
         for v in [&glow, &list, &field, &caret] { top.InsertAtTop(v)? }
         top.InsertAtTop(&icons)?;
-        let mut p = Self { access, scene, surface, monitor, glass, field, caret, list, glow, icons, pictures: HashMap::new(), clock: 0, shift: 0., height: FIELD, rows: vec![], blinks: t.animate };
+        let mut p = Self { access, scene, surface, monitor, glass, field, caret, list, glow, icons, pictures: HashMap::new(), clock: 0, shift: 0., height: FIELD, window: 0, text: t.size.input, shown: false, rows: vec![], blinks: t.animate };
         p.draw(g, t, &Line::default(), &[], None, false)?;
         Ok(p)
     }
     pub fn id(&self) -> WinId { self.surface.id() }
 
-    pub fn show(&self, g: &Gfx, t: &Theme) -> Result<()> {
+    pub fn show(&mut self, g: &Gfx, t: &Theme) -> Result<()> {
         let s = self.monitor.scale;
-        appear(&g.comp, &self.scene.root.cast()?, ((WIDTH / 2. + EDGE) * s, (FIELD / 2. + EDGE) * s), t.animate)?;
+        appear(&g.comp, &self.scene.root.cast()?, ((WIDTH / 2. + EDGE) * s, (FIELD / 2. + EDGE) * s), t)?;
+        self.shown = true;
+        blink(&g.comp, &self.caret.cast()?, self.blinks)?;
         self.surface.show(true);
         self.surface.activate();
         Ok(())
     }
     pub fn hide(&mut self) -> Result<()> {
+        self.shown = false;
         self.surface.show(false);
         self.caret.StopAnimation(&"Opacity".into())
     }
 
     /// Space below the search line's usual place.
-    fn room(&self) -> f32 { self.monitor.rect.height() as f32 / self.monitor.scale * 0.76 - 2. * PAD }
+    fn room(&self) -> f32 { self.monitor.rect.height() as f32 / self.monitor.scale * 0.8 - 2. * PAD }
     pub fn fits(&self, hits: &[Hit]) -> bool { layout(hits).1 <= self.room() }
 
-    pub fn draw(&mut self, g: &Gfx, t: &Theme, line: &Line, hits: &[Hit], chosen: Option<usize>, moved: bool) -> Result<()> {
+    /// Draws it all. True if the window should get smaller, with [`Panel::settle`], once the glass has.
+    pub fn draw(&mut self, g: &Gfx, t: &Theme, line: &Line, hits: &[Hit], chosen: Option<usize>, moved: bool) -> Result<bool> {
         let s = self.monitor.scale;
         let (rows, height) = layout(hits);
         (self.rows, self.height) = (rows, height);
         let (w, h) = ((WIDTH * s).round(), (height * s).round());
         let r = self.monitor.rect;
-        let (left, top) = (r.left + (r.width() - w as i32) / 2, r.top + (r.height() as f32 * 0.24) as i32);
         // On a very low screen, move up rather than run off the bottom.
-        let top = top.min(r.bottom - h as i32 - (PAD * s) as i32).max(r.top);
-        let e = (EDGE * s) as i32;
-        self.surface.place(Rect::new(left - e, top - e, left + w as i32 + e, top + h as i32 + e));
-        self.glass.place(e as f32, e as f32, w, h)?;
+        let usual = r.top + (r.height() as f32 * 0.2) as i32;
+        let raised = usual > r.bottom - h as i32 - (PAD * s) as i32;
+        let smooth = self.shown && t.animate && !raised;
+        // The window has to be large enough before the glass grows, and may only shrink after it.
+        let later = smooth && h as i32 != self.window && (h as i32) < self.window;
+        if !later { self.fit(h as i32) }
+        let e = (EDGE * s).round();
+        self.glass.root.SetOffset(v3(e, e))?;
+        resize(&g.comp, &self.glass.root.cast()?, w, h, t.time.open, smooth)?;
         self.draw_field(g, t, line, w)?;
         self.draw_list(g, t, hits, chosen, w, h)?;
         self.draw_icons(g, hits)?;
         self.tell(line, hits, chosen, moved);
-        Ok(())
+        Ok(later)
+    }
+    /// Makes the window as high as the glass.
+    pub fn settle(&mut self) { self.fit((self.height * self.monitor.scale).round() as i32) }
+    fn fit(&mut self, h: i32) {
+        self.window = h;
+        let (r, s) = (self.monitor.rect, self.monitor.scale);
+        let (w, e) = ((WIDTH * s).round() as i32, (EDGE * s).round() as i32);
+        let left = r.left + (r.width() - w) / 2;
+        let top = (r.top + (r.height() as f32 * 0.2) as i32).min(r.bottom - h - (PAD * s) as i32).max(r.top);
+        self.surface.place(Rect::new(left - e, top - e, left + w + e, top + h + e));
     }
 
     fn draw_field(&mut self, g: &Gfx, t: &Theme, line: &Line, w: f32) -> Result<()> {
         let s = self.monitor.scale;
-        let (h, px, wide) = (FIELD * s, TEXT * s, w - (LEFT + 20.) * s);
+        let (h, px, wide) = (FIELD * s, self.text * s, w - (LEFT + 20.) * s);
         let caret = g.text_at(line.text(), Font::Text, px, line.cursor());
         // Keep the cursor in view when the text is longer than the line.
         self.shift = self.shift.min(caret).max(caret - wide);
@@ -145,17 +172,17 @@ impl Panel {
         self.field.SetBrush(&g.draw(w, h, |c| {
             if let Some((a, b)) = marks {
                 let (a, b) = ((a - shift).max(0.), (b - shift).min(wide));
-                c.fill([LEFT * s + a, 16. * s, b - a, h - 32. * s], 4. * s, [t.accent[0], t.accent[1], t.accent[2], 0.45])?;
+                c.fill([LEFT * s + a, 17. * s, b - a, h - 34. * s], 4. * s, [t.accent[0], t.accent[1], t.accent[2], if t.contrast { 0.45 } else { 0.3 }])?;
             }
             c.within([LEFT * s - 1., 0., wide + 2., h], |c| {
                 if line.is_empty() { c.text(HINT, Font::Text, px, [LEFT * s, 0., wide, h], Align::Left, t.text2) }
                 else { c.text(line.text(), Font::Text, px, [LEFT * s - shift, 0., 100_000., h], Align::Left, t.text) }
             })?;
-            c.text("\u{E721}", Font::Icon, 20. * s, [20. * s, 0., 24. * s, h], Align::Left, t.text2)
+            c.text("\u{E721}", Font::Icon, 20. * s, [SIDE * s, 0., 24. * s, h], Align::Left, t.text2)
         })?)?;
         let x = LEFT * s + caret - shift;
-        self.caret.SetOffset(v3(x.round(), 18. * s))?;
-        blink(&g.comp, &self.caret.cast()?, self.blinks)?;
+        self.caret.SetOffset(v3(x.round(), (h - 26. * s) / 2.))?;
+        blink(&g.comp, &self.caret.cast()?, self.blinks && self.shown)?;
         self.surface.typing_at((EDGE * s + x) as i32, ((EDGE + 16.) * s) as i32);
         Ok(())
     }
@@ -170,19 +197,26 @@ impl Panel {
         self.list.SetSize(v2(w, h - top))?;
         let rows = &self.rows;
         self.list.SetBrush(&g.draw(w, h - top, |c| {
-            c.fill([0., 0., w, 1.], 0., t.fill)?;
             for (i, (hit, (y, high, new))) in hits.iter().zip(rows).enumerate() {
                 let (y, high) = (y * s - top, high * s);
-                if *new { c.text(heading(hit), Font::Bold, 12. * s, [20. * s, y - HEAD * s, w - 40. * s, HEAD * s], Align::Left, t.text2)? }
-                let (main, side) = if chosen == Some(i) { (t.on_accent, t.on_accent) } else { (t.text, t.text2) };
+                if *new { c.text(heading(hit), Font::Bold, t.size.small * s, [SIDE * s, y - HEAD * s, w - 40. * s, HEAD * s], Align::Left, t.text2)? }
+                let (main, side) = if chosen == Some(i) { (t.on_pick, t.on_pick2) } else { (t.text, t.text2) };
                 let sum = matches!(hit.open, Open::Copy(_));
                 let icon = match hit.open { Open::Page(_) => "\u{E713}", Open::Web(_) => "\u{E774}", _ => "" };
-                if !icon.is_empty() { c.text(icon, Font::Icon, 18. * s, [20. * s, y, ICON * s, high], Align::Center, main)? }
-                let from = if sum { 20. } else { 20. + ICON + 12. } * s;
-                let aside = g.text_width(&hit.detail, Font::Text, 12. * s).min(200. * s);
-                let until = w - 20. * s - aside;
-                c.text(&hit.name, if sum { Font::Bold } else { Font::Text }, if sum { 24. } else { 14. } * s, [from, y, until - from - 12. * s, high], Align::Left, main)?;
-                c.text(&hit.detail, Font::Text, 12. * s, [until, y, aside + 1., high], Align::Right, side)?;
+                if !icon.is_empty() { c.text(icon, Font::Icon, 19. * s, [SIDE * s, y, ICON * s, high], Align::Center, main)? }
+                let from = if sum { SIDE } else { SIDE + ICON + 14. } * s;
+                let aside = g.text_width(&hit.detail, Font::Text, t.size.small * s).min(200. * s);
+                let mut until = w - SIDE * s - aside;
+                if chosen == Some(i) {
+                    // What opens it.
+                    let (wide, tall) = ((g.text_width("Enter", Font::Bold, 11. * s) + 14. * s).ceil(), 20. * s);
+                    let key = [(w - (SIDE - 3.) * s - wide).round(), (y + (high - tall) / 2.).round(), wide, tall];
+                    if t.contrast { paint::outline(c, key, 5. * s, s, t.on_pick)? } else { c.fill(key, 5. * s, t.press)? }
+                    c.text("Enter", Font::Bold, 11. * s, key, Align::Center, t.on_pick)?;
+                    until -= wide + 8. * s;
+                }
+                c.text(&hit.name, if sum || chosen == Some(i) { Font::Bold } else { Font::Text }, if sum { 24. } else { t.size.list } * s, [from, y, until - from - 12. * s, high], Align::Left, main)?;
+                c.text(&hit.detail, Font::Text, t.size.small * s, [until, y, aside + 1., high], Align::Right, side)?;
             }
             Ok(())
         })?)?;
@@ -190,7 +224,7 @@ impl Panel {
             let (gw, gh) = (w - 2. * PAD * s, high * s);
             self.glow.SetOffset(v3(PAD * s, y * s))?;
             self.glow.SetSize(v2(gw, gh))?;
-            self.glow.SetBrush(&g.draw(gw, gh, |c| c.fill([0., 0., gw, gh], 10. * s, t.accent))?)?;
+            self.glow.SetBrush(&g.draw(gw, gh, |c| paint::picked(c, t, [0., 0., gw, gh], false, s))?)?;
         }
         Ok(())
     }
@@ -209,7 +243,7 @@ impl Panel {
             let v = g.comp.CreateSpriteVisual()?;
             let d = (ICON * s).round();
             v.SetSize(v2(d, d))?;
-            v.SetOffset(v3((20. * s).round(), (y * s + (high * s - d) / 2.).round()))?;
+            v.SetOffset(v3((SIDE * s).round(), (y * s + (high * s - d) / 2.).round()))?;
             v.SetBrush(b)?;
             all.InsertAtTop(&v)?;
         }
@@ -242,7 +276,7 @@ impl Panel {
     pub fn outside(&self, x: i32, y: i32) -> bool { let (x, y) = self.inside(x, y); !(0. ..WIDTH).contains(&x) || !(0. ..self.height).contains(&y) }
     pub fn text_at(&self, g: &Gfx, line: &Line, x: i32) -> usize {
         let s = self.monitor.scale;
-        g.text_hit(line.text(), Font::Text, TEXT * s, x as f32 - (EDGE + LEFT) * s + self.shift)
+        g.text_hit(line.text(), Font::Text, self.text * s, x as f32 - (EDGE + LEFT) * s + self.shift)
     }
 
     pub fn row_of(id: u64) -> Option<usize> { id.checked_sub(ROWS).map(|i| i as usize) }

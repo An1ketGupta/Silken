@@ -57,6 +57,14 @@ impl Gfx {
         self.comp.CreateColorBrushWithColor(Color { A: b(c[3]), R: b(c[0]), G: b(c[1]), B: b(c[2]) })
     }
 
+    /// What is behind the window, blurred by Windows, with its colours put through a matrix: five rows
+    /// (red, green, blue, alpha and what is added) of four columns. Windows does all of it on the GPU.
+    pub fn backdrop(&self, colours: &[f32; 20]) -> Result<CompositionBrush> {
+        let b = self.comp.CreateEffectFactory(&crate::effect::matrix(colours)?)?.CreateBrush()?;
+        b.SetSourceParameter(h!("back"), &self.comp.CreateHostBackdropBrush()?)?;
+        b.cast()
+    }
+
     /// Draws into a new surface and returns a brush for it. Sizes are physical pixels.
     pub fn draw(&self, w: f32, h: f32, f: impl FnOnce(&Canvas) -> Result<()>) -> Result<CompositionSurfaceBrush> {
         let size = windows::Foundation::Size { Width: w.ceil().max(1.), Height: h.ceil().max(1.) };
@@ -150,6 +158,25 @@ impl Canvas<'_> {
         unsafe { self.dc.DrawRoundedRectangle(&Self::shape(area, radius), &self.brush(c)?, width, None) }
         Ok(())
     }
+    /// A square picture, resized to fill `[left, top, size]`, with round corners. The pixels are premultiplied BGRA.
+    pub fn picture(&self, pixels: &[u8], from: u32, [x, y, size]: [f32; 3], radius: f32) -> Result<()> {
+        let n = size.round().max(1.) as u32;
+        let own;
+        let pixels = if n == from { pixels } else { own = shell_core::pixels::resize(pixels, from as usize, n as usize); &own };
+        self.photo(pixels, (n, n), [x, y], radius)
+    }
+    /// A picture in its own size, `w` x `h` pixels, with round corners.
+    pub fn photo(&self, pixels: &[u8], (w, h): (u32, u32), [x, y]: [f32; 2], radius: f32) -> Result<()> {
+        unsafe {
+            let target: ID2D1RenderTarget = self.dc.cast()?;
+            let p = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96., dpiY: 96. };
+            let b = target.CreateBitmap(D2D_SIZE_U { width: w, height: h }, Some(pixels.as_ptr() as _), w * 4, &p)?;
+            let brush = target.CreateBitmapBrush(&b, None, None)?;
+            brush.SetTransform(&Matrix3x2::translation(x, y));
+            self.dc.FillRoundedRectangle(&Self::shape([x, y, w as f32, h as f32], radius), &brush);
+        }
+        Ok(())
+    }
     /// Draws only inside an area.
     pub fn within(&self, [x, y, w, h]: [f32; 4], f: impl FnOnce(&Self) -> Result<()>) -> Result<()> {
         unsafe {
@@ -176,5 +203,20 @@ impl Canvas<'_> {
             self.dc.DrawTextLayout(Vector2 { X: x, Y: y }, &l, &self.brush(c)?, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Glass falls back to a plain tint when this fails, so nobody would notice at once.
+    #[test]
+    fn windows_accepts_our_glass() {
+        let Some(_session) = crate::window::start().unwrap() else { println!("skipped: another copy is running"); return };
+        let g = Gfx::new().unwrap();
+        let mut same = [0.; 20];
+        for i in 0..4 { same[i * 5] = 1. }
+        g.backdrop(&same).expect("a matrix over the blurred backdrop");
+        g.backdrop(&same).expect("a second one");
     }
 }

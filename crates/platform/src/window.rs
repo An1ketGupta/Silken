@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU32, Ordering};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
-use windows::Win32::System::{LibraryLoader::GetModuleHandleW, WinRT::*};
+use windows::Win32::System::{LibraryLoader::GetModuleHandleW, Power::{POWERBROADCAST_SETTING, RegisterPowerSettingNotification}, SystemServices::GUID_CONSOLE_DISPLAY_STATE, WinRT::*};
 use windows::Win32::UI::{Controls::WM_MOUSELEAVE, HiDpi::*, Input::{Ime::*, KeyboardAndMouse::*}, WindowsAndMessaging::*};
 use windows::core::*;
 
@@ -42,6 +42,8 @@ pub fn start() -> Result<Option<Session>> {
         }
         // A real, never-shown top-level window: message-only windows don't receive broadcasts.
         let control = CreateWindowExW(WS_EX_TOOLWINDOW, CONTROL, &HSTRING::from(shell_core::product::NAME), WS_POPUP, 0, 0, 0, 0, None, None, Some(hi), None)?;
+        // Windows ends this with the window.
+        let _ = RegisterPowerSettingNotification(control.into(), &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
         Ok(Some(Session { _queue: queue, control, _lock: lock }))
     }
 }
@@ -67,6 +69,11 @@ fn tell(what: PCWSTR) -> bool {
 extern "system" fn control(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match m {
         WM_DISPLAYCHANGE => post(Event::Displays),
+        WM_POWERBROADCAST if w.0 as u32 == PBT_POWERSETTINGCHANGE => {
+            // Only the screens' state was asked for: 0 is off, 1 on, 2 dimmed.
+            if let Some(s) = unsafe { (l.0 as *const POWERBROADCAST_SETTING).as_ref() } { post(Event::Screens(s.Data[0] != 0)) }
+            return LRESULT(1);
+        }
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_POWERBROADCAST => {
             post(Event::Theme);
             if m == WM_POWERBROADCAST && w.0 as u32 == PBT_APMRESUMEAUTOMATIC { post(Event::ClockChanged) }
