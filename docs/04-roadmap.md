@@ -66,11 +66,13 @@ When screen space is reserved or released, Windows freezes every window for abou
 - Switching Wi-Fi. Only its current state was checked
 - The `radios` capability inside a package, and Narrator
 
-**M5** is built on the branch `m5-overview`, on top of M4. `test-overview` ran once, on 25 December 2026, with 20 windows. Its first 16 checks passed: showing every window on two pretend monitors, switching and closing with the keyboard and pointer, restoring a minimised window, and all three looks. Then it stopped, most likely because the test pressed the shortcut while the overview was still fading out, so the last checks haven't run. Its pictures also showed 13 windows shrunk to 34 pixels wide on the narrow monitor. Both are fixed, but not yet seen on screen.
+**M5** is built on the branch `m5-overview`, on top of M4. `test-overview` passed all 23 checks on 25 December 2026, with 20 windows on two pretend monitors, on the `fast` build. An earlier run that day showed 13 windows shrunk to 34 pixels wide on the narrow monitor, which is fixed: they are now 180 pixels wide.
 
 | Checked | Result |
 |---|---|
-| Shortcut until 20 windows on two monitors are visible, on screen | 13 ms |
+| Shortcut until 20 windows on two monitors are visible, on screen | 8-13 ms |
+| Late frames while opening and closing it 10 times, on screen | 1.5%, the longest 30 ms (at rest none, 19 ms). Another program may have used the graphics chip meanwhile |
+| Memory of the whole app after opening it 15 more times, on screen | 16.8 to 17.1 MB |
 | Laying out and drawing 20 windows on two monitors | 14-20 ms |
 | Every window can be reached with Tab, and with the arrow keys alone | Yes, across monitors too |
 | Memory after opening it 225 times | Level at 13-16 MB |
@@ -78,9 +80,8 @@ When screen space is reserved or released, Windows freezes every window for abou
 
 **Still open for M5**
 
-- The rest of `test-overview`: clicking beside the windows, a window that asks a question, memory, and the logs
-- Whether opening looks smooth, which nothing has measured yet
 - Repeating the other desktop tests, as the menus and Settings have a new entry
+- `test-safety` proves nothing about an Explorer restart: its signal reaches no window. Fixed on `m6-first-sale`, and to be run again with that
 - Narrator, and a real second monitor
 
 **Still open**
