@@ -154,12 +154,11 @@ The dock, bar, launcher and Settings tests passed again with it on 25 December 2
 |---|---|
 | `test-licence`, `test-dock`, `test-bar`, `test-settings`, `test-launcher`, `test-panel`, `test-control`, `test-looks`, `test-extras`, `test-status`, `test-media` | All 194 checks pass |
 | `test-safety` | All 13 pass, after its check of an Explorer restart was repaired |
-| `test-overview` | All 23 pass, twice in a row on the release build, with the PC otherwise quiet: 1.7% and 1.9% of frames late while opening and closing it, and the limit is 5% |
+| `test-overview` | 22 of 23 pass, twice, with a different failure each time. It passes since M7 and M8, see below |
 
 **Still open for M6**
 
-- `test-overview` failed one check in each of two earlier runs that day: 5.1% late frames on the `fast` build, and the keyboard on another window than expected on the release build. A media player from another project was in use around then. Neither came back on a quiet PC, but the cause is not proven. The test now says which window was in front
-- The whole app used 15 MB after 5 openings of the overview and 18.5 MB after 35, in both runs. That is within the test's limit, but it was still rising slowly. Hidden windows stayed level over 225 openings
+- `test-overview` failed one check in each of two runs on the version before M7: 5.1% late frames on the `fast` build, and the keyboard on another window than expected on the release build. A media player from another project was in use around then. On the release build with M7 and M8 and a quiet PC, all 23 checks passed twice in a row, with 1.7% and 1.9% of frames late. The version before was not run again, so it is not known whether the quiet PC or the newer code made the difference. The test now says which window was in front
 - After an Explorer restart, simulated three times, the bar's space is back after 1.0, 1.0 and 1.7 seconds
 - `test-package` with the new package, and Narrator on the new pages
 
