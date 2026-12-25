@@ -1,6 +1,7 @@
 # The window overview with 20 windows on two pretend monitors, from the keyboard and with the pointer. Takes over mouse and keyboard for about a minute and a half.
 # Only this test's own windows are shown and closed, never yours. Pictures go to scratch\overview-<look>.png.
 . "$PSScriptRoot\desk.ps1"
+. "$PSScriptRoot\frames.ps1"
 $data = "$Root\scratch\test-overview"; Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $data | Out-Null
 $script:fail = 0; $title = 'Window overview'; $keys = 0x11, 0x12, 0x57
 function Check($n, $ok, $d = '') { if ($ok) { "PASS $n $d" } else { $script:fail++; "FAIL $n $d" } }
@@ -12,7 +13,8 @@ function Is-Open { [Desk]::IsWindowVisible([Desk]::FindWindowW('ShellLayer.Surfa
 function Focused { try { [System.Windows.Automation.AutomationElement]::FocusedElement.Current.Name } catch { '' } }
 $script:at = @(960, 540)
 function Go($x, $y) { [Desk]::Glide($at[0], $at[1], $x, $y, 10); $script:at = @($x, $y); Start-Sleep -Milliseconds 120 }
-function Open-It { if (-not (Is-Open)) { [Desk]::Keys($keys) }; if (-not (Wait-For { Tile 'Ov*' })) { throw 'the overview did not open. Only this test ends' }; Start-Sleep -Milliseconds 250 }
+# It takes a moment to fade out, and the shortcut would be missed if we took that for being open.
+function Open-It { if (-not (Wait-For { -not (Is-Open) })) { throw 'the overview was still open. Only this test ends' }; [Desk]::Keys($keys); if (-not (Wait-For { Tile 'Ov*' })) { throw 'the overview did not open. Only this test ends' }; Start-Sleep -Milliseconds 250 }
 function Open-Windows($a) { Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\window.ps1`" $a" -PassThru }
 function Start-With($more) { $script:Shell = Start-Process $Exe "--no-setup --timing --only `"Ov `" $more --data `"$data`"" -PassThru; [void][Desk]::WaitVisible('Dock picture', 5000); Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000) }
 $bar, $work = [Desk]::Taskbar(), [Desk]::Work()
@@ -35,6 +37,11 @@ try {
     # The other monitor's window never has the keyboard, but takes clicks.
     Open-It; $far = Shown | Where-Object { $_.Type -eq 'ListItem' -and $_.Name -notlike '*minimised' -and ($_.X -gt 960) -ne ((Tile "$to*").X -gt 960) } | Select-Object -First 1
     Go $far.X $far.Y; [Desk]::Click($false); $to = $far.Name -replace ',.*'; Check 'a click on the other monitor switches' (Wait-For { [Desk]::Front() -eq $to -and -not (Is-Open) }) "$([Desk]::Front())"
+    # Only the opening and closing themselves, compared with the same desktop at rest.
+    Start-Sleep -Milliseconds 500; [Frames]::Start(); Start-Sleep 4; $rest = [Frames]::Stop()
+    [Frames]::Start(); foreach ($k in 1..10) { [Desk]::Keys($keys); Start-Sleep -Milliseconds 350; [Desk]::Keys($keys); Start-Sleep -Milliseconds 350 }; $moving = [Frames]::Stop()
+    "at rest: $rest"; "opening: $moving"
+    Check 'opens and closes smoothly' ([double][regex]::Match($moving, '\(([\d.,]+)%').Groups[1].Value -lt 5) 'fewer than 5% of frames late'
   } finally { Stop-Shell }
 
   # One monitor, in each look
@@ -53,7 +60,7 @@ try {
   $c = Shown | Where-Object { $_.Name -like 'Close Ov 05*' } | Select-Object -First 1; Go $c.X $c.Y; [Desk]::Click($false)
   Check 'the close button closes a window' (Wait-For { -not (Tile 'Ov 05*') })
   $t = Tile '*minimised'; $to = $t.Name -replace ',.*'; Go $t.X $t.Y; [Desk]::Click($false)
-  Check 'choosing a minimised window restores it' (Wait-For { [Desk]::Front() -eq $to -and -not [Desk]::IsIconic([Desk]::GetForegroundWindow()) }) "$([Desk]::Front())"
+  Check 'choosing a minimised window restores it' (Wait-For { [Desk]::Front() -eq $to -and -not (Is-Open) -and -not [Desk]::IsIconic([Desk]::GetForegroundWindow()) }) "$([Desk]::Front())"
   Open-It; Go 6 540; [Desk]::Click($false); Check 'a click beside the windows goes back' (Wait-For { -not (Is-Open) -and [Desk]::Front() -eq $to }) "$([Desk]::Front())"
 
   # A window with a question must not leave it hidden behind the overview.

@@ -21,7 +21,16 @@ pub struct Tile { /** Picture and title. */ pub whole: Area, pub picture: Area }
 /// Shares the space between windows of these sizes, in order, as large as they can be.
 ///
 /// All shrink alike, so a large window still looks larger. Small ones shrink less, or they would be unreadable.
+///
+/// On a narrow monitor, room for long titles can leave none for the pictures. Then titles get less, if that clearly helps.
 pub fn arrange(sizes: &[(f32, f32)], room: &Room) -> Vec<Tile> {
+    let roomy = lay_out(sizes, room);
+    let tight = lay_out(sizes, &Room { narrowest: room.narrowest * 0.7, ..*room });
+    let wide = |t: &[Tile]| t.first().map_or(0., |t| t.picture[2]);
+    if wide(&tight) > 1.25 * wide(&roomy) { tight } else { roomy }
+}
+
+fn lay_out(sizes: &[(f32, f32)], room: &Room) -> Vec<Tile> {
     if sizes.is_empty() { return vec![] }
     let [left, top, wide, high] = room.area;
     let sizes: Vec<_> = sizes.iter().map(|&(w, h)| {
@@ -45,7 +54,7 @@ pub fn arrange(sizes: &[(f32, f32)], room: &Room) -> Vec<Tile> {
 
     // Too many windows for titles this size.
     const SMALLEST: f32 = 0.02;
-    if !fits(SMALLEST) && room.caption > 1. { return arrange_tighter(&sizes, room) }
+    if !fits(SMALLEST) && room.caption > 1. { return lay_out(&sizes, &Room { gap: room.gap * 0.7, caption: room.caption * 0.7, narrowest: room.narrowest * 0.7, area: room.area }) }
     let (mut k, mut over) = (SMALLEST, 1.);
     if fits(1.) { k = 1. } else { for _ in 0..20 { let mid = (k + over) / 2.; if fits(mid) { k = mid } else { over = mid } } }
 
@@ -77,7 +86,6 @@ pub fn arrange(sizes: &[(f32, f32)], room: &Room) -> Vec<Tile> {
     }
     out
 }
-fn arrange_tighter(sizes: &[(f32, f32)], r: &Room) -> Vec<Tile> { arrange(sizes, &Room { area: r.area, gap: r.gap * 0.7, caption: r.caption * 0.7, narrowest: r.narrowest * 0.7 }) }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way { Left, Right, Up, Down }
@@ -138,6 +146,17 @@ mod tests {
         let t = check(&[FULL; 20], &ROOM);
         assert!(t.iter().all(|t| t.picture[2] > 250.), "{:?}", t[0].picture);
     }
+    /// Seen on screen: 13 windows on half a monitor had pictures 34 pixels wide.
+    #[test]
+    fn pictures_stay_useful_on_a_narrow_monitor() {
+        let s = 1.75;
+        let room = Room { area: [48. * s, 44. * s, 960. - 96. * s, 1080. - 88. * s], gap: 28. * s, caption: 40. * s, narrowest: 170. * s };
+        for n in 1..=13 {
+            let t = check(&vec![(1000., 600.); n], &room);
+            assert!(t[0].picture[2] >= 60. * s, "{n} windows: {} pixels wide", t[0].picture[2]);
+        }
+    }
+
     #[test]
     fn rows_are_even() {
         for n in 1..=40 {

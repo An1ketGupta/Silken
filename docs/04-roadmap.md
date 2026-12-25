@@ -66,22 +66,25 @@ When screen space is reserved or released, Windows freezes every window for abou
 - Switching Wi-Fi. Only its current state was checked
 - The `radios` capability inside a package, and Narrator
 
-**M5** is built on the branch `m5-overview`, on top of M4. It has only been checked without the screen so far:
+**M5** is built and in `main`. `test-overview` passed all 23 checks on 25 December 2026, with 20 windows on two pretend monitors, on the `fast` build. An earlier run that day showed 13 windows shrunk to 34 pixels wide on the narrow monitor, which is fixed: they are now 180 pixels wide.
 
-| Checked with hidden windows | Result |
+| Checked | Result |
 |---|---|
+| Shortcut until 20 windows on two monitors are visible, on screen | 8-13 ms |
+| Late frames while opening and closing it 10 times, on screen | 1.5%, the longest 30 ms (at rest none, 19 ms). A short script of another project may have used the processor for a few seconds of the test |
+| Memory of the whole app after opening it 15 more times, on screen | 16.8 to 17.1 MB |
 | Laying out and drawing 20 windows on two monitors | 14-20 ms |
 | Every window can be reached with Tab, and with the arrow keys alone | Yes, across monitors too |
 | Memory after opening it 225 times | Level at 13-16 MB |
 | Any number of windows up to 60, then 100 and 250 | Fit without overlapping |
 
+The dock, bar, launcher and Settings tests passed again with it on 25 December 2026, on the `fast` build.
+
 **Still open for M5**
 
-- `test-overview`, which has not run yet, and with it whether opening looks smooth
-- Repeating the other desktop tests, as the menus and Settings have a new entry
 - Narrator, and a real second monitor
 
-**M6** is built on the branch `m6-first-sale`, on top of M5. What only you can do is in the [launch guide](08-launch-guide.md).
+**M6** is built on the branch `m6-first-sale`, which includes `main` with M5. What only you can do is in the [launch guide](08-launch-guide.md).
 
 | Part | State |
 |---|---|
@@ -95,7 +98,7 @@ When screen space is reserved or released, Windows freezes every window for abou
 
 **Still open for M6**
 
-- Every desktop test must run again on this version, because Settings has new pages and the start has changed. That includes `test-overview`, which never ran
+- Every desktop test must run again on this version, because Settings has new pages and the start has changed. They last passed on M5
 - `test-safety` said that the pieces return after an Explorer restart, but its message went to no window, so that check proved nothing. The test is fixed and has not run since
 - `test-package` with the new package, and Narrator on the new pages
 - Safe mode after repeated crashes, which the [architecture](03-architecture.md#failure-handling) describes, was never built
