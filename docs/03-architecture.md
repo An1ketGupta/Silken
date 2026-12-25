@@ -108,7 +108,8 @@ An auto-hidden taskbar appears when the pointer touches its screen edge, so it c
 | `pins.toml` | Dock pins and their order |
 | `history.toml` | What was opened from the launcher, for ranking: app names and file paths, never searches. Can be cleared in Settings |
 | `apps.toml` | The last list of installed apps, because Windows can take 1 to 11 seconds to make one |
-| `licence.bin` | Trial start or activation, encrypted with Windows DPAPI |
+| `licence.bin` | Trial start or activation, encrypted with Windows DPAPI for the Windows account |
+| `crash.txt`, `last-crash.txt` | The latest crash report, only if the user turned them on |
 | `logs/` | Up to 5 MB, with no file names, window titles or searches |
 
 Files are written to a temporary copy and then swapped in, so a crash can't corrupt them. A damaged settings file is set aside and replaced by defaults.
@@ -118,7 +119,7 @@ Files are written to a temporary copy and then swapped in, so a crash can't corr
 | Failure | Result |
 |---|---|
 | Our app crashes | The taskbar is at worst left on auto-hide, so it is still reachable. The original state is saved on disk and restored at the next normal exit |
-| Repeated crashes at startup | After three in five minutes, start in safe mode with only Settings |
+| Repeated crashes at startup | After three in five minutes, start in safe mode with only Settings. **Not built yet** |
 | Explorer restarts | Listen for `TaskbarCreated` and register again |
 | Graphics device is lost | Recreate it and redraw |
 | An app runs as administrator | We can show it, but Windows may block some actions on it |
@@ -150,10 +151,31 @@ Loading the graphics driver costs about 28 MB, so we draw icons and text in soft
 
 ## Security and privacy
 
-- Contact only the payment provider's licence API, and the crash report address if the user opts in. Everything uses HTTPS.
+- Contact only the payment provider's licence API. It uses HTTPS and follows no redirects.
 - Ship no secret keys in the app.
-- Show the user a crash report before it is sent. It holds the error, call stack, app version and Windows build, and no memory dump.
-- Review new dependencies, and run `cargo audit` and `cargo deny` before each release.
+- Crash reports have no server. The user reads the report in Settings and sends it from their own email program. It holds the error with everything in quotes removed, the call stack as `module+offset`, the app version and the Windows build. There is no memory dump. `tools\read-crash.ps1` turns the offsets into source lines, using the `.pdb` file kept for each version.
+- The released program contains no folder names of the PC it was built on. `tools\package.ps1` refuses to continue if it does.
+- Review new dependencies. `tools\check-release.ps1` checks their licences, and asks osv.dev, which includes the RustSec list, about known holes.
+
+## Licence
+
+The rules are in `core`, the file and the waiting in `licence`, and everything about the provider in `licence/src/shop.rs`.
+
+| Rule | Value |
+|---|---|
+| Trial | 7 days from the first start of a version that is for sale |
+| Reminder | Once, with 2 days left or fewer |
+| Check for a refund | Every 30 days, at the next start or change of the clock |
+| When a refusal counts | After a second one at least 3 days later, so one mistake at the shop locks nobody out |
+| No connection, or an answer that isn't the shop's | Changes nothing |
+
+Any seller's key works at the provider's address, so the app also compares the business and the product. A key for something else is given back at once.
+
+Known limits:
+
+- Deleting `licence.bin` starts the trial again. We accept that.
+- If the connection breaks after the shop activated a key but before its answer arrives, the shop counts an activation the PC doesn't know of. Support then has to free the key.
+- The licence belongs to one Windows account. A second account on the same PC has its own trial.
 
 ## References
 

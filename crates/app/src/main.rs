@@ -7,6 +7,9 @@
 //!   shell-layer --look <list>  pretend Windows uses `contrast` and/or `still` (no animations), for testing
 //!   shell-layer --no-setup     skip the first-run questions, for testing
 //!   shell-layer --only <text>  show only windows whose title starts with this in the overview, for testing
+//!   shell-layer --trial-day <n> pretend this is day n of the trial or later, for testing
+//!   shell-layer --shop <url>   use a pretend shop on this PC, for testing. Not in release builds
+//!   shell-layer --crash <how>  crash after starting, by `panic` or `fault`, for testing
 //!   shell-layer --timing       log how long each step of starting took
 #![windows_subsystem = "windows"]
 #![forbid(unsafe_code)]
@@ -15,15 +18,17 @@ use bar::Bar;
 use control_center::{ControlCenter, Place};
 use dock::Dock;
 use launcher::Launcher;
+use licence::Licence;
 use overview::Overview;
 use platform::shell::{Monitor, Watcher, here, taskbar};
 use platform::status::Watch;
 use platform::window::{ask_for_settings, ask_to_quit, drop_hotkey, hotkey, start, timer};
 use platform::worker::{Job, Worker};
-use platform::{Event, Rect, Result, WinId, gfx::Gfx};
+use platform::{Event, Rect, Result, WinId, clipboard, crash, gfx::Gfx, notice};
 use serde::{Deserialize, Serialize};
-use shell_core::{apps::{App, Handle}, search::History, settings::Settings, shortcut::Shortcut, store};
-use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc};
+use settings::{Known, Page, Start};
+use shell_core::{apps::{App, Handle}, licence::Stand, product, search::History, settings::Settings, shortcut::Shortcut, store};
+use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
 use ui::Theme;
 
 /// These work with Ctrl+Alt.
@@ -31,6 +36,15 @@ const FIXED: [(i32, char); 4] = [(dock::HOTKEY, 'D'), (bar::HOTKEY, 'B'), (contr
 const TIMER_WINDOWS: usize = 1;
 const TIMER_REBUILD: usize = 2;
 const TIMER_RESERVE: usize = 3;
+const TIMER_TRIAL: usize = 4;
+
+/// The licences of the parts others wrote. Made by tools/make-licences.ps1.
+const LICENCES: &str = include_str!("../licences.txt");
+/// Written at a crash, and renamed once the user was told about it.
+const CRASHED: &str = "crash.txt";
+const LAST_CRASH: &str = "last-crash.txt";
+/// Whether the user wants crash reports. The crash may happen on any thread.
+static REPORTS: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -74,14 +88,28 @@ fn main() {
         if std::fs::metadata(&log).is_ok_and(|m| m.len() > 1_000_000) { let _ = std::fs::rename(&log, log.with_extension("old")); }
         let _ = std::fs::OpenOptions::new().create(true).append(true).open(&log).and_then(|mut f| std::io::Write::write_all(&mut f, format!("{s}\n").as_bytes()));
     } };
-    { let note = note.clone(); std::panic::set_hook(Box::new(move |p| note(&format!("crash: {p}")))); }
+    {
+        let (note, file) = (note.clone(), dir.join(CRASHED));
+        let first = AtomicBool::new(true);
+        let crashed = move |message: &str, place: Option<(&str, u32)>, stack: Vec<String>| {
+            let r = shell_core::crash::report(product::VERSION, &platform::system::windows(), message, place, &stack);
+            note(&format!("crash: {r}"));
+            // One crash often causes another, which says less.
+            if first.swap(false, Ordering::Relaxed) && REPORTS.load(Ordering::Relaxed) { let _ = std::fs::write(&file, r); }
+        };
+        let (crashed, other) = { let c = std::sync::Arc::new(crashed); (c.clone(), c) };
+        std::panic::set_hook(Box::new(move |p| crashed(p.payload_as_str().unwrap_or("panic"), p.location().map(|l| (l.file(), l.line())), crash::stack())));
+        crash::watch(move |what, stack| other(what, None, stack));
+    }
     if let Err(e) = run(&dir, &note) { note(&format!("stopped: {e}")); std::process::exit(1) }
 }
+
+fn argument(name: &str) -> Option<String> { std::env::args().skip_while(|a| a != name).nth(1) }
 
 /// What the user chose in Windows, plus anything `--look` asks for.
 fn look() -> platform::theme::System {
     let mut s = platform::theme::read();
-    let asked = std::env::args().skip_while(|a| a != "--look").nth(1).unwrap_or_default();
+    let asked = argument("--look").unwrap_or_default();
     if asked.contains("contrast") { s.contrast = Some([[0, 0, 0], [255, 255, 255], [26, 235, 255], [0, 0, 0]]) }
     if asked.contains("still") { s.animations = false }
     s
@@ -116,12 +144,22 @@ struct Shell<'a> {
     dir: PathBuf,
     /// Why the launcher's shortcut doesn't work, if it doesn't.
     problem: String,
+    taskbar: Rc<RefCell<Taskbar>>,
+    licence: Licence,
+    /// The trial is over, so nothing but one window is shown.
+    locked: bool,
+    /// The page our notification is about.
+    about: Page,
     note: &'a dyn Fn(&str),
 }
 
 impl Shell<'_> {
     /// Creates, updates or removes each piece to match the settings.
     fn build(&mut self) -> Result<()> {
+        if self.locked {
+            (self.bar, self.dock, self.panel, self.overview, self.launcher) = (None, None, None, None, None);
+            return self.refresh();
+        }
         let theme = Theme::new(&self.system, &self.set);
         let Some(main) = self.screens.first().copied() else { return Ok(()) };
         match (&mut self.bar, self.set.bar.enabled) {
@@ -151,13 +189,23 @@ impl Shell<'_> {
             // Added once the rest is on screen.
             (None, true) => {}
         }
-        if let Some(w) = &mut self.window { w.update(Theme::new(&self.system, &self.set), self.set.clone(), self.problem.clone())? }
+        self.refresh()?;
         self.worker.send(Job::ListWindows);
         timer(self.control, TIMER_RESERVE, 30);
         Ok(())
     }
+    /// Shows the latest in the settings window, if it is open.
+    fn refresh(&mut self) -> Result<()> {
+        let known = self.known();
+        match &mut self.window { Some(w) => w.update(Theme::new(&self.system, &self.set), self.set.clone(), known), None => Ok(()) }
+    }
+    fn known(&self) -> Known {
+        let report = self.set.crash_reports.then(|| std::fs::read_to_string(self.dir.join(LAST_CRASH)).ok()).flatten();
+        Known { problem: self.problem.clone(), licence: self.licence.view(), report }
+    }
     /// The parts that can wait until the dock and bar are visible.
     fn finish(&mut self) -> Result<()> {
+        if self.locked { return Ok(()) }
         self.reserve();
         if self.set.control_center.enabled && self.panel.is_none() {
             self.panel = Some(ControlCenter::new(self.g.clone(), self.worker.clone(), self.watch.clone(), self.control, Theme::new(&self.system, &self.set)));
@@ -171,13 +219,53 @@ impl Shell<'_> {
         }
         Ok(())
     }
-    fn open_settings(&mut self, setup: bool) -> Result<()> {
-        if let Some(w) = &self.window { w.show(); return Ok(()) }
+    /// Closes everything when the trial is over, and brings it back once there is a licence.
+    fn follow_licence(&mut self) -> Result<()> {
+        if let Some(ms) = self.licence.next() { timer(self.control, TIMER_TRIAL, ms) }
+        let ended = self.licence.stand().ended();
+        if ended == self.locked { return self.refresh() }
+        (self.locked, self.window) = (ended, None);
+        if ended {
+            drop_hotkey(launcher::HOTKEY);
+            for (id, _) in FIXED { drop_hotkey(id) }
+        }
+        self.build()?;
+        self.taskbar.borrow_mut().hide(self.set.hide_taskbar && !ended);
+        if !ended { fixed_shortcuts(); self.take_shortcut(None) }
+        self.open(Start::Page(Page::Licence))
+    }
+    /// Tells the user something quietly, at most one thing at a time and never during setup.
+    fn remind(&mut self) {
+        if self.locked || self.window.is_some() { return }
+        let crash = self.dir.join(CRASHED);
+        if self.set.crash_reports && crash.exists() {
+            let _ = std::fs::rename(crash, self.dir.join(LAST_CRASH));
+            self.about = Page::Privacy;
+            notice::show(self.control, &format!("{} had a problem", product::NAME), "Choose this to read the crash report. It is only sent if you send it.");
+        } else if self.licence.remind() {
+            self.about = Page::Licence;
+            let left = match self.licence.stand() { Stand::Trial(1) => "This is the last day of your free trial".into(), Stand::Trial(n) => format!("Your free trial has {n} days left"), _ => return };
+            notice::show(self.control, &left, "Choose this to buy a licence or enter a key.");
+        }
+    }
+    /// Shows the licences of others from beside the program, or else from a copy we write.
+    fn show_licences(&self) {
+        let ours = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("licences.txt"))).filter(|p| p.exists());
+        let file = ours.unwrap_or_else(|| { let f = self.dir.join("licences.txt"); let _ = std::fs::write(&f, LICENCES); f });
+        self.worker.send(Job::Open(file.display().to_string()));
+    }
+    fn open(&mut self, start: Start) -> Result<()> {
+        // With the trial over, there is only one thing to show.
+        let start = if self.locked { self.licence.tell(); Start::Ended } else { start };
+        if let Some(w) = &mut self.window {
+            w.show();
+            return match start { Start::Page(p) if p != Page::General => w.go(p), _ => Ok(()) };
+        }
         let (x, y) = here();
         // Look again, because the space for the dock and bar has changed since starting.
         let screens = monitors();
         let Some(m) = screens.iter().find(|m| m.rect.contains(x, y)).or(screens.first()).copied() else { return Ok(()) };
-        self.window = Some(settings::Window::open(self.g.clone(), self.control, Theme::new(&self.system, &self.set), self.set.clone(), m, setup, self.problem.clone())?);
+        self.window = Some(settings::Window::open(self.g.clone(), self.control, Theme::new(&self.system, &self.set), self.set.clone(), m, start, self.known())?);
         self.worker.send(Job::Startup(None, testing()));
         Ok(())
     }
@@ -208,12 +296,19 @@ impl Shell<'_> {
     fn toggle_overview(&mut self, keyboard: bool) {
         if let Some(o) = &mut self.overview { let r = o.toggle(here(), platform::apps::front().map_or(0, |f| f.0), keyboard); self.check("overview", r) }
     }
+    fn site(&self, page: &str) { if let Some(a) = product::page(page) { self.worker.send(Job::Open(a)) } }
     fn check(&self, what: &str, r: Result<()>) { if let Err(e) = r { (self.note)(&format!("{what}: {e}")) } }
 }
 
 /// Asks for the shortcuts that can't be changed, and returns the keys that another app has.
 fn fixed_shortcuts() -> Vec<char> {
     FIXED.into_iter().filter(|(id, key)| !hotkey(*id, Shortcut { ctrl: true, alt: true, shift: false, win: false, key: *key as u16 })).map(|f| f.1).collect()
+}
+
+/// A released program must never take a licence from anywhere but the real shop.
+fn pretend_shop() -> Option<product::Shop> {
+    let server = argument("--shop").filter(|a| cfg!(debug_assertions) && testing() && a.starts_with("http://127.0.0.1:"))?;
+    Some(product::Shop { server, business: "bus_test".into(), product: "pdt_test".into() })
 }
 
 /// Tests keep their own settings, and must not change what starts with Windows.
@@ -230,22 +325,34 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     let mut pins: Pins = store::load(&pins_file);
     if !pins.chosen { pins = Pins { pins: platform::apps::default_pins(), chosen: true }; let _ = store::save(&pins_file, &pins); }
 
+    REPORTS.store(set.crash_reports, Ordering::Relaxed);
+    let licence = Licence::open(dir, pretend_shop().or_else(product::shop), argument("--trial-day").and_then(|d| d.parse::<u64>().ok()).map(|d| d.saturating_sub(1)));
+    let locked = licence.stand().ended();
+
     let taskbar = Rc::new(RefCell::new(Taskbar::new(dir)));
-    taskbar.borrow_mut().hide(set.hide_taskbar);
+    taskbar.borrow_mut().hide(set.hide_taskbar && !locked);
+    // Once is enough. After that, only the user opens it.
+    if locked && licence.told() && platform::startup::at_sign_in() { return Ok(()) }
     { let t = taskbar.clone(); session.on_end(move || t.borrow_mut().restore()); }
 
     step("settings read");
     let g = Rc::new(Gfx::new()?);
     step("graphics ready");
-    let mut s = Shell { g, worker: Worker::start(), watch: Watch::start(), control: session.id(), system: look(), screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, window: None, dir: dir.into(), problem: String::new(), note };
+    let mut s = Shell { g, worker: Worker::start(), watch: Watch::start(), control: session.id(), system: look(), screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, window: None, dir: dir.into(), problem: String::new(), taskbar: taskbar.clone(), licence, locked, about: Page::Licence, note };
     s.build()?;
     step("on screen");
     let _windows = Watcher::new();
-    for key in fixed_shortcuts() { note(&format!("Ctrl+Alt+{key} is taken by another app")) }
-    s.take_shortcut(None);
+    if locked { s.open(Start::Ended)? } else {
+        for key in fixed_shortcuts() { note(&format!("Ctrl+Alt+{key} is taken by another app")) }
+        s.take_shortcut(None);
+    }
+    s.licence.check();
+    let r = s.follow_licence();
+    s.check("licence", r);
+    let mut break_down = argument("--crash");
     if !s.problem.is_empty() { note("the launcher's shortcut is taken by another app") }
 
-    let only = std::env::args().skip_while(|a| a != "--only").nth(1);
+    let only = argument("--only");
     let mut ask = setup && !s.set.welcomed;
     platform::run(|e| {
         let mut rebuild = false;
@@ -258,9 +365,15 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 let r = s.finish();
                 s.check("launcher", r);
                 step("space asked for");
-                if std::mem::take(&mut ask) { let r = s.open_settings(true); s.check("setup", r) }
+                if std::mem::take(&mut ask) && !s.locked { let r = s.open(Start::Setup); s.check("setup", r) }
+                s.remind();
+                match break_down.take().as_deref() { Some("panic") => panic!("asked to crash, but not to tell `a secret`"), Some("fault") => crash::fault(), _ => {} }
             }
-            Event::ShowSettings => { let r = s.open_settings(false); s.check("settings", r) }
+            Event::ShowSettings => { let r = s.open(Start::Page(Page::General)); s.check("settings", r) }
+            Event::Notice => { let r = s.open(Start::Page(s.about)); s.check("settings", r) }
+            Event::Licence(what, reply) => { s.licence.answer(*what, reply); let r = s.follow_licence(); s.check("licence", r) }
+            // The PC may have slept through a day of the trial, or through the monthly check.
+            Event::Timer(TIMER_TRIAL) | Event::ClockChanged => { s.licence.check(); let r = s.follow_licence(); s.check("licence", r); s.remind() }
             Event::Theme | Event::Displays => timer(session.id(), TIMER_REBUILD, 250),
             Event::Timer(TIMER_REBUILD) => {
                 let (now, seen) = (look(), monitors());
@@ -269,7 +382,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 (s.system, s.screens) = (now, seen);
             }
             Event::ExplorerRestarted => {
-                taskbar.borrow_mut().hide(s.set.hide_taskbar);
+                taskbar.borrow_mut().hide(s.set.hide_taskbar && !s.locked);
                 s.reserve();
             }
             Event::Hotkey(control_center::HOTKEY) => if let Some(m) = s.screens.first().copied() { s.toggle_panel(m, true, platform::apps::front().map_or(0, |f| f.0)) },
@@ -327,6 +440,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             for r in l.requests() { match r { launcher::Request::Apps(apps) => s.save("apps.toml", &Installed { apps }), launcher::Request::History(h) => s.save("history.toml", &h) } }
             s.check("launcher", done);
         }
+        let mut news = false;
         if let Some(w) = &mut s.window {
             let done = w.handle(&e);
             for r in w.requests() {
@@ -341,11 +455,21 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     settings::Request::Welcomed => { s.set.welcomed = true; s.save("settings.toml", &s.set) }
                     settings::Request::Close => s.window = None,
                     settings::Request::Exit => return false,
+                    settings::Request::Activate(key) => { s.licence.activate(&key); news = true }
+                    settings::Request::Deactivate => { s.licence.deactivate(); news = true }
+                    settings::Request::CopyKey => if let Some(k) = s.licence.key() { clipboard::copy(k); },
+                    settings::Request::Buy => s.site("buy.html"),
+                    settings::Request::Site(p) => s.site(p),
+                    settings::Request::Licences => s.show_licences(),
+                    settings::Request::CopyReport => if let Some(r) = s.known().report { clipboard::copy(&r); },
+                    settings::Request::EmailReport => if let (Some(r), Some(to)) = (s.known().report, product::support()) { s.worker.send(Job::Open(shell_core::crash::email(to, &format!("{} crash report", product::NAME), &r))) },
+                    settings::Request::DeleteReport => { let _ = std::fs::remove_file(dir.join(LAST_CRASH)); news = true }
                 }
             }
             s.check("settings", done);
         }
-        if show { let r = s.open_settings(false); s.check("settings", r) }
+        if news { let r = s.refresh(); s.check("settings", r) }
+        if show { let r = s.open(Start::Page(Page::General)); s.check("settings", r) }
         if let Some(n) = wanted {
             let mut n = n.tidy();
             n.welcomed |= s.set.welcomed;
@@ -356,10 +480,14 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             if (old.launcher.enabled, &old.launcher.shortcut) != (s.set.launcher.enabled, &s.set.launcher.shortcut) { s.take_shortcut(Some(&old.launcher.shortcut)) }
             rebuild = true;
             s.save("settings.toml", &s.set);
+            REPORTS.store(s.set.crash_reports, Ordering::Relaxed);
+            // Whoever turns reports off doesn't want the old one kept either.
+            if old.crash_reports && !s.set.crash_reports { for f in [CRASHED, LAST_CRASH] { let _ = std::fs::remove_file(dir.join(f)); } }
         }
         if rebuild { step("rebuilding"); let r = s.build(); s.check("rebuild", r); step("rebuilt") }
         true
     });
+    notice::hide(s.control);
     drop(s);
     taskbar.borrow_mut().restore();
     Ok(())

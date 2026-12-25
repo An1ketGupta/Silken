@@ -1,12 +1,16 @@
 //! What each page says, and what its controls do. Nothing here draws.
 use platform::startup::Startup;
+use shell_core::edit::Line;
+use shell_core::licence::{Stand, View};
+use shell_core::product::{self, NAME, PRICE};
 use shell_core::settings::{Edge, Engine, Mode, Settings};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Page { General, Dock, Bar, Launcher, Appearance, About }
-pub const PAGES: [(Page, &str, &str); 6] = [
+pub enum Page { General, Dock, Bar, Launcher, Appearance, Licence, Privacy, About }
+pub const PAGES: [(Page, &str, &str); 8] = [
     (Page::General, "General", "\u{E713}"), (Page::Dock, "Dock", "\u{E75B}"), (Page::Bar, "Top bar", "\u{E737}"),
-    (Page::Launcher, "Launcher", "\u{E721}"), (Page::Appearance, "Appearance", "\u{E790}"), (Page::About, "About", "\u{E946}"),
+    (Page::Launcher, "Launcher", "\u{E721}"), (Page::Appearance, "Appearance", "\u{E790}"),
+    (Page::Licence, "Licence", "\u{E8D7}"), (Page::Privacy, "Privacy", "\u{E72E}"), (Page::About, "About", "\u{E946}"),
 ];
 
 /// Questions asked the first time. `STEPS` is how many there are.
@@ -16,6 +20,7 @@ pub const STEPS: usize = 5;
 pub enum Act {
     Go(Page), Dock, Bar, Launcher, ControlCenter, Overview, Edge(Edge), Size(f32), Magnify, AutoHide, Previews, AllMonitors, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
     Files, Engine(Engine), Record, Forget, Startup, StartupApps, Setup, Exit, Next, Back, Skip,
+    Field, Activate, Deactivate, CopyKey, Buy, CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens a page of the website. */ Site(&'static str),
 }
 
 pub enum Item {
@@ -30,6 +35,12 @@ pub enum Item {
     Slider { label: &'static str, now: f32, min: f32, max: f32, step: f32 },
     Shortcut { label: &'static str, now: String, recording: bool },
     Buttons(Vec<(&'static str, Act)>),
+    /// A line to type in, with the button that uses it.
+    Field { label: &'static str, hint: &'static str, line: Line, button: &'static str, act: Act },
+    /// Something that changed by itself, so it is read out.
+    News(&'static str),
+    /// Text with its own line breaks.
+    Report(String),
 }
 
 pub const ACCENTS: [(&str, Option<&str>); 9] = [
@@ -37,8 +48,18 @@ pub const ACCENTS: [(&str, Option<&str>); 9] = [
     ("Red", Some("#DC2626")), ("Orange", Some("#EA580C")), ("Green", Some("#15803D")), ("Grey", Some("#64748B")),
 ];
 
+/// What the app knows and Settings only shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Known {
+    /// Why the launcher's shortcut doesn't work, if it doesn't.
+    pub problem: String,
+    pub licence: View,
+    /// What was noted at the last crash, if the user wants reports.
+    pub report: Option<String>,
+}
+
 /// Everything the pages depend on.
-pub struct Facts<'a> { pub set: &'a Settings, pub startup: Option<Startup>, pub recording: bool, pub problem: &'a str }
+pub struct Facts<'a> { pub set: &'a Settings, pub startup: Option<Startup>, pub recording: bool, pub known: &'a Known, pub line: &'a Line }
 
 fn switch(label: &'static str, help: &str, on: bool, act: Act) -> Item { Item::Switch { label, help: help.into(), on, disabled: false, act } }
 fn choice<T: PartialEq>(label: &'static str, now: T, all: Vec<(&'static str, T, Act)>) -> Item {
@@ -62,7 +83,7 @@ impl Facts<'_> {
     }
     fn shortcut(&self) -> Vec<Item> {
         let mut v = vec![Item::Shortcut { label: "Shortcut to open it", now: self.set.launcher.shortcut.clone(), recording: self.recording }];
-        if !self.problem.is_empty() { v.push(Item::Warning(self.problem.into())) }
+        if !self.known.problem.is_empty() { v.push(Item::Warning(self.known.problem.clone())) }
         v
     }
 
@@ -107,13 +128,67 @@ impl Facts<'_> {
                 v.push(Item::Colours { label: "Accent", options: ACCENTS.to_vec(), chosen: ACCENTS.iter().position(|a| a.1.map(str::to_lowercase) == s.accent.as_deref().map(str::to_lowercase)) });
                 v.push(Item::Text("Transparency, animations and contrast follow your choices in Windows.".into()));
             }
+            Page::Licence => {
+                v.push(Item::Title("Licence"));
+                match self.known.licence.stand {
+                    Stand::Test => v.push(Item::Text("This is a free test version. It has no time limit, and there is nothing to buy yet.".into())),
+                    Stand::Paid => {
+                        v.push(Item::Text(format!("This PC has a licence. Thank you! The key ends in {}", self.known.licence.key)));
+                        v.push(Item::Text("To move it to another PC, copy the key, deactivate it here, and enter it there.".into()));
+                        if self.known.licence.busy { v.push(Item::News(ASKING)) } else { v.push(Item::Buttons(vec![("Copy the key", Act::CopyKey), ("Deactivate on this PC", Act::Deactivate)])) }
+                        self.message(&mut v);
+                    }
+                    stand => {
+                        if let Stand::Trial(n) = stand { v.push(Item::Text(match n { 1 => "Today is the last day of your free trial.".into(), n => format!("Your free trial has {n} days left. Everything works until then.") })) }
+                        v.push(Item::Text(offer()));
+                        v.push(Item::Buttons(vec![("Buy a licence", Act::Buy)]));
+                        self.key(&mut v);
+                    }
+                }
+            }
+            Page::Privacy => {
+                v.push(Item::Title("Privacy"));
+                v.push(Item::Text(format!("{NAME} doesn't record how you use it. It goes online only for your licence and for the web searches you choose. When it activates or checks a licence, the shop gets your key and a random name for this PC.")));
+                v.push(switch("Crash reports", "After a crash, prepare a report for you to read. Nothing is sent unless you send it", s.crash_reports, Act::CrashReports));
+                if let Some(r) = &self.known.report {
+                    v.push(Item::Text("This was noted at the last crash:".into()));
+                    v.push(Item::Report(r.clone()));
+                    let mut b = vec![("Copy", Act::CopyReport), ("Delete", Act::DeleteReport)];
+                    if product::support().is_some() { b.insert(0, ("Send by email", Act::EmailReport)) }
+                    v.push(Item::Buttons(b));
+                }
+                if product::page("").is_some() { v.push(Item::Buttons(vec![("Privacy policy", Act::Site("privacy.html"))])) }
+            }
             Page::About => {
                 v.push(Item::Title("About"));
-                v.push(Item::Text(format!("Shell Layer {}", env!("CARGO_PKG_VERSION"))));
+                v.push(Item::Text(format!("{NAME} {}", product::VERSION)));
                 v.push(Item::Text("Runs on top of Windows and replaces none of its files. Exiting removes everything from the screen and restores the taskbar.".into()));
-                v.push(Item::Buttons(vec![("Run setup again", Act::Setup), ("Exit Shell Layer", Act::Exit)]));
+                v.push(Item::Buttons(vec![("Run setup again", Act::Setup), ("Exit", Act::Exit)]));
+                let mut more = vec![("Open-source licences", Act::Licences)];
+                if product::page("").is_some() { more.insert(0, ("Help", Act::Site("help.html"))) }
+                v.push(Item::Buttons(more));
             }
         }
+        v
+    }
+
+    /// Where a key is entered.
+    fn key(&self, v: &mut Vec<Item>) {
+        v.push(Item::Field { label: "Licence key", hint: "Paste the key from your email", line: self.line.clone(), button: "Activate", act: Act::Activate });
+        if self.known.licence.busy { v.push(Item::News(ASKING)) }
+        self.message(v);
+    }
+    fn message(&self, v: &mut Vec<Item>) { if !self.known.licence.message.is_empty() { v.push(Item::Warning(self.known.licence.message.clone())) } }
+
+    /// The only window left once the trial is over.
+    pub fn ended(&self) -> Vec<Item> {
+        let refunded = self.known.licence.stand == Stand::Withdrawn;
+        let mut v = vec![Item::Title(if refunded { "Your licence has ended" } else { "Your free trial is over" })];
+        let why = if refunded { "The shop says that this licence was refunded or turned off. If that is wrong, write to support." } else { "Thank you for trying it." };
+        v.push(Item::Text(format!("{why} {NAME} has left the screen and your taskbar is back as it was. Your settings are kept.")));
+        v.push(Item::Text(offer()));
+        self.key(&mut v);
+        v.push(Item::Buttons(vec![("Quit", Act::Exit), ("Buy a licence", Act::Buy)]));
         v
     }
 
@@ -123,7 +198,7 @@ impl Facts<'_> {
             1 => { let mut v = vec![Item::Title("What would you like to use?")]; v.extend(self.pieces()); v }
             2 => vec![
                 Item::Title("Set the Windows taskbar to auto-hide?"),
-                Item::Text("It then leaves the screen edge free and slides in when the pointer touches that edge. Exiting Shell Layer puts it back the way it was.".into()),
+                Item::Text("It then leaves the screen edge free and slides in when the pointer touches that edge. Exiting puts it back the way it was.".into()),
                 choice("Taskbar", self.set.hide_taskbar, vec![("Yes, auto-hide it", true, Act::Taskbar(true)), ("Keep it visible", false, Act::Taskbar(false))]),
             ],
             3 => { let mut v = vec![Item::Title("Open the launcher with a shortcut"), Item::Text("Choose the box, then press the keys you want.".into())]; v.extend(self.shortcut()); v }
@@ -133,6 +208,9 @@ impl Facts<'_> {
         v
     }
 }
+
+fn offer() -> String { format!("A licence costs {PRICE} once, for one PC, and includes all future updates.") }
+pub const ASKING: &str = "Asking the shop…";
 
 /// Makes the change, if this act is about a setting. Returns whether it was.
 pub fn apply(s: &mut Settings, a: Act) -> bool {
@@ -152,6 +230,7 @@ pub fn apply(s: &mut Settings, a: Act) -> bool {
         Act::Mode(m) => s.mode = m,
         Act::Accent(c) => s.accent = c.map(Into::into),
         Act::Taskbar(on) => s.hide_taskbar = on,
+        Act::CrashReports => s.crash_reports ^= true,
         Act::Files => s.launcher.files ^= true,
         Act::Engine(e) => s.launcher.engine = e,
         _ => return false,
@@ -169,6 +248,7 @@ mod tests {
             Item::Choice { options, .. } | Item::Buttons(options) => options.iter().map(|o| o.1).collect(),
             Item::Colours { options, .. } => options.iter().map(|o| Act::Accent(o.1)).collect(),
             Item::Shortcut { .. } => vec![Act::Record],
+            Item::Field { act, .. } => vec![Act::Field, *act],
             _ => vec![],
         }).collect()
     }
@@ -177,7 +257,8 @@ mod tests {
         let mut base = Settings { accent: Some("#010203".into()), ..Settings::default() };
         // A choice that is already made changes nothing, so start from other values.
         (base.dock.edge, base.mode, base.launcher.engine) = (Edge::Left, Mode::Light, Engine::Bing);
-        let f = Facts { set: &base, startup: Some(Startup::Off), recording: false, problem: "" };
+        let (known, line) = (Known::default(), Line::default());
+        let f = Facts { set: &base, startup: Some(Startup::Off), recording: false, known: &known, line: &line };
         let chosen = [Act::Edge(Edge::Left), Act::Mode(Mode::Light), Act::Engine(Engine::Bing), Act::Taskbar(false)];
         for v in PAGES.iter().map(|p| f.page(p.0)).chain((0..STEPS).map(|n| f.step(n))) {
             assert!(matches!(v[0], Item::Title(_)));
@@ -190,9 +271,32 @@ mod tests {
     #[test]
     fn setup_can_always_be_left_and_asks_before_touching_the_taskbar() {
         let s = Settings::default();
-        let f = Facts { set: &s, startup: None, recording: false, problem: "" };
+        let (known, line) = (Known::default(), Line::default());
+        let f = Facts { set: &s, startup: None, recording: false, known: &known, line: &line };
         for n in 0..STEPS { let a = acts(&f.step(n)); assert!(a.contains(&Act::Next) && (a.contains(&Act::Skip) || n + 1 == STEPS)) }
         assert!(!s.hide_taskbar && matches!(&f.step(2)[2], Item::Choice { chosen: 1, .. }));
+    }
+    #[test]
+    fn each_state_of_the_licence_offers_what_makes_sense() {
+        let (s, line) = (Settings::default(), Line::default());
+        let page = |stand, busy, message: &str| {
+            let known = Known { licence: View { stand, busy, message: message.into(), key: "…c38f43".into() }, ..Known::default() };
+            let f = Facts { set: &s, startup: None, recording: false, known: &known, line: &line };
+            if stand.ended() { acts(&f.ended()) } else { acts(&f.page(Page::Licence)) }
+        };
+        assert_eq!(page(Stand::Test, false, ""), []);
+        assert_eq!(page(Stand::Trial(3), false, ""), [Act::Buy, Act::Field, Act::Activate]);
+        assert_eq!(page(Stand::Paid, false, ""), [Act::CopyKey, Act::Deactivate]);
+        // Nothing can be pressed twice while the shop is thinking.
+        assert_eq!(page(Stand::Paid, true, ""), []);
+        for over in [Stand::TrialOver, Stand::Withdrawn] { assert_eq!(page(over, false, "No"), [Act::Field, Act::Activate, Act::Exit, Act::Buy]) }
+    }
+    #[test]
+    fn a_report_is_shown_before_it_can_be_sent() {
+        let (s, line) = (Settings::default(), Line::default());
+        let known = Known { report: Some("Version 1\nfault".into()), ..Known::default() };
+        let v = Facts { set: &s, startup: None, recording: false, known: &known, line: &line }.page(Page::Privacy);
+        assert!(v.iter().any(|i| matches!(i, Item::Report(r) if r == "Version 1\nfault")) && acts(&v).contains(&Act::DeleteReport));
     }
     #[test]
     fn accents_are_real_colours() { for a in &ACCENTS[1..] { assert!(parse_color(a.1.unwrap()).is_some()) } }

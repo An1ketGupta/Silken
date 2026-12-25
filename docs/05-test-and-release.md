@@ -7,7 +7,7 @@
 | Unit tests | Window grouping, search ranking, calculator, settings upgrades, trial and licence rules |
 | Integration tests | Taskbar save and restore, window detection using test windows, damaged data files |
 | Licence tests | The payment provider's test mode, including offline, refunded and already-used keys |
-| Code checks | `cargo fmt`, `clippy`, `cargo audit`, `cargo deny` |
+| Code checks | `clippy`, and `tools\check-release.ps1` for known holes and licences of the crates we use |
 
 ## Performance tests, on every milestone and release
 
@@ -65,6 +65,8 @@ Updates come through the Store, so we don't need to build an updater.
 
 ## Release checklist
 
+Nothing is ticked until it has been checked on the version that is released. `tools\check-release.ps1` checks the parts a script can see. The steps only you can do are in the [launch guide](08-launch-guide.md).
+
 **Quality**
 - [ ] All automated and manual tests pass
 - [ ] Every performance limit is met, including the 24-hour run
@@ -93,4 +95,4 @@ Updates come through the Store, so we don't need to build an updater.
 - [SmartScreen reputation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
 - [Microsoft Store FAQ](https://learn.microsoft.com/en-us/windows/apps/publish/faq/get-started-with-the-microsoft-store)
 
-Checked 24 December 2026. Check again before M6.
+Checked 24 December 2026, and the [Store policies](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies) (version 7.20) on 25 December 2026.

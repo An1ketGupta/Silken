@@ -2,13 +2,16 @@
 #![forbid(unsafe_code)]
 pub mod apps;
 pub mod calc;
+pub mod crash;
 pub mod edit;
 pub mod fullscreen;
 pub mod layout;
+pub mod licence;
 pub mod overview;
 pub mod pages;
 pub mod panel;
 pub mod pointer;
+pub mod product;
 pub mod search;
 pub mod settings;
 pub mod shortcut;

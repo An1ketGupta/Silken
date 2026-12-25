@@ -1,10 +1,10 @@
 # The settings window and the first-run questions, mostly from the keyboard. Takes over mouse and keyboard.
 . "$PSScriptRoot\desk.ps1"
 $data = "$Root\scratch\test-settings"; Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
-$script:fail = 0; $title = 'Shell Layer Settings'
+$script:fail = 0; $title = "$Product Settings"
 function Check($n, $ok, $d = '') { if ($ok) { "PASS $n" } else { $script:fail++; "FAIL $n $d" } }
 function Wait-For([scriptblock]$t, [int]$ms = 3000) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.ElapsedMilliseconds -lt $ms) { if (& $t) { return $true }; Start-Sleep -Milliseconds 50 }; $false }
-function Find($like, $type = '*') { Get-Controls | Where-Object { $_.Name -like $like -and $_.Window -in $title, 'Set up Shell Layer' -and $_.Type -like $type } | Select-Object -First 1 }
+function Find($like, $type = '*') { Get-Controls | Where-Object { $_.Name -like $like -and $_.Window -in $title, "Set up $Product" -and $_.Type -like $type } | Select-Object -First 1 }
 $script:at = @(960, 900)
 # Waits for its target, because a busy PC can take a moment to show a page.
 function Click-On($like, $type) { $script:c = $null; if (-not (Wait-For { $script:c = Find $like $type; $script:c })) { throw "NOT FOUND: $type '$like'. Only this test ends" }
@@ -13,7 +13,7 @@ function Click-On($like, $type) { $script:c = $null; if (-not (Wait-For { $scrip
 function Press([byte[]]$k) { if ([Desk]::FrontPid() -ne $Shell.Id) { throw "STOPPED: '$([Desk]::Front())' has the keyboard" }; [Desk]::Keys($k) }
 function Setting($line) { [bool](Select-String -Path "$data\settings.toml" -SimpleMatch $line -ErrorAction SilentlyContinue) }
 function Focused { [System.Windows.Automation.AutomationElement]::FocusedElement.Current.Name }
-function Photo($name) { $h = [Desk]::FindWindowW('ShellLayer.Surface', $title); if ($h -eq 0) { $h = [Desk]::FindWindowW('ShellLayer.Surface', 'Set up Shell Layer') }; $r = [System.Windows.Automation.AutomationElement]::FromHandle($h).Current.BoundingRectangle; [Desk]::Shot($r.X, $r.Y, $r.Width, $r.Height, "$Root\scratch\$name.png") }
+function Photo($name) { $h = [Desk]::FindWindowW('ShellLayer.Surface', $title); if ($h -eq 0) { $h = [Desk]::FindWindowW('ShellLayer.Surface', "Set up $Product") }; $r = [System.Windows.Automation.AutomationElement]::FromHandle($h).Current.BoundingRectangle; [Desk]::Shot($r.X, $r.Y, $r.Width, $r.Height, "$Root\scratch\$name.png") }
 $bar, $work = [Desk]::Taskbar(), [Desk]::Work()
 
 # First run
@@ -31,9 +31,9 @@ try {
   # Settings, from the keyboard
   Start-Process $Exe "--data `"$data`""; Check 'starting it again shows the settings' (Wait-For { Find 'General' 'TabItem' } 4000)
   Check 'in front' (Wait-For { [Desk]::Front() -eq $title }) ([Desk]::Front())
-  Check 'its window is in the dock' (Wait-For { Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -like 'Shell Layer*' } } 4000)
-  foreach ($p in 'Dock', 'Top bar', 'Launcher', 'Appearance', 'About') { Press 0x28; Check "Down shows $p" (Wait-For { Get-Controls | Where-Object { $_.Window -eq $title -and $_.Name -eq $p -and $_.Type -notin 'TabItem', 'Button' } }); Photo "settings-$($p -replace ' ', '-')" }
-  1..5 | ForEach-Object { Press 0x26 }; Check 'and Up goes back' (Wait-For { (Focused) -eq 'General' }) (Focused); Photo 'settings-General'
+  Check 'its window is in the dock' (Wait-For { Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -like "$Product*" } } 4000)
+  foreach ($p in 'Dock', 'Top bar', 'Launcher', 'Appearance', 'Licence', 'Privacy', 'About') { Press 0x28; Check "Down shows $p" (Wait-For { Get-Controls | Where-Object { $_.Window -eq $title -and $_.Name -eq $p -and $_.Type -notin 'TabItem', 'Button' } }); Photo "settings-$($p -replace ' ', '-')" }
+  1..7 | ForEach-Object { Press 0x26 }; Check 'and Up goes back' (Wait-For { (Focused) -eq 'General' }) (Focused); Photo 'settings-General'
   Press 0x28; Press 0x09; Press 0x09; Check 'Tab reaches the size' (Wait-For { (Focused) -eq 'Icon size' }) (Focused)
   Press 0x27; Check 'an arrow changes it' (Wait-For { Setting 'size = 52.0' }); [void][Desk]::Calm(8000)
   Press 0x09; Press 0x20; Check 'Space turns a switch off' (Wait-For { Setting 'magnify = false' }); [void][Desk]::Calm(8000)
@@ -59,13 +59,13 @@ try {
   Click-On 'Appearance' 'TabItem'; Click-On 'Light' 'RadioButton'; Check 'light colours apply at once' (Wait-For { Setting 'mode = "light"' }); [void][Desk]::Calm(8000); Photo 'settings-light'
   Click-On 'Teal' 'RadioButton'; Check 'an accent applies at once' (Wait-For { Setting 'accent = "#0B7A75"' }); [void][Desk]::Calm(8000)
   Press @(0x12, 0x73); Check 'Alt+F4 closes only the window' ((Wait-For { [Desk]::FindWindowW('ShellLayer.Surface', $title) -eq 0 }) -and -not $Shell.HasExited)
-  Check 'and leaves the dock' (Wait-For { -not (Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -like 'Shell Layer*' }) } 4000)
+  Check 'and leaves the dock' (Wait-For { -not (Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -like "$Product*" }) } 4000)
   # By now everything has been used once, so from here only a leak can make memory grow. One reading can be off by a megabyte or so.
   function Settled { Start-Sleep -Milliseconds 1500; (Get-Usage).PrivateMB }
   $closed = @(Settled); $open = @()
   foreach ($round in 1..5) {
     Start-Process $Exe "--data `"$data`""; if (-not (Wait-For { [Desk]::Front() -eq $title } 4000)) { throw 'Settings did not open again' }
-    1..5 | ForEach-Object { Press 0x28 } # Every page
+    1..7 | ForEach-Object { Press 0x28 } # Every page
     if ($round -eq 5) { $open += Settled }
     Press @(0x12, 0x73); [void](Wait-For { [Desk]::FindWindowW('ShellLayer.Surface', $title) -eq 0 })
     if ($round -in 1, 5) { $closed += Settled }

@@ -2,7 +2,7 @@
 # Uses neither the mouse nor the keyboard, but its windows take the focus. About two minutes.
 . "$PSScriptRoot\desk.ps1"
 Add-Type -Name Post -Namespace L -MemberDefinition '[DllImport("user32.dll")]public static extern bool PostMessageW(IntPtr h,uint m,IntPtr w,IntPtr l);' -ErrorAction SilentlyContinue
-function Win { [Desk]::FindWindowW('ShellLayer.Surface', 'Shell Layer Settings') }
+function Win { [Desk]::FindWindowW('ShellLayer.Surface', "$Product Settings") }
 function Until([scriptblock]$t) { $w = [Diagnostics.Stopwatch]::StartNew(); while (-not (& $t)) { if ($w.ElapsedMilliseconds -gt 5000) { throw 'Settings did not open or close in time' }; Start-Sleep -Milliseconds 30 } }
 foreach ($off in 'nothing', 'control_center', 'dock') {
   $data = "$Root\scratch\leak-$off"; Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $data | Out-Null
@@ -13,7 +13,7 @@ foreach ($off in 'nothing', 'control_center', 'dock') {
     Start-Sleep 4; $seen = @((Get-Usage).PrivateMB)
     foreach ($n in 1..15) {
       Start-Process $Exe "--data `"$data`""; Until { (Win) -ne 0 }; Start-Sleep -Milliseconds 250
-      1..5 | ForEach-Object { [void][L.Post]::PostMessageW((Win), 0x100, 0x28, 0); Start-Sleep -Milliseconds 40 } # Down, to every page
+      1..7 | ForEach-Object { [void][L.Post]::PostMessageW((Win), 0x100, 0x28, 0); Start-Sleep -Milliseconds 40 } # Down, to every page
       [void][L.Post]::PostMessageW((Win), 0x10, 0, 0); Until { (Win) -eq 0 }; Start-Sleep -Milliseconds 900
       $seen += (Get-Usage).PrivateMB
     }

@@ -9,6 +9,7 @@ use windows::Win32::UI::{Controls::WM_MOUSELEAVE, HiDpi::*, Input::{Ime::*, Keyb
 use windows::core::*;
 
 pub(crate) const APPBAR: u32 = WM_APP + 1;
+pub(crate) const NOTICE: u32 = WM_APP + 2;
 const CLASS: PCWSTR = w!("ShellLayer.Surface");
 const CONTROL: PCWSTR = w!("ShellLayer.Control");
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
@@ -37,10 +38,10 @@ pub fn start() -> Result<Option<Session>> {
         let hi = GetModuleHandleW(None)?.into();
         let procs: [(PCWSTR, WNDPROC); 2] = [(CLASS, Some(surface)), (CONTROL, Some(control))];
         for (class, f) in procs {
-            RegisterClassW(&WNDCLASSW { lpfnWndProc: f, hInstance: hi, lpszClassName: class, hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() });
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: f, hInstance: hi, lpszClassName: class, hCursor: LoadCursorW(None, IDC_ARROW)?, hIcon: crate::notice::icon(), ..Default::default() });
         }
         // A real, never-shown top-level window: message-only windows don't receive broadcasts.
-        let control = CreateWindowExW(WS_EX_TOOLWINDOW, CONTROL, w!("Shell Layer"), WS_POPUP, 0, 0, 0, 0, None, None, Some(hi), None)?;
+        let control = CreateWindowExW(WS_EX_TOOLWINDOW, CONTROL, &HSTRING::from(shell_core::product::NAME), WS_POPUP, 0, 0, 0, 0, None, None, Some(hi), None)?;
         Ok(Some(Session { _queue: queue, control, _lock: lock }))
     }
 }
@@ -73,6 +74,7 @@ extern "system" fn control(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         }
         WM_TIMECHANGE => post(Event::ClockChanged),
         WM_ENDSESSION if w.0 != 0 => ON_END.with(|o| if let Some(f) = o.borrow_mut().as_mut() { f() }),
+        NOTICE => crate::notice::heard(h, l.0 as u32),
         WM_TIMER => { unsafe { let _ = KillTimer(Some(h), w.0); } post(Event::Timer(w.0)) }
         _ if m == TASKBAR_CREATED.load(Ordering::Relaxed) => { crate::shell::ask_again(); post(Event::ExplorerRestarted) }
         _ if m == SETTINGS.load(Ordering::Relaxed) => post(Event::ShowSettings),

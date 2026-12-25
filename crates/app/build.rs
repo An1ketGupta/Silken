@@ -1,0 +1,14 @@
+//! Gives the program its icon and the details that Task Manager and File Explorer show.
+fn main() {
+    println!("cargo:rerun-if-changed=../../product.toml");
+    println!("cargo:rerun-if-changed=../../tools/package/app.ico");
+    // Only the file's name goes into the program, not the folder it was built in.
+    println!("cargo:rustc-link-arg-bins=/PDBALTPATH:%_PDB%");
+    let product: toml::Table = std::fs::read_to_string("../../product.toml").expect("read product.toml").parse().expect("product.toml is not valid");
+    let name = product["name"].as_str().expect("name");
+    let seller = product["seller"].as_str().unwrap_or_default();
+    let mut r = winresource::WindowsResource::new();
+    r.set_icon("../../tools/package/app.ico").set("ProductName", name).set("FileDescription", name).set("InternalName", "shell-layer").set("OriginalFilename", "shell-layer.exe");
+    if !seller.is_empty() { r.set("CompanyName", seller).set("LegalCopyright", &format!("© {seller}")); }
+    r.compile().expect("add the icon. This needs rc.exe from the Windows SDK");
+}

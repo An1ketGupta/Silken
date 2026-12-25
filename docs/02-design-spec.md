@@ -115,11 +115,13 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 
 ### Settings
 
-One window with these pages: General, Dock, Top bar, Launcher, Appearance, Licence, Privacy and About. Changes apply immediately, with no Save button. Licence and Privacy arrive in M6, with the things they control.
+One window with these pages: General, Dock, Top bar, Launcher, Appearance, Licence, Privacy and About. Changes apply immediately, with no Save button.
 
 It is an ordinary window with a title bar, and is in the dock like any other app. It opens from the bar's menu, the dock's menu, or by starting the program again. The last piece that is on can't be turned off.
 
 While a shortcut is being recorded, our own shortcuts are let go so they can be recognised as taken. Windows gives a shortcut held by another app to that app, so pressing one of those does nothing here.
+
+**Licence** shows the days left, a Buy button and a field for the key, or with a licence, the end of the key with **Copy the key** and **Deactivate on this PC**. **Privacy** says what is sent, has the switch for crash reports, and shows the last report with **Send by email**, **Copy** and **Delete**. **About** has the version, Help, the open-source licences and Exit.
 
 ### First run
 
@@ -134,7 +136,11 @@ The user can skip the setup at any step. Skipping leaves the taskbar unchanged.
 ### When the trial ends
 
 - With two days left, show one quiet reminder.
-- On day 8, the pieces close, the taskbar is restored, and one window offers **Buy**, **Enter licence** and **Quit**.
+- The reminder is a silent Windows notification, so Windows can hold it back while the user is busy. Choosing it opens the Licence page.
+- On day 8, the pieces close, the taskbar is restored, and one window offers **Buy a licence**, a field for the key and **Quit**.
+- That window opens by itself once. If Windows then starts the app at sign-in, it closes again without showing anything. Starting it by hand always opens the window.
+- Entering a key brings everything back at once, with the same settings.
+- Until there is something to buy, there is no trial: the Licence page says it is a free test version.
 - No countdowns, fake discounts or repeated pop-ups.
 
 ## States every piece must handle

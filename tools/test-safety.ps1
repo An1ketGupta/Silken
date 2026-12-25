@@ -27,7 +27,7 @@ $data2 = "$Root\scratch\safety2"
 Start-Shell $data2; $held = [Desk]::Work()
 Start-Process $Exe "--no-setup --data `"$data2`"" -Wait
 Check 'a second copy exits by itself' (@(Get-Process shell-layer).Count -eq 1)
-$c = [Desk]::FindWindowW('ShellLayer.Control', $null)
+$c = [Desk]::FindWindowW('ShellLayer.Control', $Product)
 [void][S.N]::PostMessageW($c, [S.N]::RegisterWindowMessageW('TaskbarCreated'), 0, 0); Start-Sleep -Milliseconds 600
 Check 'reserves space again when Explorer restarts (simulated)' ([Desk]::Work() -eq $held -and $held -ne $work) ([Desk]::Work())
 [void][S.N]::PostMessageW($c, 0x7E, 0, 0); [void][S.N]::PostMessageW($c, 0x1A, 0, 0); Start-Sleep -Milliseconds 900

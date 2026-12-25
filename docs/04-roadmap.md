@@ -17,7 +17,7 @@ Control Center and the window overview come before the first sale because a [fre
 
 ## Progress
 
-As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. The launcher, settings and first-run setup (M3) are also built and pass their tests on screen. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
+As of 2026-12-25, everything planned for 1.0 is built, and nothing is on sale. As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. The launcher, settings and first-run setup (M3) are also built and pass their tests on screen. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
 
 | Measured on the release build | Result | Limit |
 |---|---|---|
@@ -80,6 +80,26 @@ When screen space is reserved or released, Windows freezes every window for abou
 - `test-overview`, which has not run yet, and with it whether opening looks smooth
 - Repeating the other desktop tests, as the menus and Settings have a new entry
 - Narrator, and a real second monitor
+
+**M6** is built on the branch `m6-first-sale`, on top of M5. What only you can do is in the [launch guide](08-launch-guide.md).
+
+| Part | State |
+|---|---|
+| Trial, activation, moving and refunds | Built. `test-licence` passes all 30 checks against a pretend shop, in about half a minute. A made-up key sent to Dodo's own test server got the answers we expect. **No real purchase yet** |
+| Crash reports | Built. A deliberate panic and a deliberate fault both leave a report, and `read-crash` finds the source lines |
+| Logo and icons | Built, readable at 16 px. Yours to approve |
+| Store package | Builds, 1.1 MB. **Not installed, certified or submitted yet** |
+| Website, help and policies | Built, and looked at in light, dark and phone size. The policies need a legal check |
+| Crates | 41, all under licences we may use, none with a known hole on 25 December 2026 |
+| Name, accounts, Store submission, beta | **Need you** |
+
+**Still open for M6**
+
+- Every desktop test must run again on this version, because Settings has new pages and the start has changed. That includes `test-overview`, which never ran
+- `test-safety` said that the pieces return after an Explorer restart, but its message went to no window, so that check proved nothing. The test is fixed and has not run since
+- `test-package` with the new package, and Narrator on the new pages
+- Safe mode after repeated crashes, which the [architecture](03-architecture.md#failure-handling) describes, was never built
+- Windows holds a program for 10 to 17 seconds after a fault while it writes its own report. Until then the frozen pieces stay on screen, and starting the app again does nothing
 
 **Still open**
 

@@ -1,4 +1,4 @@
-use shell_core::{apps::{App, Window}, search::Found, shortcut::Shortcut};
+use shell_core::{apps::{App, Window}, licence::{Ask, Reply}, search::Found, shortcut::Shortcut};
 use std::collections::VecDeque;
 use std::sync::{Mutex, atomic::{AtomicU32, Ordering}};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
@@ -65,6 +65,10 @@ pub enum Event {
     Apps(Vec<App>),
     Found { query: String, files: Vec<Found> },
     Picture { key: String, size: u32, pixels: Vec<u8> },
+    /// The shop answered.
+    Licence(Ask, Reply),
+    /// Our notification was chosen.
+    Notice,
     /// The program was started again while running.
     ShowSettings,
     Quit,

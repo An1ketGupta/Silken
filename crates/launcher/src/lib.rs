@@ -9,12 +9,13 @@ use platform::shell::{Monitor, here};
 use platform::worker::{Job, Worker};
 use platform::{Event, Key, Result, Value, With, apps, clipboard, system};
 use shell_core::apps::{App, Handle};
-use shell_core::edit::{Go, Line};
+use shell_core::edit::Line;
 use shell_core::pointer::Pointer;
 use shell_core::search::{Found, History, Hit, Open, encode, instant, with_files};
 use shell_core::settings::Settings;
 use std::rc::Rc;
 use ui::Theme;
+use ui::text::edit;
 
 pub const HOTKEY: i32 = 3;
 /// How long an app list counts as fresh, in milliseconds.
@@ -237,27 +238,15 @@ impl Launcher {
     }
 
     fn key(&mut self, k: Key, with: With) -> Result<()> {
-        let l = &mut self.line;
-        let go = |g: Go, word: Go| if with.ctrl { word } else { g };
-        let mut changed = false;
-        match k {
+        let changed = match k {
             Key::Down => return self.step(1),
             Key::Up => return self.step(-1),
             Key::Tab => return self.step(if with.shift { -1 } else { 1 }),
             Key::Enter => return self.enter(with.ctrl),
-            Key::Escape => { if l.is_empty() { return self.close(true) } l.clear(); changed = true }
-            Key::Left => l.go(go(Go::Left, Go::WordLeft), with.shift),
-            Key::Right => l.go(go(Go::Right, Go::WordRight), with.shift),
-            Key::Home => l.go(Go::Start, with.shift),
-            Key::End => l.go(Go::End, with.shift),
-            Key::Back => changed = l.delete(go(Go::Left, Go::WordLeft)),
-            Key::Delete => changed = l.delete(go(Go::Right, Go::WordRight)),
-            Key::SelectAll => l.select_all(),
-            Key::Copy => { if !l.selected().is_empty() { clipboard::copy(l.selected()); } }
-            Key::Cut => if !l.selected().is_empty() && clipboard::copy(l.selected()) { l.insert(""); changed = true },
-            Key::Paste => if let Some(s) = clipboard::paste() { l.insert(&s); changed = true },
-            Key::Menu => {}
-        }
+            Key::Escape if self.line.is_empty() => return self.close(true),
+            Key::Escape => { self.line.clear(); true }
+            _ => edit(&mut self.line, k, with).unwrap_or(false),
+        };
         if changed { self.typed() } else { self.draw() }
     }
 }

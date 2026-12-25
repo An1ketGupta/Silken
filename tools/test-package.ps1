@@ -1,12 +1,11 @@
-# Installs the release build as a local test package, runs the desktop tests from it, then uninstalls it.
+# Builds a local test package with the same files as the one for the Store, installs it, runs the desktop tests from it, then uninstalls it.
 # Needs Developer Mode. Takes over the mouse.
 param([string[]]$Tests = @('test-dock', 'test-bar', 'test-looks', 'test-safety'))
-$root = Split-Path $PSScriptRoot; $dir = "$root\scratch\package"; $name = 'ShellLayer.LocalTest'
-New-Item -ItemType Directory $dir -Force | Out-Null
-Copy-Item "$PSScriptRoot\package\AppxManifest.xml", "$root\target\release\shell-layer.exe" $dir -Force
-Add-Type -AssemblyName System.Drawing
-$b = New-Object System.Drawing.Bitmap 150, 150; $g = [System.Drawing.Graphics]::FromImage($b); $g.Clear([System.Drawing.Color]::SlateBlue); $b.Save("$dir\logo.png"); $g.Dispose(); $b.Dispose()
-Add-AppxPackage -Register "$dir\AppxManifest.xml" -ErrorAction Stop
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot; $name = 'ShellLayer.LocalTest'
+& "$PSScriptRoot\package.ps1" -Test
+Add-AppxPackage -Register "$root\target\package\files\AppxManifest.xml"
+$ErrorActionPreference = 'Continue'
 try {
   $env:SHELL_EXE = "$env:LOCALAPPDATA\Microsoft\WindowsApps\shell-layer-test.exe"
   . "$PSScriptRoot\desk.ps1"

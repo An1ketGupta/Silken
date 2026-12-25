@@ -1,6 +1,6 @@
 # 6. Business and licensing
 
-Prices, fees and competitor details were checked on 24 December 2026. Check them again before M6.
+Competitors were checked on 24 December 2026, and Dodo's fees and the names again on 25 December. Check them again before the launch.
 
 ## Competitors
 
@@ -37,7 +37,7 @@ At $3.99, before payout fees, refunds and your own income tax:
 
 | Provider | Fee | You keep | Licence keys | Notes |
 |---|---|---|---|---|
-| **[Dodo Payments](https://dodopayments.com/pricing)** | 4% + $0.40; +1.5% outside the US | **$3.37-3.43** | Built in | $5 fee on payouts under $1,000. Seller countries need checking |
+| **[Dodo Payments](https://dodopayments.com/pricing)** | 4% + $0.40; +1.5% outside the US | **$3.37-3.43** | Built in | $5 fee on payouts under $1,000, $1 for each refund, $30 for each dispute. Your country needs checking |
 | **[Polar](https://polar.sh/docs/merchant-of-record/fees)** | 5% + $0.50; +1.5% for non-US cards | $3.23-3.29 | Built in | Publishes its payout countries |
 | [Paddle](https://www.paddle.com/pricing) | 5% + $0.50 | $3.29 | Not confirmed | Asks sellers under $10 to contact them for pricing |
 | Microsoft Store payments | 15% | $3.39 | Not needed | Handles purchases itself, but isn't your own website |
@@ -72,11 +72,11 @@ These show the arithmetic, not a forecast.
 
 ## How licensing works
 
-1. **Trial:** starts at first launch and is stored on the PC. Reinstalling could reset it. We accept that, because stopping it would need tracking and a server.
+1. **Trial:** starts at the first launch of a version that is for sale, and is stored on the PC. Reinstalling could reset it. We accept that, because stopping it would need tracking and a server.
 2. **Buy:** a button opens the checkout on your website. The provider emails a key.
 3. **Activate:** the app sends the key and a random device ID. It never sends the PC's name.
-4. **Afterwards:** it works offline. About once a month, when online, it checks that the key hasn't been refunded. Having no internet never locks anyone out.
-5. **Move to another PC:** deactivate in Settings. If the old PC is lost, support resets the key.
+4. **Afterwards:** it works offline. About once a month, when online, it checks that the key hasn't been refunded. A refusal counts only if it is repeated at least 3 days later. Having no internet never locks anyone out.
+5. **Move to another PC:** deactivate in Settings. If the old PC is lost, support resets the key. Dodo's guide shows no button for that, so [try it before selling](08-launch-guide.md#4-set-up-the-shop).
 
 One PC per key will create some support requests. If they become a burden, raising the limit to two is a small change.
 
@@ -86,12 +86,12 @@ The name must not contain "Windows", "Mac" or an Apple product name. These are i
 
 | Name | Idea |
 |---|---|
-| **Tidebar** (our pick) | Calm, short, and hints at the bar and dock |
-| **Quayside** | Where things dock |
+| ~~Tidebar~~ | **Already used** by [a free macOS menu bar app](https://apps.apple.com/us/app/tidebar/id6532619378) |
+| **Quayside** (our pick now) | Where things dock |
 | **Skerry** | A small rocky island, like the floating pieces |
 | **Halden** | Neutral and easy to turn into a brand |
 
-One web search showed no Windows dock or launcher with these names. Before choosing, check trademark databases, the Store, Steam, GitHub and domain names.
+One web search each found no conflicting software named Quayside, Skerry or Halden. Before choosing, check trademark databases, the Store, Steam, GitHub and domain names.
 
 ## Launch plan
 
@@ -106,4 +106,4 @@ One web search showed no Windows dock or launcher with these names. Before choos
 - **Privacy:** what the licence check sends, and that crash reports are optional.
 - **Licence terms:** one PC, personal or work use.
 
-Have the final wording checked against the laws of the country you sell from.
+The drafts are in `site/`, and `tools\make-site.ps1` builds them. Have the final wording checked against the laws of the country you sell from.

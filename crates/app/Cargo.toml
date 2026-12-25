@@ -18,4 +18,9 @@ control-center.workspace = true
 overview.workspace = true
 launcher.workspace = true
 settings.workspace = true
+licence.workspace = true
 serde.workspace = true
+
+[build-dependencies]
+toml.workspace = true
+winresource = { version = "0.1", default-features = false }

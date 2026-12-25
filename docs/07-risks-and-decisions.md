@@ -6,7 +6,8 @@
 |---|---|---|---|
 | 1 | Is it acceptable to sell on your website but deliver through the Microsoft Store? | **Yes.** It avoids the cost and warnings of an installer | Start of M6 |
 | 2 | Which country will you sell from? | It decides which payment providers you can use | Before M6 |
-| 3 | Which name? | **Tidebar**, if the checks are clear | Before M6 |
+| 3 | Which name? | **Quayside**, if the checks are clear. Tidebar turned out to be in use | Now: the Store listing needs it |
+| 4 | May two people with their own accounts on one PC share a licence? | Not for now. It needs a second activation | Before the first sale |
 
 ## Main risks
 
@@ -70,5 +71,16 @@
 | 2026-12-24 | Menus ignore a pointer that has not moved | A menu opened from the keyboard under a resting pointer chose the row under it. Pressing Enter could then restart the PC although Cancel had been chosen | Confirmed by a test with a hidden menu, not yet on screen |
 | 2026-12-24 | The overview opens with Ctrl+Alt+W | Like our other fixed shortcuts. On some keyboards Ctrl+Alt equals AltGr, so these can block a letter: Ctrl+Alt+C is "ć" on a Polish one. Choose changeable shortcuts before selling outside English-speaking countries | Open |
 | 2026-12-24 | The overview shows minimised windows as cards with an icon, and doesn't animate the live pictures | Windows has no picture of a minimised window. Moving live pictures would need a timer, which our own rules forbid | Not yet seen on screen |
+| 2026-12-25 | The name, price, addresses and shop are in one file, `product.toml` | The name isn't decided, and the app, package and website must agree | Proposed |
+| 2026-12-25 | Tidebar is no longer the recommended name | A macOS menu bar app already uses it. Quayside is our next pick | Open, see question 3 |
+| 2026-12-25 | There is no trial until there is something to buy, and it then starts from the beginning | Testers would otherwise be locked out with no way to pay, or find their trial used up on the first day of sale | Proposed |
+| 2026-12-25 | A refund counts only after the shop refuses the key twice, at least 3 days apart | A mistake at the shop must not lock out someone who paid | Proposed |
+| 2026-12-25 | A licence belongs to one Windows account, not to the whole PC | Sharing it between accounts needs administrator rights or a shared file. Two people on one PC would each need a licence | Proposed |
+| 2026-12-25 | Crash reports are shown in Settings and sent by the user's own email program | No server to pay for or protect, and the user sees exactly what is sent | Proposed |
+| 2026-12-25 | The reminder is a silent Windows notification | Windows holds it back when the user doesn't want to be disturbed | Proposed |
+| 2026-12-25 | After the trial, the last window opens by itself only once | A window at every sign-in would be the repeated pop-up our design forbids | Proposed |
+| 2026-12-25 | Keep debugging information in a separate file for each release, and never ship it | Crash reports can't be read without it | Proposed |
+| 2026-12-25 | Ask osv.dev instead of using `cargo audit` and `cargo deny` | Same list of known holes, with nothing to install | Proposed |
+| 2026-12-25 | The logo is a white wave over three dots on teal | The menu's wave, and running apps in a dock. Readable at 16 px | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

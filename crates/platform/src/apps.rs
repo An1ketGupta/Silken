@@ -129,7 +129,7 @@ fn identify(h: HWND, pid: u32) -> Option<App> {
             if !v.is_empty() { aumid = Some(v) }
         }
     }
-    if pid == std::process::id() { return Some(App::new("Shell Layer", None, exe.as_deref())) }
+    if pid == std::process::id() { return Some(App::new(shell_core::product::NAME, None, exe.as_deref())) }
     let exe_name = exe.as_deref().unwrap_or("").rsplit('\\').next().unwrap_or("").to_lowercase();
     if exe_name == "explorer.exe" { return Some(App::new("File Explorer", None, exe.as_deref())) }
     if exe_name == "applicationframehost.exe" { exe = None; aumid.as_ref()?; }

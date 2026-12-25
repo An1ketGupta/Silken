@@ -12,10 +12,11 @@ pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
 }
 
 /// Writes to a temporary file, then swaps it in.
-pub fn save<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
+pub fn save<T: Serialize>(path: &Path, value: &T) -> io::Result<()> { save_bytes(path, toml::to_string_pretty(value).map_err(io::Error::other)?.as_bytes()) }
+pub fn save_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(d) = path.parent() { fs::create_dir_all(d)? }
     let tmp = path.with_extension("tmp");
-    fs::write(&tmp, toml::to_string_pretty(value).map_err(io::Error::other)?)?;
+    fs::write(&tmp, bytes)?;
     fs::rename(tmp, path)
 }
 

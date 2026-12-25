@@ -1,6 +1,6 @@
 //! Starting with Windows. Windows itself holds the answer, so we never keep our own copy.
 use crate::wide;
-use windows::ApplicationModel::{StartupTask, StartupTaskState};
+use windows::ApplicationModel::{Activation::ActivationKind, AppInstance, StartupTask, StartupTaskState};
 use windows::Win32::Foundation::{APPMODEL_ERROR_NO_PACKAGE, ERROR_SUCCESS};
 use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
 use windows::Win32::System::Registry::*;
@@ -20,8 +20,15 @@ const RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 /// Used with `--data`, so tests never change what starts on this PC.
 const TEST: &str = "Software\\ShellLayerTest";
 const NAME: PCWSTR = w!("ShellLayer");
+/// Tells a start by Windows from one by the user.
+const SIGN_IN: &str = "--signed-in";
 
 fn packaged() -> bool { unsafe { let mut n = 0; GetCurrentPackageFullName(&mut n, None) != APPMODEL_ERROR_NO_PACKAGE } }
+
+/// Whether Windows started us when the user signed in, rather than the user.
+pub fn at_sign_in() -> bool {
+    std::env::args().any(|a| a == SIGN_IN) || (packaged() && AppInstance::GetActivatedEventArgs().and_then(|a| a.Kind()).is_ok_and(|k| k == ActivationKind::StartupTask))
+}
 
 fn from(s: StartupTaskState) -> Startup {
     match s {
@@ -46,7 +53,7 @@ pub fn startup(set: Option<bool>, test: bool) -> Startup {
     unsafe {
         match set {
             Some(true) => if let Ok(exe) = std::env::current_exe() {
-                let v = wide(&format!("\"{}\"", exe.display()));
+                let v = wide(&format!("\"{}\" {SIGN_IN}", exe.display()));
                 let _ = RegSetKeyValueW(HKEY_CURRENT_USER, key, NAME, REG_SZ.0, Some(v.as_ptr() as _), v.len() as u32 * 2);
             },
             Some(false) => { let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, key, NAME); }
