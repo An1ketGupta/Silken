@@ -66,10 +66,11 @@ When screen space is reserved or released, Windows freezes every window for abou
 - Switching Wi-Fi. Only its current state was checked
 - The `radios` capability inside a package, and Narrator
 
-**M5** is built on the branch `m5-overview`, on top of M4. It has only been checked without the screen so far:
+**M5** is built on the branch `m5-overview`, on top of M4. `test-overview` ran once, on 25 December 2026, with 20 windows. Its first 16 checks passed: showing every window on two pretend monitors, switching and closing with the keyboard and pointer, restoring a minimised window, and all three looks. Then it stopped, most likely because the test pressed the shortcut while the overview was still fading out, so the last checks haven't run. Its pictures also showed 13 windows shrunk to 34 pixels wide on the narrow monitor. Both are fixed, but not yet seen on screen.
 
-| Checked with hidden windows | Result |
+| Checked | Result |
 |---|---|
+| Shortcut until 20 windows on two monitors are visible, on screen | 13 ms |
 | Laying out and drawing 20 windows on two monitors | 14-20 ms |
 | Every window can be reached with Tab, and with the arrow keys alone | Yes, across monitors too |
 | Memory after opening it 225 times | Level at 13-16 MB |
@@ -77,7 +78,8 @@ When screen space is reserved or released, Windows freezes every window for abou
 
 **Still open for M5**
 
-- `test-overview`, which has not run yet, and with it whether opening looks smooth
+- The rest of `test-overview`: clicking beside the windows, a window that asks a question, memory, and the logs
+- Whether opening looks smooth, which nothing has measured yet
 - Repeating the other desktop tests, as the menus and Settings have a new entry
 - Narrator, and a real second monitor
 

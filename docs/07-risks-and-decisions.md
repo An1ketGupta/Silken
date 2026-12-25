@@ -69,6 +69,6 @@
 | 2026-12-24 | Flush Direct3D after every drawing | The drawings of a window that closes before Windows has shown them piled up without limit, about 13 MB for a Settings window. That is rare in real use; at a normal pace nothing piled up even before. Drawing did not get slower | Confirmed by measurement with hidden windows |
 | 2026-12-24 | Menus ignore a pointer that has not moved | A menu opened from the keyboard under a resting pointer chose the row under it. Pressing Enter could then restart the PC although Cancel had been chosen | Confirmed by a test with a hidden menu, not yet on screen |
 | 2026-12-24 | The overview opens with Ctrl+Alt+W | Like our other fixed shortcuts. On some keyboards Ctrl+Alt equals AltGr, so these can block a letter: Ctrl+Alt+C is "ć" on a Polish one. Choose changeable shortcuts before selling outside English-speaking countries | Open |
-| 2026-12-24 | The overview shows minimised windows as cards with an icon, and doesn't animate the live pictures | Windows has no picture of a minimised window. Moving live pictures would need a timer, which our own rules forbid | Not yet seen on screen |
+| 2026-12-24 | The overview shows minimised windows as cards with an icon, and doesn't animate the live pictures | Windows has no picture of a minimised window. Moving live pictures would need a timer, which our own rules forbid | Seen on screen |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".
