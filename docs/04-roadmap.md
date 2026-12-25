@@ -66,7 +66,7 @@ When screen space is reserved or released, Windows freezes every window for abou
 - Switching Wi-Fi. Only its current state was checked
 - The `radios` capability inside a package, and Narrator
 
-**M5** is built on the branch `m5-overview`, on top of M4. `test-overview` passed all 23 checks on 25 December 2026, with 20 windows on two pretend monitors, on the `fast` build. An earlier run that day showed 13 windows shrunk to 34 pixels wide on the narrow monitor, which is fixed: they are now 180 pixels wide.
+**M5** is built and in `main`. `test-overview` passed all 23 checks on 25 December 2026, with 20 windows on two pretend monitors, on the `fast` build. An earlier run that day showed 13 windows shrunk to 34 pixels wide on the narrow monitor, which is fixed: they are now 180 pixels wide.
 
 | Checked | Result |
 |---|---|
@@ -78,9 +78,10 @@ When screen space is reserved or released, Windows freezes every window for abou
 | Memory after opening it 225 times | Level at 13-16 MB |
 | Any number of windows up to 60, then 100 and 250 | Fit without overlapping |
 
+The dock, bar, launcher and Settings tests passed again with it on 25 December 2026, on the `fast` build.
+
 **Still open for M5**
 
-- Repeating the other desktop tests, as the menus and Settings have a new entry
 - `test-safety` proves nothing about an Explorer restart: its signal reaches no window. Fixed on `m6-first-sale`, and to be run again with that
 - Narrator, and a real second monitor
 
