@@ -22,7 +22,7 @@ Control Center and the window overview come before the first sale because a [fre
 
 ## Progress
 
-As of 2026-12-25, M0 to M8 are built and nothing is on sale. M7 waits for your approval, and M8 for a 24-hour run. See [M7 and M8](#m7-and-m8-results). As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. The launcher, settings and first-run setup (M3) are also built and pass their tests on screen. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
+As of 2026-12-25, M0 to M8 are built and nothing is on sale. You approved the look, so M7 is done. M8 waits for a 24-hour run and a PC with 8 GB. See [M7 and M8](#m7-and-m8-results). As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. The launcher, settings and first-run setup (M3) are also built and pass their tests on screen. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
 
 ### M7 and M8 results
 
@@ -55,7 +55,7 @@ The chip's own power meter showed no difference between them beyond its usual sw
 
 | Item | State |
 |---|---|
-| V1 to V10 | Built, and looked at on screen in light and dark. **Your approval is open** |
+| V1 to V10 | Done. You approved the look on 25 December 2026 |
 | F1 | Done, with a limit of 8% extra |
 | F2, F3, F5, F8 | Done |
 | F4 | **Open: needs 24 hours.** `tools\soak.ps1 -Hours 24` does it without touching the mouse or keyboard |
