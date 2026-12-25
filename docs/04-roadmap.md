@@ -96,10 +96,16 @@ The dock, bar, launcher and Settings tests passed again with it on 25 December 2
 | Crates | 41, all under licences we may use, none with a known hole on 25 December 2026 |
 | Name, accounts, Store submission, beta | **Need you** |
 
+| Desktop tests with M6, 25 December 2026, `fast` build | Result |
+|---|---|
+| `test-licence`, `test-dock`, `test-bar`, `test-settings`, `test-launcher`, `test-panel`, `test-control`, `test-looks`, `test-extras`, `test-status`, `test-media` | All 194 checks pass |
+| `test-safety` | 12 of 13 pass, see below |
+| `test-overview` | 22 of 23 pass, see below |
+
 **Still open for M6**
 
-- Every desktop test must run again on this version, because Settings has new pages and the start has changed. They last passed on M5
-- `test-safety` said that the pieces return after an Explorer restart, but its message went to no window, so that check proved nothing. The test is fixed and has not run since
+- `test-safety`: its check of an Explorer restart proved nothing before, because the message went to no window. Now it arrives, and the bar's space was not back after the 0.6 seconds the test allowed. Measured three times, it is back after 1.0, 1.0 and 1.7 seconds. The test now waits for that, and has to run once more
+- Smoothness of the overview: 5.1% of frames were late while opening and closing it, and the limit is 5%. M5's build had 7.4% the same day, after 1.5% in an earlier run, so M6 is not shown to be the cause, and the figure varies a lot. To be measured again, also on the release build
 - `test-package` with the new package, and Narrator on the new pages
 - Safe mode after repeated crashes, which the [architecture](03-architecture.md#failure-handling) describes, was never built
 - Windows holds a program for 10 to 17 seconds after a fault while it writes its own report. Until then the frozen pieces stay on screen, and starting the app again does nothing

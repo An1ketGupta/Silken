@@ -28,8 +28,11 @@ Start-Shell $data2; $held = [Desk]::Work()
 Start-Process $Exe "--no-setup --data `"$data2`"" -Wait
 Check 'a second copy exits by itself' (@(Get-Process shell-layer).Count -eq 1)
 $c = [Desk]::FindWindowW('ShellLayer.Control', $Product)
-[void][S.N]::PostMessageW($c, [S.N]::RegisterWindowMessageW('TaskbarCreated'), 0, 0); Start-Sleep -Milliseconds 600
-Check 'reserves space again when Explorer restarts (simulated)' ([Desk]::Work() -eq $held -and $held -ne $work) ([Desk]::Work())
+[void][S.N]::PostMessageW($c, [S.N]::RegisterWindowMessageW('TaskbarCreated'), 0, 0)
+# Windows takes 1 to 2 seconds. The space must first go and then return, or a signal that reaches nobody would pass too.
+$left = $false; $back = $false; $w = [Diagnostics.Stopwatch]::StartNew()
+while (-not $back -and $w.ElapsedMilliseconds -lt 6000) { $now = [Desk]::Work(); if ($now -ne $held) { $left = $true } elseif ($left) { $back = $true }; Start-Sleep -Milliseconds 10 }
+Check 'reserves space again when Explorer restarts (simulated)' ($back -and $held -ne $work) "left=$left, now $([Desk]::Work())"
 [void][S.N]::PostMessageW($c, 0x7E, 0, 0); [void][S.N]::PostMessageW($c, 0x1A, 0, 0); Start-Sleep -Milliseconds 900
 Check 'survives display and theme messages' (-not $Shell.HasExited -and @(Get-Controls).Count -gt 0)
 Stop-Shell
