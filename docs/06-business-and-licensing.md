@@ -87,8 +87,8 @@ The name must not contain "Windows", "Mac" or an Apple product name. These are i
 | Name | Idea |
 |---|---|
 | ~~Tidebar~~ | **Already used** by [a free macOS menu bar app](https://apps.apple.com/us/app/tidebar/id6532619378) |
-| **Quayside** (our pick now) | Where things dock |
-| **Skerry** | A small rocky island, like the floating pieces |
+| **Quayside** | Where things dock |
+| **Skerry** (used for now) | A small rocky island, like the floating pieces |
 | **Halden** | Neutral and easy to turn into a brand |
 
 One web search each found no conflicting software named Quayside, Skerry or Halden. Before choosing, check trademark databases, the Store, Steam, GitHub and domain names.

@@ -1,4 +1,4 @@
-# Windows Shell Layer (working title)
+# Skerry (temporary name)
 
 A light, polished desktop layer for Windows 11: dock, top bar, launcher, Control Center, window overview and file preview, all designed as one product. Built in native Rust.
 

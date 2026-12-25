@@ -17,7 +17,7 @@ Our first pick, **Tidebar, is already used** by [a free macOS menu bar app](http
 1. Search your favourite in the trademark databases of the USA (USPTO), the EU (EUIPO) and your own country, for software (class 9).
 2. Look for it in the Microsoft Store, Steam and GitHub.
 3. See whether a web address with it is free.
-4. Fill in `name`. Everything the user sees changes with it. The program file stays `shell-layer.exe`, which users rarely see.
+4. Fill in `name`, and set `name_final` to `yes`. Everything the user sees changes with it. Until then the app is called Skerry. The program file stays `shell-layer.exe`, which users rarely see.
 
 ## 2. Open the accounts
 

@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 1 | Is it acceptable to sell on your website but deliver through the Microsoft Store? | **Yes.** It avoids the cost and warnings of an installer | Start of M6 |
 | 2 | Which country will you sell from? | It decides which payment providers you can use | Before M6 |
-| 3 | Which name? | **Quayside**, if the checks are clear. Tidebar turned out to be in use | Now: the Store listing needs it |
+| 3 | Which final name? | **Skerry**, used for now, if the checks are clear. Tidebar turned out to be in use | Now: the Store listing needs it |
 | 4 | May two people with their own accounts on one PC share a licence? | Not for now. It needs a second activation | Before the first sale |
 
 ## Main risks
@@ -97,5 +97,6 @@
 | 2026-12-25 | Keep finished dock icons on disk, and fetch new ones one at a time | Windows takes 15 to 130 ms for each. Asked for several at once, it sometimes answered with a blank icon | Confirmed on screen |
 | 2026-12-25 | No efficiency mode for background work | It uses 0.9 s of processor time per start, then nothing | Confirmed by measurement |
 | 2026-12-25 | The look of M7 is approved: the Tide theme in light and dark | Your choice | Agreed |
+| 2026-12-25 | The app is called Skerry for now | You want one real word, and will choose the final name later. It is one line in `product.toml` | Agreed, temporary |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".
