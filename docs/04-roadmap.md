@@ -71,7 +71,7 @@ When screen space is reserved or released, Windows freezes every window for abou
 | Checked | Result |
 |---|---|
 | Shortcut until 20 windows on two monitors are visible, on screen | 8-13 ms |
-| Late frames while opening and closing it 10 times, on screen | 1.5%, the longest 30 ms (at rest none, 19 ms). Another program may have used the graphics chip meanwhile |
+| Late frames while opening and closing it 10 times, on screen | 1.5%, the longest 30 ms (at rest none, 19 ms). A short script of another project may have used the processor for a few seconds of the test |
 | Memory of the whole app after opening it 15 more times, on screen | 16.8 to 17.1 MB |
 | Laying out and drawing 20 windows on two monitors | 14-20 ms |
 | Every window can be reached with Tab, and with the arrow keys alone | Yes, across monitors too |
