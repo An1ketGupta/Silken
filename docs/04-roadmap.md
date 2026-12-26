@@ -83,9 +83,21 @@ So the dock now moves up above the taskbar and back (D13). How Windows moves its
 
 It was then filmed on the desktop: the dock went up 60 pixels with the taskbar, stayed clear of it with its mark in view, and came back to the same place. On the way back it was ahead of the taskbar and lay over it for a moment, so it now takes 400 ms.
 
-The desktop tests for the five pieces this changed most pass on the `fast` build: `test-dock` 29, with the new checks for attention and for moving above the taskbar, `test-bar` 18, `test-looks` 6, `test-panel` 13 and `test-settings` 39. `test-dock` skipped the dock coming back once nothing covers it, as a maximised window of the user's was there. `test-bar` needed a second try, because the pointer slipped.
+The desktop tests of every piece this changed pass on the `fast` build: `test-dock` 29, with the new checks for attention and for moving above the taskbar, `test-bar` 18, `test-looks` 6, `test-panel` 13, `test-settings` 39, `test-launcher` 25, `test-overview` 23 and `test-wallpaper` 7. While the overview opened, 1.7% of the frames were late. `test-dock` skipped the dock coming back once nothing covers it, as a maximised window of the user's was there. `test-bar` needed a second try, because the pointer slipped.
 
-**Open:** the slower way back hasn't been seen yet. The desktop tests for the other pieces, such as the launcher, whose opening springs now too, the overview and the wallpaper, weren't run again. Also open: how smooth it is, what the shell messages cost over a day, and whether the Windows option really keeps the taskbar down here. One user on Microsoft's forum says so.
+**Open:** the slower way back hasn't been seen yet. The 24-hour run (F4) must be repeated with this version: the last one ended after 14 hours, and the PC slept for part of it. Also open: how smooth it is, what the shell messages cost over a day, and whether the Windows option really keeps the taskbar down here. One user on Microsoft's forum says so.
+
+### After M8: cards
+
+Built on `feel` on 2026-12-26, after looking at [Refract](https://x.com/ffddxx15931/status/2136638052982259911): a more solid look with clear cards, the music card (C4), pages for sound and Bluetooth (C3), separate groups on the bar, the calendar (C5), and notifications with sign-in codes (C6, B8).
+
+Lint, unit tests and the release build pass; the program is now 3.2 MB. 720 hidden fillings of the panels, through all five views, left no memory behind. With a silent track, moving it, repeat and the volume of an app worked, and the paired devices were found in 0.1 s. The panels and the bar were drawn to pictures without a window, in light and dark.
+
+On the desktop, 137 checks pass in all eight tests: `test-cards` 23, `test-bar` 18, `test-panel` 15, `test-control` 18, `test-looks` 6, `test-status` 4, `test-extras` 14 and `test-settings` 39. Their pictures showed the Control Center cut off, although every check passed: a panel whose contents changed while it opened stopped growing. The fault came with the springs. It was filmed outside the screen in 24 cases, fixed, and `test-panel` now looks for it and passes.
+
+`test-cards` found that Backspace didn't return from a page: windows without a text field never got that key. That is fixed, with a unit test that sends the key to a hidden window. The test now runs to its end: music, Sound, Bluetooth, "Dark look", the calendar, and a notification with a code.
+
+**Open:** `test-bar`, `test-control`, `test-looks`, `test-status`, `test-extras` and `test-settings` ran before the last two fixes. Whether Windows announces new notifications to the installed package, as its documentation says; outside a package it doesn't, and we look once a minute instead. The battery of a real Bluetooth device, as none was connected.
 
 ### Earlier results
 

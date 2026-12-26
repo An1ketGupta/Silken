@@ -1,3 +1,4 @@
+use crate::look::Mix;
 use crate::motion::{follow, v2, v3};
 use crate::theme::Theme;
 use platform::comp::*;
@@ -47,7 +48,7 @@ impl Glass {
         let body = c.CreateContainerVisual()?;
         body.SetRelativeSizeAdjustment(v2(1., 1.))?;
         body.SetClip(&rounded(c, &me, radius)?)?;
-        fill(g, t, &body)?;
+        fill(g, t, &body, &t.mix)?;
         root.Children()?.InsertAtTop(&body)?;
         root.Children()?.InsertAtTop(&around)?;
         Ok(Self { root })
@@ -75,11 +76,11 @@ pub fn rounded(c: &Compositor, of: &CompositionObject, radius: f32) -> Result<Re
 pub fn backdrop(g: &Gfx, t: &Theme) -> Result<ContainerVisual> {
     let v = g.comp.CreateContainerVisual()?;
     v.SetRelativeSizeAdjustment(v2(1., 1.))?;
-    fill(g, t, &v)?;
+    fill(g, t, &v, &t.veil)?;
     Ok(v)
 }
 
-fn fill(g: &Gfx, t: &Theme, on: &ContainerVisual) -> Result<()> {
+fn fill(g: &Gfx, t: &Theme, on: &ContainerVisual, mix: &Mix) -> Result<()> {
     let layer = |brush: &CompositionBrush| -> Result<()> {
         let s = g.comp.CreateSpriteVisual()?;
         s.SetRelativeSizeAdjustment(v2(1., 1.))?;
@@ -87,10 +88,10 @@ fn fill(g: &Gfx, t: &Theme, on: &ContainerVisual) -> Result<()> {
         on.Children()?.InsertAtTop(&s)
     };
     if !t.glass { return layer(&g.solid(t.solid)?.cast()?) }
-    if let Ok(b) = g.backdrop(&t.mix.matrix()) { return layer(&b) }
+    if let Ok(b) = g.backdrop(&mix.matrix()) { return layer(&b) }
     // Without the effect, a plain colour over the backdrop comes closest.
     layer(&g.comp.CreateHostBackdropBrush()?.cast()?)?;
-    layer(&g.solid(t.mix.tint())?.cast()?)
+    layer(&g.solid(mix.tint())?.cast()?)
 }
 
 /// Premultiplied BGRA pixels of the shadow and the border, empty where the panel is.

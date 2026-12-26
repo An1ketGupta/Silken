@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Panels mockup</title>
+<!-- A proposal, not built. ?mode=dark or light. All names, networks and messages are made up. -->
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1600px;height:540px;overflow:hidden}
+body{font:13px/1.35 "Segoe UI Variable Text","Segoe UI",sans-serif;color:var(--t);background:var(--wall) center/cover}
+.dark{--wall:url(wall/tide-dark.jpg);--p:rgba(13,17,21,.93);--c:#1C2228;--c2:#2A3239;--t:#F5F7F8;--t2:#A3ADB6;--a:#63D4C8;--on:#06302C;--e:rgba(255,255,255,.09);--l:rgba(255,255,255,.07);--sh:rgba(0,0,0,.5)}
+.light{--wall:url(wall/tide-light.jpg);--p:rgba(243,246,247,.95);--c:#FFFFFF;--c2:#E6EBED;--t:#12171B;--t2:#56616B;--a:#0B7A75;--on:#FFFFFF;--e:rgba(0,0,0,.07);--l:rgba(0,0,0,.07);--sh:rgba(20,50,60,.28)}
+i{font:normal 16px/1 "Segoe Fluent Icons";display:inline-block}
+b{font-weight:600}
+.isl,.pan{position:absolute;background:var(--p);border:1px solid var(--e);backdrop-filter:blur(40px)}
+.isl{top:10px;height:38px;border-radius:19px;display:flex;align-items:center;gap:12px;padding:0 15px;white-space:nowrap;box-shadow:0 6px 18px -6px var(--sh)}
+.isl.on{outline:2px solid var(--a);outline-offset:-1px}
+.pan{top:62px;border-radius:26px;box-shadow:0 26px 60px -14px var(--sh);padding:12px;display:flex;flex-direction:column;gap:10px}
+h1{font:600 21px/1.2 "Segoe UI Variable Display","Segoe UI";padding:6px 8px 2px;display:flex;align-items:center}
+h1 span,h2 span{margin-left:auto;font:400 12px "Segoe UI Variable Text";color:var(--t2)}
+h2{font:600 12px "Segoe UI Variable Text";color:var(--t2);padding:4px 8px 0;display:flex}
+.card{background:var(--c);border-radius:18px}
+.row{display:flex;align-items:center;gap:13px;padding:0 14px;height:50px;position:relative}
+.row+.row::before{content:"";position:absolute;left:43px;right:14px;top:0;height:1px;background:var(--l)}
+.row small,.t2{color:var(--t2);font-size:12px}
+.row .r{margin-left:auto}
+.ok{width:22px;height:22px;border-radius:50%;background:var(--a);color:var(--on);display:grid;place-items:center;font-size:11px}
+.sl{height:6px;border-radius:3px;background:var(--c2);flex:1;position:relative}
+.sl u{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--t)}
+.sl u::after{content:"";position:absolute;right:-8px;top:-5px;width:16px;height:16px;border-radius:50%;background:var(--t)}
+.mini .sl{height:4px}.mini .sl u{background:var(--t2)}.mini .sl u::after{width:10px;height:10px;top:-3px;right:-5px;background:var(--t2)}
+.app{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:#fff;font:600 13px "Segoe UI";flex:none}
+.cir{border-radius:50%;display:grid;place-items:center}
+#mu{background:#F2B880;border:0;color:#2A1608;width:372px;height:452px;padding:24px;display:block}
+#mu h3{font:700 40px/1.02 "Segoe UI Variable Display","Segoe UI";letter-spacing:-.9px}
+#mu .cir{background:rgba(42,22,8,.13);width:50px;height:50px}
+</style></head><body>
+<script>document.body.className=new URLSearchParams(location.search).get('mode')||'dark'</script>
+
+<div class="isl" style="left:10px"><i style="color:var(--a)">&#xE80F;</i><b>Visual Studio Code</b></div>
+<div class="isl on" style="left:250px;padding-left:6px"><span style="width:27px;height:27px;border-radius:9px;background:url(wall/ember-light.jpg) 62% 40%/330%"></span><b>Low Water</b><span class="t2" style="margin-left:-5px">The Tidelines</span><i style="font-size:13px">&#xE769;</i></div>
+<div class="isl" style="right:327px;gap:0;padding:0 14px 0 8px"><span class="app" style="width:25px;height:25px;background:#5865C9">C</span><span class="app" style="width:25px;height:25px;background:#2E8B6B;margin-left:-8px;outline:2px solid var(--c)">M</span><b style="margin-left:9px">3</b></div>
+<div class="isl" style="right:168px;gap:15px"><i>&#xE701;</i><i>&#xE767;</i><i>&#xE7F6;</i><b>84%</b></div>
+<div class="isl" style="right:10px"><b style="font-size:14px">9:41 PM</b><span class="t2">Sat 26 Dec</span></div>
+
+<div class="pan" id="mu" style="left:28px">
+ <h3>Low Water</h3><p style="font-size:16px;margin-top:9px;opacity:.72;font-weight:600">The Tidelines</p>
+ <div style="position:absolute;right:0;top:158px;width:176px;height:176px;border-radius:26px 0 0 26px;background:url(wall/ember-light.jpg) 62% 40%/330%"></div>
+ <div class="cir" style="position:absolute;left:24px;top:158px;width:106px;height:106px;background:#2A1608;color:#F2B880"><i style="font-size:32px">&#xE769;</i></div>
+ <div style="position:absolute;left:24px;top:280px;display:flex;gap:6px"><div class="cir"><i>&#xE892;</i></div><div class="cir"><i>&#xE893;</i></div></div>
+ <div style="position:absolute;left:24px;right:24px;top:360px"><div style="height:7px;border-radius:4px;background:rgba(42,22,8,.2)"><div style="width:36%;height:7px;border-radius:4px;background:#2A1608"></div></div>
+ <div style="display:flex;justify-content:space-between;font-weight:600;font-size:12px;margin-top:7px"><span>1:16</span><span>-2:17</span></div></div>
+ <div style="position:absolute;left:24px;right:24px;bottom:20px;display:flex;justify-content:space-between;opacity:.8"><i>&#xE8B1;</i><i>&#xE7F6;</i><i>&#xE8EE;</i></div>
+</div>
+
+<div class="pan" style="left:424px;width:360px">
+ <h1><i style="font-size:14px;margin-right:12px">&#xE72B;</i>Sound</h1>
+ <div class="card" style="padding:16px 18px 20px"><div style="display:flex;align-items:baseline;margin-bottom:14px"><span class="t2">Volume</span><b style="margin-left:auto;font:600 30px/1 'Segoe UI Variable Display'">56</b></div><div style="display:flex;align-items:center;gap:14px"><i>&#xE767;</i><div class="sl"><u style="width:56%"></u></div></div></div>
+ <h2>Playing now</h2>
+ <div class="card mini">
+  <div class="row"><span class="app" style="background:#D9703C">T</span><b>Tidelines</b><div class="sl" style="margin-left:auto;max-width:130px"><u style="width:80%"></u></div></div>
+  <div class="row"><span class="app" style="background:#5865C9">C</span><b>Chat</b><div class="sl" style="margin-left:auto;max-width:130px"><u style="width:42%"></u></div></div>
+ </div>
+ <h2>Listen on</h2>
+ <div class="card">
+  <div class="row"><i style="color:var(--a)">&#xE7F5;</i><b>Speakers</b><span class="r ok"><i style="font-size:11px">&#xE73E;</i></span></div>
+  <div class="row"><i>&#xE7F6;</i><span><b>Headphones</b><br><small>72% battery</small></span></div>
+ </div>
+</div>
+
+<div class="pan" style="left:804px;width:360px">
+ <h1>Quick settings</h1>
+ <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center;font-size:12px">
+  <div><div class="cir" style="height:62px;border-radius:20px;background:var(--a);color:var(--on);margin-bottom:6px"><i style="font-size:20px">&#xE701;</i></div>Wi-Fi</div>
+  <div><div class="cir" style="height:62px;border-radius:20px;background:var(--a);color:var(--on);margin-bottom:6px"><i style="font-size:20px">&#xE702;</i></div>Bluetooth</div>
+  <div><div class="cir" style="height:62px;border-radius:20px;background:var(--c);margin-bottom:6px"><i style="font-size:20px">&#xE708;</i></div>Dark mode</div>
+  <div><div class="cir" style="height:62px;border-radius:20px;background:var(--c);margin-bottom:6px"><i style="font-size:20px">&#xE8FC;</i></div>Clean desk</div>
+ </div>
+ <div class="card" style="padding:6px 18px"><div style="display:flex;align-items:center;gap:14px;height:44px"><i>&#xE706;</i><div class="sl"><u style="width:70%"></u></div><b style="width:22px;text-align:right">70</b></div><div style="display:flex;align-items:center;gap:14px;height:44px"><i>&#xE767;</i><div class="sl"><u style="width:56%"></u></div><b style="width:22px;text-align:right">56</b></div></div>
+ <h2>Devices</h2>
+ <div class="card">
+  <div class="row"><i>&#xE7F6;</i><b>Headphones</b><span class="r t2">72%</span></div>
+  <div class="row"><i>&#xE962;</i><b>Mouse</b><span class="r t2">91%</span></div>
+ </div>
+</div>
+
+<div class="pan" style="left:1184px;width:388px">
+ <h1 style="font-size:27px">Saturday 26</h1>
+ <div class="card" style="display:grid;grid-template-columns:repeat(7,1fr);text-align:center;padding:12px 8px;row-gap:7px">
+  <span class="t2">Mo</span><span class="t2">Tu</span><span class="t2">We</span><span class="t2">Th</span><span class="t2">Fr</span><span class="t2">Sa</span><span class="t2">Su</span>
+  <b>21</b><b>22</b><b>23</b><b>24</b><b>25</b><b class="cir" style="background:var(--a);color:var(--on);width:30px;height:30px;margin:-6px auto">26</b><b>27</b></div>
+ <h2>Notifications<span>Clear all</span></h2>
+ <div class="card" style="padding:14px;display:flex;gap:12px"><span class="app" style="background:#5865C9">C</span><span><b>Sam</b><br><span class="t2" style="font-size:13px">See you at six?</span></span><span class="t2" style="margin-left:auto">2 min</span></div>
+ <div class="card" style="padding:14px;display:flex;gap:12px"><span class="app" style="background:#2E8B6B">M</span><span><b>Mail</b><br><span class="t2" style="font-size:13px">Two new messages</span></span><span class="t2" style="margin-left:auto">12 min</span></div>
+ <h2>Sign-in code</h2>
+ <div class="card" style="padding:12px;display:flex;gap:6px;align-items:center"><script>'482913'.split('').forEach((d,n)=>document.write('<b class="cir" style="width:35px;height:48px;border-radius:17px;background:var(--c2);font-size:20px'+(n==3?';margin-left:6px':'')+'">'+d+'</b>'))</script><b style="margin-left:auto;background:var(--a);color:var(--on);border-radius:20px;padding:12px 17px">Copy</b></div>
+</div>
+</body></html>

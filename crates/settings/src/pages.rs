@@ -18,7 +18,7 @@ pub const STEPS: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
-    Go(Page), Dock, Bar, Launcher, ControlCenter, Overview, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, Wallpaper, AllMonitors, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
+    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, Wallpaper, AllMonitors, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
     Files, Engine(Engine), Record, Forget, Startup, StartupApps, TaskbarPage, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
     Field, Activate, Deactivate, CopyKey, Buy, CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens a page of the website. */ Site(&'static str),
 }
@@ -83,7 +83,7 @@ impl Facts<'_> {
             switch("Dock", "Your apps, at an edge of the screen", self.set.dock.enabled, Act::Dock),
             switch("Top bar", "The app in front, what's playing, and status", self.set.bar.enabled, Act::Bar),
             switch("Launcher", "Search for apps and files, and calculate", self.set.launcher.enabled, Act::Launcher),
-            switch("Control Center", "Wi-Fi, Bluetooth, brightness, volume and media", self.set.control_center.enabled, Act::ControlCenter),
+            switch("Control Center", "Wi-Fi, Bluetooth, sound, music and the calendar", self.set.control_center.enabled, Act::ControlCenter),
             switch("Window overview", "All open windows at once. Press Ctrl+Alt+W", self.set.overview.enabled, Act::Overview),
         ]
     }
@@ -141,10 +141,11 @@ impl Facts<'_> {
             }
             Page::Bar => {
                 v.push(Item::Title("Top bar"));
-                v.push(switch("Show what's playing", "Click it to pause or play", s.bar.now_playing, Act::Playing));
+                v.push(switch("Show what's playing", "Click it for the music card", s.bar.now_playing, Act::Playing));
                 v.push(switch("Show on all monitors", "Otherwise only on the main one", s.bar.all_monitors, Act::AllMonitors));
+                if s.control_center.enabled { v.push(switch("Show notifications", "On the bar and below the clock. Windows asks you first. They are never stored or sent", s.control_center.notifications, Act::Notifications)) }
                 v.push(Item::Text("Press Ctrl+Alt+B to use the bar from the keyboard.".into()));
-                if s.control_center.enabled { v.push(Item::Text("Click the network, volume or battery for the Control Center, or press Ctrl+Alt+C.".into())) }
+                if s.control_center.enabled { v.push(Item::Text("Click the network, volume or battery for the Control Center, or press Ctrl+Alt+C. The clock opens the calendar.".into())) }
             }
             Page::Launcher => {
                 v.push(Item::Title("Launcher"));
@@ -252,6 +253,7 @@ pub fn apply(s: &mut Settings, a: Act) -> bool {
         Act::Bar => s.bar.enabled ^= true,
         Act::Launcher => s.launcher.enabled ^= true,
         Act::ControlCenter => s.control_center.enabled ^= true,
+        Act::Notifications => s.control_center.notifications ^= true,
         Act::Overview => s.overview.enabled ^= true,
         Act::Edge(e) => s.dock.edge = e,
         Act::Size(n) => s.dock.size = n,

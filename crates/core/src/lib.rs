@@ -3,6 +3,8 @@
 pub mod apps;
 pub mod attention;
 pub mod calc;
+pub mod calendar;
+pub mod code;
 pub mod crash;
 pub mod edit;
 pub mod fullscreen;
@@ -20,4 +22,5 @@ pub mod settings;
 pub mod shortcut;
 pub mod store;
 pub mod tint;
+pub mod track;
 pub mod wallpaper;

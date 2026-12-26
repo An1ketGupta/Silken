@@ -27,7 +27,8 @@ The [interactive mockup](../mockup/index.html) shows this design in a browser. T
 | Dock icon at full magnification | 1.5x |
 | Dock padding / gap between icons | 8 px / 6 px |
 | Dock distance from the screen edge | 8 px |
-| Top bar height | 32 px, and it reserves 46 px with its margin and shadow |
+| Top bar height | 38 px with fully round ends, and it reserves 52 px with its margin and shadow |
+| Corners | 26 px panels, 22 px dock and launcher, 18 px cards, 20 px square switches |
 | Launcher | 660 px wide, a fifth of the way down the screen, a 64 px search line and 46 px rows |
 | Smallest click target | 28 px |
 
@@ -39,12 +40,14 @@ These belong to **Tide**, the theme of version 1.0. A theme is only values, in `
 
 | Token | Light | Dark |
 |---|---|---|
-| Glass | 19% of the blurred desktop with its colours 2.6 times as strong, on a light base | 15%, 2.4 times as strong, on a dark base |
+| Panels | 8% of the blurred desktop with its colours 2.4 times as strong, on a light base | 8%, 2.2 times as strong, on a dark base |
+| Overview | 19%, 2.6 times as strong | 15%, 2.4 times as strong |
+| Cards on a panel | White | `#1C2228` |
 | Glass border, and the line along the top | `#FFFFFF` at 45% and 95% | `#FFFFFF` at 10% and 24% |
 | Shadow | Falls downwards, `#122130` at 30%; smaller for the bar | Black at 50% |
-| Solid fallback | `#F4F5F7` | `#1C1F24` |
-| Primary text | `#15181D` | `#F4F5F7` |
-| Secondary text | `#474E5B` | `#BCC1CB` |
+| Solid fallback | `#F1F4F5` | `#101419` |
+| Primary text | `#12171B` | `#F5F7F8` |
+| Secondary text | `#4A545D` | `#B5BFC8` |
 | Accent | `#0B7A75` | `#63D4C8` |
 | Wants attention | `#A84800` | `#FFB454` |
 | Selected row | 16% accent, with a small marker | 24% accent, with a small marker |
@@ -53,6 +56,10 @@ The user can choose the Windows accent, the wallpaper's main colour or one of ei
 
 With **Wallpaper**, the glass, the solid panels and the icon tiles take a little of that hue too, without getting lighter or darker. The colour is the hue that most of the picture has. A grey wallpaper has none, so the theme's own stays.
 
+The accent marks what is on or chosen, and the main button. Sliders are in the colour of text.
+
+The music card takes a light paper colour and a dark ink from the cover. A cover without a clear colour, and high contrast, keep the theme's own.
+
 Next to an orange accent, the amber mark would say nothing. It then takes the colour of text.
 
 Text over glass must keep a contrast of at least 4.5:1 on both a white and a black wallpaper. Tests check this over black, white and every pure colour. The light base is what keeps light panels light over a dark window.
@@ -60,7 +67,7 @@ Text over glass must keep a contrast of at least 4.5:1 on both a white and a bla
 ### Type and icons
 
 - **Font:** Segoe UI Variable. It comes with Windows 11, so nothing needs bundling or licensing.
-- **Sizes:** 12 px secondary, 13 px bar and lists, 14 px launcher rows, 20 px launcher input, 22 px page titles.
+- **Sizes:** 12 px secondary, 13 px bar and lists, 14 px launcher rows, 20 px launcher input, 21 to 27 px titles in the display cut, and up to 40 px for the name of a track.
 - **Interface icons:** Segoe Fluent Icons, also included with Windows 11.
 - **App icons:** each app's own icon, brought to the same visual size, on a matching rounded tile. A switch under Appearance removes the tiles. Icons that already fill a square become the tile themselves.
 
@@ -100,9 +107,11 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 
 ### Top bar
 
+Separate groups, 8 px apart:
+
 - **Left:** menu button and active app name.
-- **Centre:** the cover, title and artist, when something is playing.
-- **Right:** network, volume, battery, then date and time.
+- **Centre:** the cover, title and artist, when something is playing. It opens the music card. The button beside it plays and pauses.
+- **Right:** notifications (up to three app icons and a count, only while there are any), then network, volume and battery, then date and time. The clock and the notifications open Today.
 - The bar follows the user's Windows regional format for the clock.
 
 ### Launcher
@@ -116,13 +125,19 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 
 ### Control Center
 
-- **Opens** below the top bar at the right, from the network, volume or battery item, or with `Ctrl+Alt+C`. The same click, Esc or a click elsewhere closes it.
-- **Width:** 360 px. The mockup's 336 px was too narrow for "Not connected" beside the arrow.
-- **Tiles:** Wi-Fi and Bluetooth are switches, with an arrow that opens the matching Windows page. Focus and Night light only open Windows settings. Without Wi-Fi hardware, a Network link takes its place.
-- **Sliders:** brightness, on laptop screens only, and volume. The speaker icon mutes. Arrow keys and the wheel move a slider by 2%.
-- **Media:** cover, title, artist, previous, play or pause, and next, when something is playing.
-- **Footer:** battery and all Windows settings.
-- **Turning it off** is in Settings, under General. The three bar items then open the Windows controls.
+- **One panel at a time**, below whatever opened it: the Control Center from the network, volume or battery item or `Ctrl+Alt+C`, the music card from what's playing, and Today from the clock. The same click, Esc or a click elsewhere closes it.
+- **Width:** 360 px for the Control Center and its pages, 372 px for the music card, 388 px for Today.
+- **Switches:** Wi-Fi, Bluetooth, our own dark look, and showing the desktop. A name with an arrow opens more: Windows' list of networks, or our Bluetooth page. Without Wi-Fi hardware, a Network link takes its place.
+- **Sliders:** brightness, on laptop screens only, and volume. The speaker icon mutes. Arrow keys and the wheel move a slider by 2%. The arrow opens the display page in Windows, or our Sound page.
+- **Media:** cover, title, artist, previous, play or pause, and next, when something is playing. The title opens the music card.
+- **Devices in use** that report a battery, at most two.
+- Focus and Night light only open Windows settings.
+- **Sound page:** volume, a slider for each app that plays, and the speakers and headphones. Only Windows can switch those, so choosing another one opens its page.
+- **Bluetooth page:** the switch, and the paired devices with their state and battery.
+- **Back** or Backspace returns from a page.
+- **Music card:** a large play button, skip, shuffle, repeat, and the position in the track. Dragging it moves the track when the pointer lets go. A player's missing abilities are greyed out or left out.
+- **Today:** the date, the month with today marked, and below it notifications. Until the user turns them on, one card explains what they do. A sign-in code from the last ten minutes gets a card with a Copy button; the copy stays out of the clipboard history. As many notifications are shown as fit the screen, at most six.
+- **Turning it off** is in Settings, under General. The items of the bar then open the Windows controls.
 - A switch shows what Windows reports, never what the click hoped for. While a radio is changing, it says "Turning on" or "Turning off".
 
 ### Window overview

@@ -73,6 +73,8 @@ pub enum Event {
     Hotkey(i32),
     Icon { app: App, size: u32, pixels: Vec<u8>, dressed: bool },
     Status(crate::status::Status),
+    /// The notifications in Windows' list changed.
+    Notes(crate::notes::Notes),
     Startup(crate::startup::Startup),
     /// Answers for the launcher.
     Apps(Vec<App>),

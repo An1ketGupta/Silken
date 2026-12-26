@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
 use windows::Win32::Storage::{EnhancedStorage::*, Packaging::Appx::GetApplicationUserModelId};
-use windows::Win32::System::{Com::{CoTaskMemFree, IDataObject}, Threading::*};
+use windows::Win32::System::{Com::{CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CoCreateInstance, CoTaskMemFree, IDataObject}, Threading::*};
 use windows::Win32::UI::{Input::KeyboardAndMouse::IsWindowEnabled, Shell::{PropertiesSystem::*, *}, WindowsAndMessaging::*};
 use windows::core::*;
 
@@ -129,7 +129,8 @@ impl Known {
     }
 }
 
-fn identify(h: HWND, pid: u32) -> Option<App> {
+/// The program a process runs, and its id if it is a packaged app.
+fn program(pid: u32) -> (Option<String>, Option<String>) {
     let (mut exe, mut aumid) = (None, None);
     unsafe {
         if let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
@@ -139,6 +140,20 @@ fn identify(h: HWND, pid: u32) -> Option<App> {
             if GetApplicationUserModelId(p, &mut n, Some(PWSTR(b.as_mut_ptr()))) == ERROR_SUCCESS { aumid = Some(text(&b)) }
             let _ = CloseHandle(p);
         }
+    }
+    (exe, aumid)
+}
+/// The app a process belongs to.
+pub(crate) fn of_process(pid: u32) -> Option<App> {
+    let (exe, aumid) = program(pid);
+    let named = aumid.as_deref().and_then(|a| item(&format!("shell:AppsFolder\\{a}"))).and_then(|i| display(&i));
+    let name = named.or_else(|| exe.as_deref().and_then(describe))?;
+    Some(App::new(&name, aumid.as_deref(), exe.as_deref()))
+}
+
+fn identify(h: HWND, pid: u32) -> Option<App> {
+    let (mut exe, mut aumid) = program(pid);
+    unsafe {
         // An id set on the window itself wins. Store apps and web apps rely on this.
         if let Ok(s) = SHGetPropertyStoreForWindow::<IPropertyStore>(h) && let Ok(v) = s.GetValue(&PKEY_AppUserModel_ID) {
             let v = v.to_string();
@@ -243,6 +258,9 @@ fn open_with_list(id: &str, files: &[String]) -> Option<()> {
 fn arguments(files: &[String]) -> String {
     files.iter().map(|f| format!("\"{f}{}\"", if f.ends_with('\\') { "\\" } else { "" })).collect::<Vec<_>>().join(" ")
 }
+
+/// Minimises everything, or brings it back.
+pub(crate) fn toggle_desktop() { unsafe { let _ = CoCreateInstance::<_, IShellDispatch4>(&Shell, None, CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER).and_then(|s| s.ToggleDesktop()); } }
 
 fn run(target: &str, args: &str) -> bool {
     let (f, args) = (wide(target), wide(args));

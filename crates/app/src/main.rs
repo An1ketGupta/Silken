@@ -15,12 +15,13 @@
 #![forbid(unsafe_code)]
 
 use bar::Bar;
-use control_center::{ControlCenter, Place};
+use control_center::{ControlCenter, Place, View};
 use dock::Dock;
 use launcher::Launcher;
 use licence::Licence;
 use overview::Overview;
 use platform::shell::{Monitor, Watcher, here, taskbar};
+use platform::notes::{Listener, Notes};
 use platform::status::Watch;
 use platform::window::{ask_for_settings, ask_to_quit, drop_hotkey, hotkey, start, timer};
 use platform::worker::{Job, Worker};
@@ -28,7 +29,7 @@ use platform::{Event, Rect, Result, WinId, clipboard, crash, gfx::Gfx, notice};
 use serde::{Deserialize, Serialize};
 use platform::wallpaper::{self, Ask, Wall};
 use settings::{Known, Page, Start};
-use shell_core::{apps::{App, Handle}, licence::Stand, product, runs::Runs, search::History, settings::{Settings, WALL_ACCENT}, shortcut::Shortcut, store};
+use shell_core::{apps::{App, Handle}, licence::Stand, product, runs::Runs, search::History, settings::{Mode, Settings, WALL_ACCENT}, shortcut::Shortcut, store};
 use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
 use ui::Theme;
 
@@ -139,6 +140,9 @@ struct Shell<'a> {
     g: Rc<Gfx>,
     worker: Worker,
     watch: Watch,
+    listener: Listener,
+    /// The notifications when last seen, for a bar or panel that comes later.
+    notes: Notes,
     control: WinId,
     system: platform::theme::System,
     screens: Vec<Monitor>,
@@ -181,7 +185,11 @@ impl Shell<'_> {
         let Some(main) = self.screens.first().copied() else { return Ok(()) };
         match (&mut self.bar, self.set.bar.enabled) {
             (Some(b), true) => b.update(theme.clone(), self.set.clone(), &self.screens)?,
-            (None, true) => self.bar = Some(Bar::new(self.g.clone(), self.worker.clone(), self.watch.clone(), self.control, theme.clone(), self.set.clone(), &self.screens)?),
+            (None, true) => {
+                let mut b = Bar::new(self.g.clone(), self.worker.clone(), self.watch.clone(), self.control, theme.clone(), self.set.clone(), &self.screens)?;
+                b.handle(&Event::Notes(self.notes.clone()))?;
+                self.bar = Some(b);
+            }
             (_, false) => self.bar = None,
         }
         match (&mut self.dock, self.set.dock.enabled) {
@@ -190,7 +198,7 @@ impl Shell<'_> {
             (_, false) => self.dock = None,
         }
         match (&mut self.panel, self.set.control_center.enabled) {
-            (Some(p), true) => p.update(Theme::new(&self.system, &self.set), &self.screens),
+            (Some(p), true) => p.update(Theme::new(&self.system, &self.set), &self.screens)?,
             (_, false) => self.panel = None,
             // Added once the rest is on screen, like the launcher.
             (None, true) => {}
@@ -225,7 +233,7 @@ impl Shell<'_> {
         if self.locked || self.safe { return Ok(()) }
         self.reserve();
         if self.set.control_center.enabled && self.panel.is_none() {
-            self.panel = Some(ControlCenter::new(self.g.clone(), self.worker.clone(), self.watch.clone(), self.control, Theme::new(&self.system, &self.set)));
+            self.panel = Some(ControlCenter::new(self.g.clone(), self.worker.clone(), self.watch.clone(), self.listener.clone(), self.control, Theme::new(&self.system, &self.set), self.notes.clone()));
         }
         if self.set.overview.enabled && self.overview.is_none() {
             self.overview = Some(Overview::new(self.g.clone(), self.worker.clone(), self.control, Theme::new(&self.system, &self.set), &self.screens));
@@ -236,6 +244,8 @@ impl Shell<'_> {
         }
         Ok(())
     }
+    /// Reads notifications only while the user wants that and something shows them.
+    fn listen(&self) { self.listener.watch(self.set.control_center.listens() && !self.locked && !self.safe) }
     /// What the wallpaper should be: ours in the current look, or the user's own.
     fn wallpaper(&self) -> Ask {
         let on = self.set.wallpaper && !self.locked && !self.safe;
@@ -254,6 +264,7 @@ impl Shell<'_> {
             for (id, _) in FIXED { drop_hotkey(id) }
         }
         self.build()?;
+        self.listen();
         self.taskbar.borrow_mut().hide(self.set.hide_taskbar && !ended && !self.safe);
         self.worker.send(Job::Wallpaper(Some(self.wallpaper())));
         if !ended && !self.safe { fixed_shortcuts(); self.take_shortcut(None) }
@@ -313,10 +324,10 @@ impl Shell<'_> {
         if let Some(b) = &mut self.bar { b.reserve() }
         if let Some(d) = &mut self.dock { d.reserve() }
     }
-    /// Opens the Control Center below the bar, or closes it.
-    fn toggle_panel(&mut self, monitor: Monitor, keyboard: bool, back: Handle, from: Option<i32>) {
+    /// Opens the Control Center or another card below the bar, or closes it.
+    fn toggle_panel(&mut self, view: View, monitor: Monitor, keyboard: bool, back: Handle, from: Option<i32>) {
         let top = if self.bar.is_some() { bar::BELOW } else { 8. };
-        if let Some(p) = &mut self.panel { let r = p.toggle(Place { monitor, top, keyboard, back, from }); self.check("control center", r) }
+        if let Some(p) = &mut self.panel { let r = p.toggle(Place { view, monitor, top, keyboard, back, from }); self.check("control center", r) }
     }
     /// Shows all open windows, or goes back to the one in front.
     fn toggle_overview(&mut self, keyboard: bool) {
@@ -371,8 +382,9 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     step("settings read");
     let g = Rc::new(Gfx::new()?);
     step("graphics ready");
-    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), control: session.id(), system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, window: None, dir: dir.into(), problem: String::new(), taskbar: taskbar.clone(), licence, locked, safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), about: Page::Licence, note };
+    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, window: None, dir: dir.into(), problem: String::new(), taskbar: taskbar.clone(), licence, locked, safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), about: Page::Licence, note };
     s.build()?;
+    if s.set.control_center.listens() { s.listen() }
     step("on screen");
     let _windows = Watcher::new();
     if locked { s.open(Start::Ended)? } else if safe { s.open(Start::Page(Page::General))? } else {
@@ -443,10 +455,25 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 taskbar.borrow_mut().hide(s.set.hide_taskbar && !s.locked && !s.safe);
                 s.reserve();
             }
-            Event::Hotkey(control_center::HOTKEY) => if let Some(m) = s.screens.first().copied() { s.toggle_panel(m, true, platform::apps::front().map_or(0, |f| f.0), None) },
+            Event::Hotkey(control_center::HOTKEY) => if let Some(m) = s.screens.first().copied() { s.toggle_panel(View::Panel, m, true, platform::apps::front().map_or(0, |f| f.0), None) },
+            Event::Notes(n) => s.notes = n.clone(),
+            Event::Timer(bar::TIMER_CLOCK) => s.listener.minute(),
             _ => {}
         }
-        if let Some(p) = &mut s.panel { let done = p.handle(&e); s.check("control center", done) }
+        let (mut wanted, mut show, mut search, mut panel, mut all) = (None, false, false, None, None);
+        if let Some(p) = &mut s.panel {
+            let done = if matches!(e, Event::Timer(bar::TIMER_CLOCK)) { p.minute() } else { p.handle(&e) };
+            for r in p.requests() {
+                let mut n = s.set.clone();
+                match r {
+                    // Back to what Windows uses means following Windows again.
+                    control_center::Request::Dark(on) => n.mode = if on == s.system.dark { Mode::Auto } else if on { Mode::Dark } else { Mode::Light },
+                    control_center::Request::Notes => n.control_center.notifications = true,
+                }
+                wanted = Some(n);
+            }
+            s.check("control center", done)
+        }
         if let Some(o) = &mut s.overview {
             let done = match (&e, &only) {
                 (Event::WindowList(w), Some(t)) => o.handle(&Event::WindowList(w.iter().filter(|w| w.title.starts_with(t)).cloned().collect())),
@@ -454,7 +481,6 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             };
             s.check("overview", done)
         }
-        let (mut wanted, mut show, mut search, mut panel, mut all) = (None, false, false, None, None);
         if matches!(e, Event::Hotkey(overview::HOTKEY)) { all = Some(true) }
         if let Some(b) = &mut s.bar {
             let done = b.handle(&e);
@@ -465,7 +491,10 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     bar::Request::OpenSettings => show = true,
                     bar::Request::OpenLauncher => search = true,
                     bar::Request::OpenOverview => all = Some(false),
-                    bar::Request::ControlCenter { monitor, keyboard, back, from } => panel = Some((monitor, keyboard, back, from)),
+                    bar::Request::Card { card, monitor, keyboard, back, from } => {
+                        let view = match card { bar::Card::ControlCenter => View::Panel, bar::Card::Music => View::Music, bar::Card::Today => View::Today };
+                        panel = Some((view, monitor, keyboard, back, from));
+                    }
                 }
             }
             s.check("bar", done);
@@ -483,7 +512,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             }
             s.check("dock", done);
         }
-        if let Some((monitor, keyboard, back, from)) = panel { s.toggle_panel(monitor, keyboard, back, Some(from)) }
+        if let Some((view, monitor, keyboard, back, from)) = panel { s.toggle_panel(view, monitor, keyboard, back, Some(from)) }
         if let Some(keyboard) = all {
             let began = std::time::Instant::now();
             s.toggle_overview(keyboard);
@@ -521,6 +550,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                         taskbar.borrow_mut().hide(s.set.hide_taskbar);
                         fixed_shortcuts();
                         s.take_shortcut(None);
+                        s.listen();
                         s.worker.send(Job::Wallpaper(Some(s.wallpaper())));
                         rebuild = true;
                     }
@@ -550,6 +580,12 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             if (old.launcher.enabled, &old.launcher.shortcut) != (s.set.launcher.enabled, &s.set.launcher.shortcut) { s.take_shortcut(Some(&old.launcher.shortcut)) }
             rebuild = true;
             s.save("settings.toml", &s.set);
+            match (old.control_center.listens(), s.set.control_center.listens()) {
+                // Windows asks the user, the first time.
+                (false, true) if !s.locked && !s.safe => s.listener.ask(),
+                (true, false) => s.listen(),
+                _ => {}
+            }
             if old.accent != s.set.accent { s.ask_colour() }
             if (old.wallpaper, old.mode) != (s.set.wallpaper, s.set.mode) && (old.wallpaper || s.set.wallpaper) { s.worker.send(Job::Wallpaper(Some(s.wallpaper()))) }
             REPORTS.store(s.set.crash_reports, Ordering::Relaxed);

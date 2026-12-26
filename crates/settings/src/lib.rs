@@ -573,7 +573,7 @@ fn lay_out(g: &Gfx, s: f32, w: f32, h: f32, items: &[Item], setup: bool, step: O
         let (x, right) = (m.x, m.right);
         let inner = right - x;
         match item {
-            Item::Title(t) => { m.say(t, Font::Bold, 22., [x, inner], false, Some(Role::Heading)); m.y += 10. }
+            Item::Title(t) => { m.say(t, Font::Title, 24., [x, inner], false, Some(Role::Heading)); m.y += 10. }
             Item::Text(t) => { m.say(t, Font::Text, NORMAL, [x, inner], true, Some(Role::Label)); m.y += 10. }
             Item::Warning(t) => { m.parts.push(Paint::Warn([x, m.y, 18., 20.])); m.say(t, Font::Text, NORMAL, [x + 26., inner - 26.], false, Some(Role::Label)); m.y += 10. }
             Item::News(t) => { m.say(t, Font::Text, NORMAL, [x, inner], true, Some(Role::Label)); m.y += 10. }
@@ -699,8 +699,8 @@ impl Painting {
             match p {
                 Paint::Card(area) => {
                     let a = px(*area).map(f32::round);
-                    if !t.contrast { c.fill(a, t.radius.medium * s, t.card)? }
-                    outline(c, a, t.radius.medium * s, s.round(), t.line)?
+                    if !t.contrast { c.fill(a, t.radius.card * s, t.card)? }
+                    outline(c, a, t.radius.card * s, s.round(), t.line)?
                 }
                 Paint::Text { text, font, px: size, area, align, second } => c.text(text, *font, size * s, px(*area), *align, if *second { t.text2 } else { t.text })?,
                 Paint::Warn(area) => c.text("\u{E7BA}", Font::Icon, 16. * s, px(*area), Align::Left, t.text)?,

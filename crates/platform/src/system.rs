@@ -4,6 +4,7 @@ use windows::Win32::Globalization::*;
 use windows::Win32::Security::*;
 use windows::Win32::System::{Power::SetSuspendState, Shutdown::*, SystemInformation::GetLocalTime, Threading::*};
 use windows::core::*;
+use shell_core::calendar::Day;
 
 /// Date and time in the user's regional format, and milliseconds until the next minute.
 pub fn clock() -> (String, u32) {
@@ -15,6 +16,23 @@ pub fn clock() -> (String, u32) {
         (format!("{}   {}", crate::text(&d), crate::text(&t)), 60_000 - (now.wSecond as u32 * 1000 + now.wMilliseconds as u32).min(59_999) + 20)
     }
 }
+
+/// Today in the local time zone.
+pub fn today() -> Day { let n = unsafe { GetLocalTime() }; Day { year: n.wYear.into(), month: n.wMonth.into(), day: n.wDay.into() } }
+/// A day as Windows writes it in the user's language. `how` uses Windows' letters, such as "MMMM yyyy".
+pub fn written(d: Day, how: &str) -> String {
+    let t = SYSTEMTIME { wYear: d.year as u16, wMonth: d.month as u16, wDay: d.day as u16, ..Default::default() };
+    let mut b = [0u16; 80];
+    unsafe { GetDateFormatEx(PCWSTR::null(), ENUM_DATE_FORMATS_FLAGS(0), Some(&t), PCWSTR(crate::wide(how).as_ptr()), Some(&mut b), None); }
+    crate::text(&b)
+}
+/// The day a week starts on for the user, where 0 is Monday, and the shortest names of the days from Monday on.
+pub fn week() -> (u32, [String; 7]) {
+    let ask = |what| { let mut b = [0u16; 80]; unsafe { GetLocaleInfoEx(PCWSTR::null(), what, Some(&mut b)); } crate::text(&b) };
+    (ask(LOCALE_IFIRSTDAYOFWEEK).parse().unwrap_or(0), std::array::from_fn(|i| ask(LOCALE_SSHORTESTDAYNAME1 + i as u32)))
+}
+/// Milliseconds since 1970, in universal time.
+pub fn now_ms() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64) }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Power { Lock, Sleep, Restart, ShutDown }

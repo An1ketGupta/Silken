@@ -147,7 +147,7 @@ extern "system" fn surface(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 let key = match VIRTUAL_KEY(w.0 as u16) {
                     // Typed as a character, or Alt+Space for the window's own menu.
                     VK_SPACE if typing || m == WM_SYSKEYDOWN => return DefWindowProcW(h, m, w, l),
-                    VK_BACK if typing => Key::Back,
+                    VK_BACK => Key::Back,
                     VK_DELETE => Key::Delete,
                     VK_A if typing && with.ctrl => Key::SelectAll,
                     VK_C if typing && with.ctrl => Key::Copy,
@@ -285,6 +285,21 @@ pub fn drop_hotkey(id: i32) { unsafe { let _ = UnregisterHotKey(None, id); } }
 mod tests {
     use super::*;
     use crate::events::{run, take};
+
+    #[test]
+    fn backspace_arrives_where_nothing_is_typed() {
+        // Not `start`, which would make another test skip itself.
+        attach();
+        unsafe { RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(surface), hInstance: GetModuleHandleW(None).unwrap().into(), lpszClassName: CLASS, ..Default::default() }); }
+        let win = Surface::new(Kind::Popup, "Key test").unwrap();
+        for typing in [false, true] {
+            win.keys(if typing { Keys::Typing } else { Keys::Moving });
+            unsafe { SendMessageW(win.h, WM_KEYDOWN, Some(WPARAM(VK_BACK.0 as _)), None); }
+            let mut seen = vec![];
+            while let Some(e) = take() { if let Event::Key { key, .. } = e { seen.push(key) } }
+            assert_eq!(seen, [Key::Back], "typing: {typing}");
+        }
+    }
 
     /// Shows a small window for a moment, without the focus. cargo test -p platform flashing -- --ignored
     #[test]

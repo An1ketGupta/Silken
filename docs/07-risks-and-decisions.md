@@ -104,5 +104,14 @@
 | 2026-12-26 | Test builds can run under another name with `SHELL_COPY` | Tests with hidden windows skipped themselves during the 24-hour run. Released builds ignore it | Proposed |
 | 2026-12-26 | Learn from Smooth's ideas, but write our own code | Its program is GPL-3.0, which a paid closed app can't use | Proposed |
 | 2026-12-26 | A dock at the bottom moves up while a hidden Windows taskbar shows itself | Pictures showed the taskbar covering the dock and its attention mark. We follow the taskbar's own movement and don't touch it | Agreed |
+| 2026-12-26 | Panels are almost solid, with clear cards, larger titles and less accent colour. The overview keeps the clearer glass | The user found Refract's look far better than ours | Agreed, look waiting for approval |
+| 2026-12-26 | The Control Center's crate holds every card below the bar: its pages, music and Today | They share layout, drawing, keyboard and screen reader support, and only one is open at a time | Proposed |
+| 2026-12-26 | A second timer, once a second, only while the music card is open and something plays | Players report the position rarely, so the time would stand still | Proposed |
+| 2026-12-26 | Don't switch the sound device or list Wi-Fi networks ourselves | The first has no supported way, the second needs access to the location. Both open Windows' own page | Agreed |
+| 2026-12-26 | Show a Bluetooth device's battery only if it has the standard service | The other way is an undocumented property | Proposed |
+| 2026-12-26 | Notifications are off until the user turns them on, stay in memory, and are never logged | They are private. The privacy page says so | Agreed |
+| 2026-12-26 | Look for sign-in codes with fixed rules on this PC, and copy them without the clipboard history | Nothing may leave the PC, and a code shouldn't stay behind | Proposed |
+| 2026-12-26 | The Dark look switch changes only our pieces | Windows has no supported way for apps to change its own | Proposed |
+| 2026-12-26 | Put a panel somewhere at once with a 1 ms animation if it may still be moving | A value that is simply set during an animation gets lost, so a panel whose contents changed while it opened stayed cut off. Filmed outside the screen in 24 cases | Confirmed by test |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

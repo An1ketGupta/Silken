@@ -1,6 +1,7 @@
 //! Plain text on the clipboard.
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::System::{DataExchange::*, Memory::*, Ole::CF_UNICODETEXT};
+use windows::core::w;
 
 struct Open;
 impl Open {
@@ -11,7 +12,11 @@ impl Open {
 }
 impl Drop for Open { fn drop(&mut self) { unsafe { let _ = CloseClipboard(); } } }
 
-pub fn copy(s: &str) -> bool {
+pub fn copy(s: &str) -> bool { put(s, false) }
+/// For a sign-in code: asks Windows to keep it out of the clipboard history and off other devices.
+pub fn copy_secret(s: &str) -> bool { put(s, true) }
+
+fn put(s: &str, secret: bool) -> bool {
     let (Some(_open), t) = (Open::new(), crate::wide(s)) else { return false };
     unsafe {
         let Ok(m) = GlobalAlloc(GMEM_MOVEABLE, t.len() * 2) else { return false };
@@ -22,6 +27,11 @@ pub fn copy(s: &str) -> bool {
         // Once it is accepted, the memory belongs to Windows.
         let done = EmptyClipboard().is_ok() && SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(m.0))).is_ok();
         if !done { let _ = GlobalFree(Some(m)); }
+        // Both are documented under "Cloud Clipboard and Clipboard History Formats", and hold the number 0.
+        if done && secret { for name in [w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard")] {
+            let Ok(m) = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 4) else { continue };
+            if SetClipboardData(RegisterClipboardFormatW(name), Some(HANDLE(m.0))).is_err() { let _ = GlobalFree(Some(m)); }
+        } }
         done
     }
 }

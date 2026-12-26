@@ -47,6 +47,19 @@ pub fn lean(c: [u8; 3]) -> [f32; 3] {
     p.map(|v| v - grey)
 }
 
+/// Paper and ink for a card in the colour of a picture: a soft form of the colour, and a very dark one that is easy to read on it.
+pub fn poster(c: [u8; 3]) -> [[u8; 3]; 2] {
+    let p = pure(hue(c.map(|v| v as f32 / 255.)).0);
+    // Pure blue is dark and pure yellow is light, so each gets as much white as it needs.
+    let (paper, ink) = ((0..=20).map(|i| p.map(|v| 0.95 * (v + (1. - v) * (0.4 + i as f32 * 0.025)))).find(|c| light(*c) >= 0.52).unwrap_or([0.9; 3]), p.map(|v| 0.03 + v * 0.12));
+    [paper, ink].map(|c| c.map(|v| (v * 255.).round() as u8))
+}
+/// WCAG relative luminance.
+fn light(c: [f32; 3]) -> f32 {
+    let f = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2])
+}
+
 /// Whether two colours have about the same hue, and could be taken for each other. Greys have none.
 pub fn alike(a: [f32; 3], b: [f32; 3]) -> bool {
     let ((x, p, _), (y, q, _)) = (hue(a), hue(b));
@@ -74,6 +87,17 @@ mod tests {
         // A few coloured pixels don't make a colourful picture.
         assert_eq!(main_colour(&picture(&[([90, 90, 90], 500), ([255, 0, 0], 5)])), None);
         assert_eq!(main_colour(&[]), None);
+    }
+    #[test]
+    fn a_card_in_any_colour_is_readable() {
+        for h in 0..36 {
+            let c = pure(h as f32 / 36.).map(|v| (v * 255.) as u8);
+            let [paper, ink] = poster(c).map(|c| c.map(|v| v as f32 / 255.));
+            // The second line is the ink at 75%.
+            let soft = [0, 1, 2].map(|i| ink[i] * 0.75 + paper[i] * 0.25);
+            for i in [ink, soft] { let r = (light(paper) + 0.05) / (light(i) + 0.05); assert!(r >= 4.5, "{c:?}: {r}") }
+            assert!(alike(paper, c.map(|v| v as f32 / 255.)), "{c:?} became {paper:?}");
+        }
     }
     #[test]
     fn knows_similar_colours() {

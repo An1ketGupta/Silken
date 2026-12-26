@@ -5,8 +5,9 @@ mod content;
 use content::{Content, Part, Side, groups};
 use platform::access::{Access, Control, Role};
 use platform::comp::*;
-use platform::gfx::{Align, Font, Gfx, Scene};
+use platform::gfx::{Align, Canvas, Font, Gfx, Scene};
 use platform::shell::{AppBar, Monitor};
+use platform::notes::Notes;
 use platform::status::{Status, Watch};
 use platform::system::{Power, clock, power};
 use platform::window::{Kind, Surface, cancel_timer, timer};
@@ -21,19 +22,28 @@ use ui::{Glass, Menu, Outcome, Row, Sheet, Theme, glass::LOW, paint};
 
 pub const TIMER_CLOCK: usize = 20;
 pub const HOTKEY: i32 = 2;
-const HEIGHT: f32 = 32.;
+const HEIGHT: f32 = 38.;
+/// Room between the end of a group and what is on it.
+const EDGE: f32 = 3.;
 const MARGIN: f32 = 8.;
 const ICON: f32 = 16.;
-const COVER: f32 = 22.;
+const COVER: f32 = 26.;
+/// Icons of apps with notifications, and how far apart they are.
+const FACE: f32 = 20.;
+const OVER: f32 = 13.;
+
+/// What opens below the bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Card { ControlCenter, Music, Today }
 
 pub enum Request {
     Settings(Settings),
     OpenSettings,
     OpenLauncher,
     OpenOverview,
-    /// Open the Control Center, or close it if it is open. `back` is the app that gets the keyboard afterwards.
+    /// Open the Control Center or another card, or close it if it is open. `back` is the app that gets the keyboard afterwards.
     /// `from` is the middle of the button that asked, across the screen.
-    ControlCenter { monitor: Monitor, keyboard: bool, back: Handle, from: i32 },
+    Card { card: Card, monitor: Monitor, keyboard: bool, back: Handle, from: i32 },
     Exit,
 }
 
@@ -43,7 +53,7 @@ pub const BELOW: f32 = 2. * MARGIN + HEIGHT;
 #[derive(Clone)]
 enum Act { Search, Overview, Settings, Dock, AllMonitors, NowPlaying, WindowsSettings, Ask(Power), Do(Power), Exit, Nothing }
 
-struct Button { part: Part, label: String, left: f32, right: f32 }
+struct Button { part: Part, label: String, left: f32, right: f32, /** Only text. */ quiet: bool }
 
 struct Group { side: Side, sheet: Sheet, picture: SpriteVisual, content: Vec<Content>, empty: bool, left: f32, width: f32 }
 
@@ -74,6 +84,7 @@ pub struct Bar {
     set: Settings,
     strips: Vec<Strip>,
     status: Status,
+    notes: Notes,
     clock: String,
     windows: Vec<Window>,
     front: Handle,
@@ -93,7 +104,7 @@ impl Bar {
         watch.show_media(set.bar.now_playing);
         watch.resend();
         worker.send(Job::ListWindows);
-        let mut b = Self { g, worker, watch, control, awake: true, theme, set, strips: vec![], status: Status::default(), clock: String::new(), windows: vec![], front: 0, name: "Desktop".into(), desktop: true, menu: None, menu_on: 0, focus: None, out: vec![] };
+        let mut b = Self { g, worker, watch, control, awake: true, theme, set, strips: vec![], status: Status::default(), notes: Notes::Off, clock: String::new(), windows: vec![], front: 0, name: "Desktop".into(), desktop: true, menu: None, menu_on: 0, focus: None, out: vec![] };
         b.look_ahead();
         b.build(monitors)?;
         Ok(b)
@@ -102,7 +113,7 @@ impl Bar {
 
     pub fn update(&mut self, theme: Theme, set: Settings, monitors: &[Monitor]) -> Result<()> {
         let wanted = if set.bar.all_monitors { monitors.len() } else { 1 };
-        if self.theme == theme && self.set.bar == set.bar && self.strips.len() == wanted && self.strips.iter().zip(monitors).all(|(s, m)| s.monitor.same(m)) { self.set = set; return Ok(()) }
+        if self.theme == theme && self.set.bar == set.bar && self.set.control_center.enabled == set.control_center.enabled && self.strips.len() == wanted && self.strips.iter().zip(monitors).all(|(s, m)| s.monitor.same(m)) { self.set = set; return Ok(()) }
         if set.bar.now_playing != self.set.bar.now_playing { self.watch.show_media(set.bar.now_playing) }
         (self.theme, self.set, self.menu, self.focus) = (theme, set, None, None);
         self.build(monitors)
@@ -136,8 +147,9 @@ impl Bar {
         if self.desktop { self.name = "Desktop".into() }
         // A new window isn't in the list yet; keep the old name until it is.
         else if let Some(w) = self.windows.iter().find(|w| w.handle == self.front) { self.name = w.app.name.clone() }
-        let g = groups(&self.name, &self.status, &self.clock, self.set.bar.now_playing);
-        for s in &mut self.strips { s.draw(&self.g, &self.theme, &g)? }
+        let g = groups(&self.name, &self.status, &self.clock, self.set.bar.now_playing, &self.notes);
+        let cards = self.set.control_center.enabled;
+        for s in &mut self.strips { s.draw(&self.g, &self.theme, &g, cards)? }
         Ok(())
     }
 
@@ -165,6 +177,7 @@ impl Bar {
             // A new window comes to the front before it is visible, so look again now.
             Event::WindowList(w) => { self.windows = w.clone(); self.look_ahead(); return self.draw() }
             Event::Status(s) => { self.status = s.clone(); return self.draw() }
+            Event::Notes(n) => { self.notes = n.clone(); return self.draw() }
             Event::Screens(on) if *on == self.awake => return Ok(()),
             Event::Timer(TIMER_CLOCK) | Event::ClockChanged | Event::Screens(_) => {
                 if let Event::Screens(on) = e { self.awake = *on }
@@ -216,20 +229,21 @@ impl Bar {
     }
 
     fn press(&mut self, strip: usize, button: usize, keyboard: bool) -> Result<()> {
-        if self.set.control_center.enabled && matches!(self.strips[strip].buttons[button].part, Part::Network | Part::Volume | Part::Battery) {
+        let card = match self.strips[strip].buttons[button].part { Part::Network | Part::Volume | Part::Battery => Some(Card::ControlCenter), Part::Playing => Some(Card::Music), Part::Clock | Part::Notes => Some(Card::Today), _ => None };
+        if let Some(card) = card.filter(|_| self.set.control_center.enabled) {
             let (s, b) = (&self.strips[strip], &self.strips[strip].buttons[button]);
-            self.out.push(Request::ControlCenter { monitor: s.monitor, keyboard, back: self.front, from: s.monitor.free.left + ((b.left + b.right) / 2.) as i32 });
+            self.out.push(Request::Card { card, monitor: s.monitor, keyboard, back: self.front, from: s.monitor.free.left + ((b.left + b.right) / 2.) as i32 });
             return Ok(());
         }
         let open = |t: &str| { self.worker.send(Job::Open(t.into())); Ok(()) };
         match self.strips[strip].buttons[button].part {
             Part::Menu => self.main_menu(strip, keyboard),
-            Part::Playing => { self.watch.toggle_play(); Ok(()) }
+            Part::Play => { self.watch.toggle_play(); Ok(()) }
             Part::Network => open("ms-availablenetworks:"),
             Part::Volume => open("ms-settings:sound"),
             Part::Battery => open("ms-settings:powersleep"),
-            Part::Clock => open("ms-actioncenter:"),
-            Part::Name => Ok(()),
+            Part::Clock | Part::Notes => open("ms-actioncenter:"),
+            Part::Name | Part::Playing => Ok(()),
         }
     }
 
@@ -290,8 +304,8 @@ impl Strip {
         let glow = g.comp.CreateSpriteVisual()?;
         glow.SetIsVisible(false)?;
         let mut groups = vec![];
-        for side in [Side::Left, Side::Middle, Side::Right] {
-            let radius = t.radius.medium * monitor.scale;
+        for side in [Side::Left, Side::Middle, Side::Notes, Side::Status, Side::Clock] {
+            let radius = HEIGHT / 2. * monitor.scale;
             let sheet = Sheet::new(g, Glass::low(g, t, radius, monitor.scale)?, radius)?;
             let picture = g.comp.CreateSpriteVisual()?;
             sheet.on.Children()?.InsertAtTop(&picture)?;
@@ -318,71 +332,47 @@ impl Strip {
         let (x, y, s) = (x as f32, y as f32, self.monitor.scale);
         // The strip above the groups counts too, so throwing the pointer at the screen edge works.
         if y > (MARGIN + HEIGHT) * s { return None }
-        self.buttons.iter().position(|b| x >= b.left && x < b.right && b.part != Part::Name)
+        self.buttons.iter().position(|b| x >= b.left && x < b.right && !b.quiet)
     }
 
     /// Redraws only the groups whose content changed.
-    fn draw(&mut self, g: &Gfx, t: &Theme, all: &[(Side, Vec<Content>)]) -> Result<()> {
+    fn draw(&mut self, g: &Gfx, t: &Theme, all: &[(Side, Vec<Content>)], cards: bool) -> Result<()> {
         let s = self.monitor.scale;
         let full = self.monitor.free.width() as f32;
-        let mut changed = false;
-        for group in &mut self.groups {
-            let empty = vec![];
-            let want = all.iter().find(|a| a.0 == group.side).map_or(&empty, |a| &a.1);
-            if *want == group.content { continue }
-            changed = true;
+        let none = vec![];
+        let wanted: Vec<&Vec<Content>> = self.groups.iter().map(|g| all.iter().find(|a| a.0 == g.side).map_or(&none, |a| &a.1)).collect();
+        if self.groups.iter().zip(&wanted).all(|(g, w)| g.content == **w) { return Ok(()) }
+        // From the right end inwards.
+        let mut end = full - MARGIN * s;
+        for (group, want) in self.groups.iter_mut().zip(wanted).rev() {
+            let width = if want.is_empty() { 0. } else { (want.iter().map(|c| c.width(g, t.size.body * s, s)).sum::<f32>() + 2. * EDGE * s).ceil() };
+            let left = match group.side { Side::Left => MARGIN * s, Side::Middle => ((full - width) / 2.).round(), _ => end - width };
+            if !matches!(group.side, Side::Left | Side::Middle) && width > 0. { end = left - MARGIN * s }
+            let (same, still) = (group.content == *want, (group.left, group.width) == (left, width));
+            if same && still { continue }
             group.content = want.clone();
+            (group.left, group.width) = (left, width);
             group.sheet.glass.root.SetIsVisible(!want.is_empty())?;
             let seen = !std::mem::replace(&mut group.empty, want.is_empty());
-            group.width = (want.iter().map(|c| c.width(g, t.size.body * s, s)).sum::<f32>() + 6. * s).ceil();
-            group.left = match group.side { Side::Left => MARGIN * s, Side::Middle => ((full - group.width) / 2.).round(), Side::Right => full - MARGIN * s - group.width };
+            if want.is_empty() { continue }
             let (w, h) = (group.width, HEIGHT * s);
             // Words change at once, and the glass follows. A group that just appeared has nothing to follow from.
             group.sheet.travel(g, [group.left, MARGIN * s, w, h], t.springs.place, seen && t.animate)?;
+            if same { continue }
             group.picture.SetSize(v2(w, h))?;
-            group.picture.SetBrush(&g.draw(w, h, |c| {
-                let mut x = 3. * s;
-                for p in want {
-                    let wide = p.width(g, t.size.body * s, s);
-                    let mut at = x + Content::PAD * s;
-                    if p.part == Part::Menu {
-                        for row in [-3.5, 3.5] {
-                            let wave: Vec<[f32; 2]> = (0..=24).map(|i| { let u = i as f32 / 24.; [at + (1. + u * 15.) * s, h / 2. + (row - 2. * (u * std::f32::consts::TAU * 1.5).sin()) * s] }).collect();
-                            c.line(&wave, 1.7 * s, t.text)?;
-                        }
-                    }
-                    let playing = p.part == Part::Playing;
-                    if let Some(cover) = &p.cover {
-                        let d = (COVER * s).round();
-                        let left = x + 2. * s;
-                        c.picture(&cover.pixels, cover.size, [left.round(), ((h - d) / 2.).round(), d], t.radius.small * 0.75 * s)?;
-                        at = left + d + 7. * s;
-                    }
-                    if !p.icon.is_empty() && !playing {
-                        c.text(p.icon, Font::Icon, ICON * s, [at, 0., (ICON + 2.) * s, h], Align::Center, t.text)?;
-                        at += (ICON + 2. + if p.text.is_empty() { 0. } else { 6. }) * s;
-                    }
-                    let ((one, two), (a, b), px) = (p.fonts(), p.texts(g, t.size.body * s, s), t.size.body * s);
-                    if a > 0. { c.text(&p.text, one, px, [at, 0., a + 1., h], Align::Left, t.text)?; at += a + Content::BETWEEN * s }
-                    if b > 0. { c.text(&p.aside, two, px, [at, 0., b + 1., h], Align::Left, if playing { t.text2 } else { t.text })? }
-                    if playing { c.text(p.icon, Font::Icon, (ICON - 3.) * s, [x + wide - (Content::PAD + ICON + 2.) * s, 0., (ICON + 2.) * s, h], Align::Center, t.text)? }
-                    x += wide;
-                }
-                Ok(())
-            })?)?;
+            group.picture.SetBrush(&g.draw(w, h, |c| write(g, t, c, want, h, s))?)?;
         }
-        if !changed { return Ok(()) }
-        // On a narrow screen the middle group gives way to the other two.
+        // On a narrow screen the middle group gives way to the others.
         let gap = MARGIN * s;
-        let (l, m, r) = (&self.groups[0], &self.groups[1], &self.groups[2]);
-        let roomy = content::fits(l.left + l.width, (m.left, m.width), r.left, gap);
+        let (l, m) = (&self.groups[0], &self.groups[1]);
+        let roomy = content::fits(l.left + l.width, (m.left, m.width), end + gap, gap);
         m.sheet.glass.root.SetIsVisible(roomy && !m.content.is_empty())?;
         self.buttons.clear();
         for group in self.groups.iter().filter(|g| roomy || g.side != Side::Middle) {
-            let mut x = group.left + 3. * s;
+            let mut x = group.left + EDGE * s;
             for c in &group.content {
                 let w = c.width(g, t.size.body * s, s);
-                self.buttons.push(Button { part: c.part, label: c.label.clone(), left: x, right: x + w });
+                self.buttons.push(Button { part: c.part, label: c.label.clone(), left: x, right: x + w, quiet: c.part == Part::Name || c.part == Part::Playing && !cards });
                 x += w;
             }
         }
@@ -396,7 +386,7 @@ impl Strip {
     fn tell(&mut self) {
         let s = self.monitor.scale;
         let c: Vec<_> = self.buttons.iter().enumerate().map(|(i, b)| Control::new(
-            i as u64 + 1, b.label.clone(), if b.part == Part::Name { Role::Label } else { Role::Button },
+            i as u64 + 1, b.label.clone(), if b.quiet { Role::Label } else { Role::Button },
             Rect::new(b.left as i32, (MARGIN * s) as i32, b.right as i32, ((MARGIN + HEIGHT) * s) as i32),
         )).collect();
         self.access.set("Top bar", Role::Toolbar, &c, self.lit.map_or(0, |i| i as u64 + 1));
@@ -414,11 +404,11 @@ impl Strip {
         self.glow.SetIsVisible(to.is_some())?;
         if let Some(b) = to.map(|i| &self.buttons[i]) {
             let s = self.monitor.scale;
-            let (w, h) = (b.right - b.left, (HEIGHT - 6.) * s);
-            self.glow.SetOffset(v3(b.left, (MARGIN + 3.) * s))?;
+            let (w, h) = (b.right - b.left, (HEIGHT - 2. * EDGE) * s);
+            self.glow.SetOffset(v3(b.left, (MARGIN + EDGE) * s))?;
             self.glow.SetSize(v2(w, h))?;
             self.glow.SetBrush(&g.draw(w, h, |c| {
-                let (all, r) = ([0., 0., w, h], (t.radius.medium - 3.) * s);
+                let (all, r) = ([0., 0., w, h], h / 2.);
                 if keyboard { paint::ring(c, t, all, r, s) } else { paint::lit(c, t, all, r, self.pressed.is_some(), s) }
             })?)?;
         }
@@ -426,3 +416,89 @@ impl Strip {
     }
 }
 impl Drop for Strip { fn drop(&mut self) { let _ = self.scene.root.Children().and_then(|c| c.RemoveAll()); } }
+
+/// Everything on one group.
+fn write(g: &Gfx, t: &Theme, c: &Canvas, want: &[Content], h: f32, s: f32) -> Result<()> {
+    let mut x = EDGE * s;
+    for p in want {
+        let wide = p.width(g, t.size.body * s, s);
+        let mut at = x + Content::PAD * s;
+        if p.part == Part::Menu {
+            for row in [-3.5, 3.5] {
+                let wave: Vec<[f32; 2]> = (0..=24).map(|i| { let u = i as f32 / 24.; [at + (1. + u * 15.) * s, h / 2. + (row - 2. * (u * std::f32::consts::TAU * 1.5).sin()) * s] }).collect();
+                c.line(&wave, 1.7 * s, t.text)?;
+            }
+        }
+        let playing = p.part == Part::Playing;
+        if let Some(cover) = &p.cover {
+            let d = (COVER * s).round();
+            let left = x + 3. * s;
+            c.picture(&cover.pixels, cover.size, [left.round(), ((h - d) / 2.).round(), d], d / 2.)?;
+            at = left + d + 7. * s - 2. * s;
+        }
+        if !p.faces.is_empty() {
+            let d = (FACE * s).round();
+            // The newest is on top.
+            for (n, face) in p.faces.iter().enumerate().rev() {
+                let (l, top) = ((at + n as f32 * OVER * s).round(), ((h - d) / 2.).round());
+                match face { Some(f) => c.picture(&f.pixels, f.size, [l, top, d], t.radius.small * 0.7 * s)?, None => c.fill([l, top, d, d], d / 2., t.accent)? }
+            }
+            at += (FACE + OVER * (p.faces.len() - 1) as f32 + 6.) * s;
+        }
+        if !p.icon.is_empty() {
+            c.text(p.icon, Font::Icon, ICON * s, [at, 0., (ICON + 2.) * s, h], Align::Center, t.text)?;
+            at += (ICON + 2. + if p.text.is_empty() { 0. } else { 6. }) * s;
+        }
+        let ((one, two), (a, b), px) = (p.fonts(), p.texts(g, t.size.body * s, s), t.size.body * s);
+        if a > 0. { c.text(&p.text, one, px, [at, 0., a + 1., h], Align::Left, if p.part == Part::Clock { t.text2 } else { t.text })?; at += a + Content::BETWEEN * s }
+        if b > 0. { c.text(&p.aside, two, px, [at, 0., b + 1., h], Align::Left, if playing { t.text2 } else { t.text })? }
+        x += wide;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use platform::notes::Note;
+    use platform::status::{Battery, Cover, Media, Network, Volume};
+    use platform::theme::System;
+    use std::sync::Arc;
+
+    /// Draws the bar into `target/pictures`, without a window: cargo test -p bar pictures -- --ignored
+    #[test]
+    #[ignore = "makes pictures to look at"]
+    fn pictures() {
+        let _session = platform::window::start().unwrap().expect("another copy is running");
+        let (g, s, wide) = (Gfx::new().unwrap(), 1.5, 1280.);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+        std::fs::create_dir_all(&dir).unwrap();
+        let plain = |c: [u8; 3]| Arc::new(Cover { size: 64, pixels: [c[0], c[1], c[2], 255].repeat(64 * 64) });
+        let note = |app: &str, c| Note { id: 0, app: shell_core::apps::App::new(app, None, None), icon: Some(plain(c)), title: String::new(), text: String::new(), at: 0, code: None };
+        let notes = Notes::On(vec![note("Mail", [200, 120, 40]), note("Chat", [90, 180, 60]), note("News", [60, 60, 210])]);
+        let status = Status {
+            network: Network::Wifi { bars: 4 }, volume: Some(Volume { percent: 38, muted: false }), battery: Some(Battery { percent: 79, plugged_in: false }),
+            media: Some(Media { title: "Low Water".into(), artist: "The Tidelines".into(), playing: true, cover: Some(plain([40, 70, 214])), ..Default::default() }), ..Default::default()
+        };
+        for dark in [true, false] {
+            let t = Theme::new(&System { dark, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None }, &Settings::default());
+            let all = groups("Notes", &status, "Sat 26 Dec   9:41", true, &notes);
+            let (w, h) = ((wide * s) as u32, (BELOW * s) as u32);
+            let px = g.pixels(w, h, |c| {
+                c.fill([0., 0., w as f32, h as f32], 0., [0.3, 0.45, 0.5, 1.])?;
+                let mut end = w as f32 - MARGIN * s;
+                for (side, want) in all.iter().rev() {
+                    let width = want.iter().map(|c| c.width(&g, t.size.body * s, s)).sum::<f32>() + 2. * EDGE * s;
+                    let left = match side { Side::Left => MARGIN * s, Side::Middle => (w as f32 - width) / 2., _ => { end -= width + MARGIN * s; end + MARGIN * s } };
+                    c.fill([left, MARGIN * s, width, HEIGHT * s], HEIGHT / 2. * s, t.solid)?;
+                    c.at([left.round(), MARGIN * s], |c| write(&g, &t, c, want, HEIGHT * s, s))?;
+                }
+                Ok(())
+            }).unwrap();
+            let mut f = b"BM".to_vec();
+            for v in [54 + px.len() as u32, 0, 54, 40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend(v.to_le_bytes()) }
+            f.extend(px);
+            std::fs::write(dir.join(format!("Bar-{}.bmp", if dark { "dark" } else { "light" })), f).unwrap();
+        }
+    }
+}

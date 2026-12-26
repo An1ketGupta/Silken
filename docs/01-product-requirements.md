@@ -65,10 +65,11 @@ Everything after 1.0 is a free update for people who bought it.
 | B1 | Show the active app's name, and the clock and date | Must |
 | B2 | Show battery, network and volume status | Must |
 | B3 | Reserve its own space so maximised windows don't cover it | Must |
-| B4 | Clicking a status item opens our Control Center, or the matching Windows control if Control Center is turned off | Must |
+| B4 | Clicking a status item opens our Control Center, the clock our calendar, and what's playing our music card. With the Control Center turned off, the matching Windows control opens instead | Must |
 | B5 | Menu with Settings, Lock, Sleep, Restart, Shut down and Exit | Must |
 | B6 | Show on the main monitor or on all monitors | Must |
 | B7 | Show the current track with play and pause | Should |
+| B8 | Show which apps have notifications, if the user allows it | Should |
 
 ### Launcher
 
@@ -104,6 +105,10 @@ All of these are "Must" for the release shown.
 |---|---|---|
 | C1 | Control Center: volume, laptop screen brightness, Wi-Fi, Bluetooth and media controls | 1.0 |
 | C2 | Links to the Windows settings page for anything without a supported API, such as night light and focus | 1.0 |
+| C3 | Volume of each app that plays sound, the sound devices, and the paired Bluetooth devices with their battery where Windows reports it | 1.0 |
+| C4 | Music card in the colours of the cover: play, skip, move within the track, shuffle and repeat, as far as the player allows | 1.0 |
+| C5 | Month calendar | 1.0 |
+| C6 | Read, open, dismiss and clear notifications, and copy a sign-in code with one click. Off until the user turns it on | 1.0 |
 | O1 | Overview: all open windows as live previews; click to switch, with keyboard support | 1.0 |
 | O2 | Close a window from the overview | 1.0 |
 | P1 | Preview the file selected in File Explorer with a shortcut: images, text, PDF, audio and video | 1.3 |
@@ -128,6 +133,8 @@ All of these are "Must" for the release shown.
 | **Plugins, and themes that contain code** | Large security and support burden. Themes made only of colours and other values are planned for 1.1 |
 | **Windows 10** | Different visuals and double the testing |
 | **Copies of Apple's icons, fonts, wallpapers or names** | Legal risk |
+| **Switching the speakers or headphones in use** | Windows has no supported way for apps. We show them and open its page |
+| **A list of Wi-Fi networks** | Windows only gives it to apps that may read the location. We open its own list |
 | **Managing third-party tray icons** | No supported API. The taskbar still shows them when revealed |
 
 ## Success measures

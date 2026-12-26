@@ -1,7 +1,7 @@
 //! A glass panel that can grow out of the place it was opened from, or change its shape.
 use crate::glass::{Glass, rounded};
 use crate::look::Spring;
-use crate::motion::{fade, fade_later, follow, spring, v2};
+use crate::motion::{fade, fade_later, follow, jump, spring, v2};
 use crate::theme::Theme;
 use platform::comp::*;
 use platform::gfx::Gfx;
@@ -19,6 +19,8 @@ pub struct Sheet {
     /// Windows doesn't tell capital letters in these names from small ones.
     p: CompositionPropertySet,
     area: Cell<Option<Area>>,
+    /// It has been animated, and may still be moving.
+    moved: Cell<bool>,
     radius: f32,
 }
 
@@ -47,7 +49,7 @@ impl Sheet {
         follow(c, &on, "Offset", "Vector3(p.tox - Round(p.x), p.toy - Round(p.y), 0)", &[("p", &props)], &[])?;
         cut.Children()?.InsertAtTop(&on)?;
         glass.root.Children()?.InsertAtTop(&cut)?;
-        Ok(Self { glass, on, p, area: Cell::new(None), radius })
+        Ok(Self { glass, on, p, area: Cell::new(None), moved: Cell::new(false), radius })
     }
 
     /// Puts the panel somewhere at once.
@@ -61,7 +63,8 @@ impl Sheet {
         self.go(g, a, s, animate && was.is_some())
     }
     fn go(&self, g: &Gfx, a: Area, s: Spring, animate: bool) -> Result<()> {
-        for (n, to) in ["x", "y", "w", "h"].into_iter().zip(a) { spring(&g.comp, &self.p, n, to, s, animate)? }
+        let moved = self.moved.replace(self.moved.get() || animate);
+        for (n, to) in ["x", "y", "w", "h"].into_iter().zip(a) { if moved && !animate { jump(&g.comp, &self.p, n, to)? } else { spring(&g.comp, &self.p, n, to, s, animate)? } }
         Ok(())
     }
 

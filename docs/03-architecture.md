@@ -85,6 +85,11 @@ Magnified icons need empty space above the dock, and that space must not swallow
 | Network status | Network List Manager | Sends change events |
 | Now playing | `GlobalSystemMediaTransportControlsSessionManager` | Check the package capability |
 | Wi-Fi and Bluetooth switches | `Windows.Devices.Radios` | Sends change events. Needs the `radios` package capability |
+| Volume of each app | Core Audio sessions | Sends change events. Watched only while the Sound page is open |
+| Sound devices | Core Audio endpoints | Can be listed and watched, but there is no supported way to switch between them |
+| Paired Bluetooth devices | `DeviceInformation` with the filters that `BluetoothDevice` and `BluetoothLEDevice` make | 0.1 s. A filter of our own that asks for both kinds at once searches the air for 30 s |
+| Battery of a Bluetooth device | The standard battery service of low energy devices | Many headphones report theirs only in ways Windows doesn't document. They show no number |
+| Notifications | `UserNotificationListener` | The user allows it in Windows. Needs the `userNotificationListener` package capability. Outside a package its change event fails with "element not found", so we then look once a minute with the clock, and when Today opens |
 | Laptop brightness | WMI brightness methods | Sends change events. Laptop screens only; external monitors are out of scope. A change made about 15 ms after another can be lost although Windows reports success, so we read it back and repeat it |
 | Fullscreen detection | AppBar notifications and foreground window size | Test with games |
 | Accessibility | UI Automation through the AccessKit crate | **(prove in M0)** |
@@ -160,7 +165,7 @@ Measured on a PC with 8 GB of memory and integrated graphics, using a release bu
 
 How we meet them:
 
-- React to events. The only regular timer is the clock, once a minute.
+- React to events. The only regular timer is the clock, once a minute. While the music card is open and something plays, one more moves the time each second.
 - Decode icons at the size shown, in a cache with a fixed limit.
 - Load Settings and other panels on demand, and free them after closing.
 - Stop all drawing while hidden or behind a fullscreen app. The clock stops while the screens are off, which also covers a locked PC.

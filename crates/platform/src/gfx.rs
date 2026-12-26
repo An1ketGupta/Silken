@@ -16,7 +16,7 @@ pub type Rgba = [f32; 4];
 fn color(c: Rgba) -> D2D1_COLOR_F { D2D1_COLOR_F { r: c[0], g: c[1], b: c[2], a: c[3] } }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Font { Text, Bold, Icon }
+pub enum Font { Text, Bold, /** Large text: titles and big numbers. */ Title, Icon }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Align { Left, Center, Right }
 
@@ -25,6 +25,7 @@ pub struct Scene { pub root: ContainerVisual, _target: DesktopWindowTarget }
 pub struct Gfx {
     pub comp: Compositor,
     device: CompositionGraphicsDevice,
+    d2d: ID2D1Device,
     d3d: ID3D11DeviceContext,
     write: IDWriteFactory,
     formats: RefCell<HashMap<(Font, u32), IDWriteTextFormat>>,
@@ -40,7 +41,7 @@ impl Gfx {
             let d3d = d3d.ok_or(Error::from_hresult(HRESULT(-1)))?;
             let d2d = factory.CreateDevice(&d3d.cast::<IDXGIDevice>()?)?;
             let device = comp.cast::<ICompositorInterop>()?.CreateGraphicsDevice(&d2d)?;
-            Ok(Self { comp, device, d3d: d3d.GetImmediateContext()?, write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, formats: Default::default() })
+            Ok(Self { comp, device, d2d, d3d: d3d.GetImmediateContext()?, write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, formats: Default::default() })
         }
     }
 
@@ -109,8 +110,8 @@ impl Gfx {
     fn format(&self, font: Font, px: f32) -> Result<IDWriteTextFormat> {
         let key = (font, (px * 4.) as u32);
         if let Some(f) = self.formats.borrow().get(&key) { return Ok(f.clone()) }
-        let family = if font == Font::Icon { w!("Segoe Fluent Icons") } else { w!("Segoe UI Variable Text") };
-        let weight = if font == Font::Bold { DWRITE_FONT_WEIGHT_SEMI_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL };
+        let family = match font { Font::Icon => w!("Segoe Fluent Icons"), Font::Title => w!("Segoe UI Variable Display"), _ => w!("Segoe UI Variable Text") };
+        let weight = if matches!(font, Font::Bold | Font::Title) { DWRITE_FONT_WEIGHT_SEMI_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL };
         unsafe {
             let f = self.write.CreateTextFormat(family, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, w!("en-us"))?;
             f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
@@ -139,6 +140,28 @@ impl Gfx {
         let mut n = 0;
         s.char_indices().find(|(_, c)| { let here = n >= units; n += c.len_utf16() as u32; here }).map_or(s.len(), |x| x.0)
     }
+    /// Draws without a window, and gives back premultiplied BGRA pixels. For looking at our own pictures in tests.
+    pub fn pixels(&self, w: u32, h: u32, f: impl FnOnce(&Canvas) -> Result<()>) -> Result<Vec<u8>> {
+        unsafe {
+            let dc = self.d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+            let format = D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED };
+            let make = |options| dc.CreateBitmap(D2D_SIZE_U { width: w, height: h }, None, 0, &D2D1_BITMAP_PROPERTIES1 { pixelFormat: format, dpiX: 96., dpiY: 96., bitmapOptions: options, ..Default::default() });
+            let (drawn, read) = (make(D2D1_BITMAP_OPTIONS_TARGET)?, make(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW)?);
+            dc.SetTarget(&drawn);
+            dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            dc.BeginDraw();
+            dc.Clear(Some(&color([0.; 4])));
+            let done = f(&Canvas { dc: dc.clone(), gfx: self });
+            dc.EndDraw(None, None)?;
+            done?;
+            read.CopyFromBitmap(None, &drawn, None)?;
+            let m = read.Map(D2D1_MAP_OPTIONS_READ)?;
+            let v = (0..h).flat_map(|y| std::slice::from_raw_parts(m.bits.add((y * m.pitch) as usize), w as usize * 4).to_vec()).collect();
+            read.Unmap()?;
+            Ok(v)
+        }
+    }
+
     pub fn text_width(&self, s: &str, font: Font, px: f32) -> f32 {
         let mut m = DWRITE_TEXT_METRICS::default();
         match self.layout(s, font, px, 10_000., 100.) { Ok(l) if unsafe { l.GetMetrics(&mut m) }.is_ok() => m.widthIncludingTrailingWhitespace.ceil(), _ => 0. }
@@ -148,6 +171,17 @@ impl Gfx {
 pub struct Canvas<'a> { dc: ID2D1DeviceContext, gfx: &'a Gfx }
 
 impl Canvas<'_> {
+    /// Draws something else with its corner at a point.
+    pub fn at(&self, [x, y]: [f32; 2], f: impl FnOnce(&Self) -> Result<()>) -> Result<()> {
+        unsafe {
+            let mut old = Matrix3x2::default();
+            self.dc.GetTransform(&mut old);
+            self.dc.SetTransform(&(Matrix3x2::translation(x, y) * old));
+            let done = f(self);
+            self.dc.SetTransform(&old);
+            done
+        }
+    }
     fn brush(&self, c: Rgba) -> Result<ID2D1SolidColorBrush> { unsafe { self.dc.cast::<ID2D1RenderTarget>()?.CreateSolidColorBrush(&color(c), None) } }
     fn shape([x, y, w, h]: [f32; 4], r: f32) -> D2D1_ROUNDED_RECT { D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h }, radiusX: r, radiusY: r } }
     pub fn fill(&self, area: [f32; 4], radius: f32, c: Rgba) -> Result<()> {
@@ -165,15 +199,23 @@ impl Canvas<'_> {
         let pixels = if n == from { pixels } else { own = shell_core::pixels::resize(pixels, from as usize, n as usize); &own };
         self.photo(pixels, (n, n), [x, y], radius)
     }
+    /// A square picture, resized to `[left, top, size]`, of which only `area` is shown, with round corners.
+    pub fn part(&self, pixels: &[u8], from: u32, [x, y, size]: [f32; 3], area: [f32; 4], radius: f32) -> Result<()> {
+        let n = size.round().max(1.) as u32;
+        let own;
+        let pixels = if n == from { pixels } else { own = shell_core::pixels::resize(pixels, from as usize, n as usize); &own };
+        self.shaped(pixels, (n, n), [x, y], area, radius)
+    }
     /// A picture in its own size, `w` x `h` pixels, with round corners.
-    pub fn photo(&self, pixels: &[u8], (w, h): (u32, u32), [x, y]: [f32; 2], radius: f32) -> Result<()> {
+    pub fn photo(&self, pixels: &[u8], (w, h): (u32, u32), [x, y]: [f32; 2], radius: f32) -> Result<()> { self.shaped(pixels, (w, h), [x, y], [x, y, w as f32, h as f32], radius) }
+    fn shaped(&self, pixels: &[u8], (w, h): (u32, u32), [x, y]: [f32; 2], area: [f32; 4], radius: f32) -> Result<()> {
         unsafe {
             let target: ID2D1RenderTarget = self.dc.cast()?;
             let p = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96., dpiY: 96. };
             let b = target.CreateBitmap(D2D_SIZE_U { width: w, height: h }, Some(pixels.as_ptr() as _), w * 4, &p)?;
             let brush = target.CreateBitmapBrush(&b, None, None)?;
             brush.SetTransform(&Matrix3x2::translation(x, y));
-            self.dc.FillRoundedRectangle(&Self::shape([x, y, w as f32, h as f32], radius), &brush);
+            self.dc.FillRoundedRectangle(&Self::shape(area, radius), &brush);
         }
         Ok(())
     }
@@ -200,6 +242,16 @@ impl Canvas<'_> {
         let l = self.gfx.layout(s, font, px, w, h)?;
         unsafe {
             l.SetTextAlignment(match align { Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING, Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER, Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING })?;
+            self.dc.DrawTextLayout(Vector2 { X: x, Y: y }, &l, &self.brush(c)?, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+        Ok(())
+    }
+    /// Text that goes on in the next line, from the top of the area. What doesn't fit ends in dots.
+    pub fn paragraph(&self, s: &str, font: Font, px: f32, [x, y, w, h]: [f32; 4], c: Rgba) -> Result<()> {
+        let l = self.gfx.layout(s, font, px, w, h)?;
+        unsafe {
+            l.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
+            l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR)?;
             self.dc.DrawTextLayout(Vector2 { X: x, Y: y }, &l, &self.brush(c)?, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         Ok(())

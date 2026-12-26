@@ -10,4 +10,5 @@ accesskit.workspace = true
 accesskit_windows = "0.35"
 windows.workspace = true
 windows-core.workspace = true
+windows-collections.workspace = true
 windows-numerics.workspace = true

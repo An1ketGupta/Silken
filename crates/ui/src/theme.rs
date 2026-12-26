@@ -10,6 +10,7 @@ pub struct Theme {
     pub dark: bool,
     pub glass: bool,
     pub mix: Mix,
+    pub veil: Mix,
     pub edge: Rgba,
     pub shine: Rgba,
     pub solid: Rgba,
@@ -62,8 +63,8 @@ const STAND_OUT_ON_GLASS: f32 = 3.;
 /// Black, white and every fully saturated colour: the worst a wallpaper can be.
 fn corners() -> impl Iterator<Item = [f32; 3]> { (0..8).map(|i| [0, 1, 2].map(|b| (i >> b & 1) as f32)) }
 /// The same colour, made lighter or darker until it stands out.
-fn fit(accent: Rgba, panel: Rgba, mix: &Mix, dark: bool) -> Rgba {
-    let glass: Vec<Rgba> = corners().map(|c| mix.over(c)).collect();
+fn fit(accent: Rgba, panel: Rgba, mixes: [&Mix; 2], card: Rgba, dark: bool) -> Rgba {
+    let glass: Vec<Rgba> = corners().flat_map(|c| mixes.map(|m| m.over(c))).chain([card]).collect();
     let to = if dark { [1.; 4] } else { [0., 0., 0., 1.] };
     (0..=20).map(|i| blend(to, i as f32 * 0.04, accent)).find(|c| contrast(*c, panel) >= STAND_OUT && glass.iter().all(|g| contrast(*c, *g) >= STAND_OUT_ON_GLASS)).unwrap_or(to)
 }
@@ -99,13 +100,13 @@ impl Theme {
         let wall = sys.wall.filter(|_| set.accent.as_deref() == Some(WALL_ACCENT));
         let hue = wall.map_or([0.; 3], lean).map(|v| v * if dark { TINT[1] } else { TINT[0] });
         let warm = |c: Rgba| [c[0] + hue[0], c[1] + hue[1], c[2] + hue[2], c[3]].map(|v| v.clamp(0., 1.));
-        let solid = warm(rgba(shade.solid, 1.));
-        let mix = Mix { base: [0, 1, 2].map(|i| shade.mix.base[i] + hue[i]), ..shade.mix };
+        let (solid, card) = (warm(rgba(shade.solid, 1.)), warm(shade.card));
+        let [mix, veil] = [shade.mix, shade.veil].map(|m| Mix { base: [0, 1, 2].map(|i| m.base[i] + hue[i]), ..m });
         let accent = match set.accent.as_deref() {
             None => rgba(shade.accent, 1.),
-            Some(WINDOWS_ACCENT) => fit(rgba(sys.accent, 1.), solid, &mix, dark),
-            Some(WALL_ACCENT) => wall.map_or(rgba(shade.accent, 1.), |w| fit(rgba(w, 1.), solid, &mix, dark)),
-            Some(a) => fit(rgba(parse_color(a).unwrap_or(shade.accent), 1.), solid, &mix, dark),
+            Some(WINDOWS_ACCENT) => fit(rgba(sys.accent, 1.), solid, [&mix, &veil], card, dark),
+            Some(WALL_ACCENT) => wall.map_or(rgba(shade.accent, 1.), |w| fit(rgba(w, 1.), solid, [&mix, &veil], card, dark)),
+            Some(a) => fit(rgba(parse_color(a).unwrap_or(shade.accent), 1.), solid, [&mix, &veil], card, dark),
         };
         let (white, black) = ([1.; 4], [0.04, 0.05, 0.06, 1.]);
         let on_accent = if contrast(accent, white) >= 4.5 || contrast(accent, white) > contrast(accent, black) { white } else { black };
@@ -114,7 +115,7 @@ impl Theme {
         let alert = rgba(shade.alert, 1.);
         let alert = if alike([alert[0], alert[1], alert[2]], [accent[0], accent[1], accent[2]]) { text } else { alert };
         let mut t = Self {
-            dark, glass: sys.transparency && !sys.energy_saver, mix, edge: shade.edge, shine: shade.shine, solid, card: shade.card, text, text2,
+            dark, glass: sys.transparency && !sys.energy_saver, mix, veil, edge: shade.edge, shine: shade.shine, solid, card, text, text2,
             fill: shade.fill, press: shade.press, line: shade.line, accent, on_accent, alert, pick: [accent[0], accent[1], accent[2], shade.pick], on_pick: text,
             // The colour behind it takes some contrast away.
             on_pick2: blend(text, 0.6, text2),
@@ -145,8 +146,7 @@ mod tests {
     #[test]
     fn text_is_readable_over_any_wallpaper() {
         for (dark, t) in [false, true].into_iter().flat_map(|d| looks(d).into_iter().map(move |t| (d, t))) {
-            for back in corners() {
-                let panel = t.mix.over(back);
+            for (back, panel) in corners().flat_map(|b| [(b, t.mix.over(b)), (b, t.veil.over(b)), (b, t.card)]) {
                 let (a, b) = (contrast(t.text, panel), contrast(t.text2, panel));
                 assert!(a >= 4.5 && b >= 4.5, "dark={dark} back={back:?}: {a} {b}");
                 // Rows that are selected, under the pointer or pressed have a colour of their own.

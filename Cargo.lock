@@ -160,6 +160,7 @@ dependencies = [
  "accesskit_windows",
  "shell-core",
  "windows",
+ "windows-collections",
  "windows-core",
  "windows-numerics",
 ]

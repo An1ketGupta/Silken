@@ -27,6 +27,14 @@ pub fn spring(c: &Compositor, p: &CompositionPropertySet, name: &str, to: f32, s
     a.SetPeriod(ms(s.period))?;
     p.StartAnimation(&n, &a)
 }
+/// Puts a number somewhere at once while it may still be moving. A value that is simply set then gets lost, and
+/// what follows the number stays where the animation was. Another animation does take over.
+pub fn jump(c: &Compositor, p: &CompositionPropertySet, name: &str, to: f32) -> Result<()> {
+    let a = c.CreateScalarKeyFrameAnimation()?;
+    a.InsertKeyFrame(1., to)?;
+    a.SetDuration(ms(1))?;
+    p.StartAnimation(&HSTRING::from(name), &a)
+}
 /// Lets a visual settle at its full size, starting from `from`. Its own property `s` holds how large it is.
 pub fn settle(c: &Compositor, v: &Visual, from: f32, s: Spring) -> Result<()> {
     let p = v.Properties()?;

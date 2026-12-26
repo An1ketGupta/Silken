@@ -12,9 +12,11 @@ pub struct Mix { pub base: [f32; 3], pub keep: f32, pub strength: f32 }
 pub struct Shade {
     pub accent: Rgb,
     pub mix: Mix,
+    /// The same behind the window overview, which lies over everything and lets more through.
+    pub veil: Mix,
     /// Panels when transparency is off, and our own windows.
     pub solid: Rgb,
-    /// A group of controls on `solid`.
+    /// A group of controls on a panel.
     pub card: Rgba,
     pub text: Rgb,
     pub text2: Rgb,
@@ -37,7 +39,7 @@ pub struct Shade {
 
 /// Pixels at 100% scaling.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Radius { pub small: f32, pub medium: f32, pub large: f32 }
+pub struct Radius { pub small: f32, pub medium: f32, /** A group of controls. */ pub card: f32, /** The dock and the launcher. */ pub large: f32, /** Panels that hold cards. */ pub panel: f32 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Size { pub small: f32, pub body: f32, pub list: f32, pub input: f32, pub title: f32 }
 
@@ -97,23 +99,25 @@ pub const TIDE: Look = Look {
     name: "Tide",
     light: Shade {
         accent: [11, 122, 117], alert: [168, 72, 0],
-        mix: Mix { base: [0.80, 0.805, 0.81], keep: 0.19, strength: 2.6 },
-        solid: [244, 245, 247], card: white(1.),
-        text: [21, 24, 29], text2: [71, 78, 91],
+        mix: Mix { base: [0.876, 0.886, 0.890], keep: 0.08, strength: 2.4 },
+        veil: Mix { base: [0.80, 0.805, 0.81], keep: 0.19, strength: 2.6 },
+        solid: [241, 244, 245], card: white(1.),
+        text: [18, 23, 27], text2: [74, 84, 93],
         fill: ink(0.065), press: ink(0.13), line: ink(0.11),
         edge: white(0.45), shine: white(0.95), shadow: [0.07, 0.13, 0.19, 0.30],
         pick: 0.16, tile: [[255, 255, 255], [238, 241, 244]],
     },
     dark: Shade {
         accent: [99, 212, 200], alert: [255, 180, 84],
-        mix: Mix { base: [0.085, 0.098, 0.118], keep: 0.15, strength: 2.4 },
-        solid: [28, 31, 36], card: white(0.045),
-        text: [244, 245, 247], text2: [188, 193, 203],
+        mix: Mix { base: [0.046, 0.060, 0.074], keep: 0.08, strength: 2.2 },
+        veil: Mix { base: [0.085, 0.098, 0.118], keep: 0.15, strength: 2.4 },
+        solid: [16, 20, 25], card: [0.110, 0.133, 0.157, 1.],
+        text: [245, 247, 248], text2: [181, 191, 200],
         fill: white(0.085), press: white(0.17), line: white(0.10),
         edge: white(0.10), shine: white(0.24), shadow: [0., 0., 0., 0.50],
         pick: 0.24, tile: [[58, 63, 71], [40, 44, 51]],
     },
-    radius: Radius { small: 8., medium: 13., large: 22. },
+    radius: Radius { small: 9., medium: 13., card: 18., large: 22., panel: 26. },
     size: Size { small: 12., body: 13., list: 14., input: 20., title: 22. },
     time: Time { quick: 80, close: 110, open: 180, travel: 200 },
     springs: Springs {

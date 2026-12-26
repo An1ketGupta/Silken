@@ -1,46 +1,113 @@
-//! What the panel shows and where, separate from how it is drawn. Sizes are pixels at 100% scaling.
+//! What the panels show and where, separate from how it is drawn. Sizes are pixels at 100% scaling.
 use platform::access::{Role, State};
+use platform::notes::{Note, Notes};
+use platform::paired;
 use platform::radio::Radio;
-use platform::status::{Cover, Network, Status};
+use platform::sound;
+use platform::status::{Cover, Network, Repeat, Status, Want};
+use shell_core::calendar::{Day, ago};
+use shell_core::track::clock;
+use std::collections::HashMap;
 use std::sync::Arc;
 
-pub const WIDTH: f32 = 360.;
-const PAD: f32 = 12.;
-const GAP: f32 = 8.;
-const TILE: f32 = 58.;
-const ROW: f32 = 44.;
+pub const PAD: f32 = 12.;
+const GAP: f32 = 10.;
+const FULL: f32 = 336.;
+const TITLE: f32 = 34.;
+const TILE: f32 = 62.;
+const LABEL: f32 = 28.;
+const SLIDER: f32 = 44.;
+pub const ROW: f32 = 50.;
+const HEADING: f32 = 28.;
 const MEDIA: f32 = 76.;
-/// The part of a slider that is always filled and holds its icon.
-pub const CAP: f32 = 42.;
 /// Beside a slider: its number.
-pub const NUMBER: f32 = 40.;
-const FOOT: f32 = 30.;
-/// Width of the small arrow that opens the matching Windows page.
+pub const NUMBER: f32 = 34.;
+/// Half a slider's handle, which reaches past the ends of the track.
+pub const HANDLE: f32 = 8.;
 const MORE: f32 = 28.;
+const WEEK: f32 = 34.;
+/// A notification with two lines of text, and with one.
+const NOTE: f32 = 70.;
+const SHORT: f32 = 54.;
+/// A sign-in code is offered for this many seconds.
+const FRESH: i64 = 600;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum View { #[default] Panel, Sound, Devices, Music, Today }
+impl View {
+    pub fn name(self) -> &'static str { match self { Self::Panel => "Control Center", Self::Sound => "Sound", Self::Devices => "Bluetooth", Self::Music => "Music", Self::Today => "Today" } }
+    pub fn want(self) -> Want { match self { Self::Panel => Want::Panel, Self::Sound => Want::Sound, Self::Devices => Want::Devices, Self::Music => Want::Music, Self::Today => Want::Nothing } }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     /// Decoration, which can't be reached.
     None,
-    Wifi, Networks, Network, Bluetooth, Devices, Focus, NightLight,
-    Brightness, Display, Mute, Volume, Sound,
-    Track, Previous, Play, Next, Battery, Settings,
+    /// Text that is read out but can't be pressed. The number tells them apart.
+    Said(u8),
+    Wifi, Networks, Network, Bluetooth, Devices, Dark, Desktop, Focus, NightLight,
+    Brightness, Display, Mute, Volume, Sound, Battery, Settings,
+    Track, Previous, Play, Next, Seek, Shuffle, Repeat,
+    Back, Page, App(u8), Output(u8), Device(u8),
+    Earlier, Later, Allow, Clear, Note(u8), Dismiss(u8), Copy, Center,
 }
+const SINGLE: [Part; 31] = [
+    Part::Wifi, Part::Networks, Part::Network, Part::Bluetooth, Part::Devices, Part::Dark, Part::Desktop, Part::Focus, Part::NightLight, Part::Brightness, Part::Display, Part::Mute, Part::Volume, Part::Sound, Part::Battery, Part::Settings,
+    Part::Track, Part::Previous, Part::Play, Part::Next, Part::Seek, Part::Shuffle, Part::Repeat, Part::Back, Part::Page, Part::Earlier, Part::Later, Part::Allow, Part::Clear, Part::Copy, Part::Center,
+];
+impl Part {
+    /// For assistive tools.
+    pub fn id(self) -> u64 {
+        match self {
+            Self::Said(i) => 100 + i as u64, Self::App(i) => 400 + i as u64, Self::Output(i) => 700 + i as u64, Self::Device(i) => 1000 + i as u64, Self::Note(i) => 1300 + i as u64, Self::Dismiss(i) => 1600 + i as u64,
+            _ => SINGLE.iter().position(|p| *p == self).map_or(0, |i| i as u64 + 1),
+        }
+    }
+    pub fn slides(self) -> bool { matches!(self, Self::Volume | Self::Brightness | Self::Seek | Self::App(_)) }
+}
+
+/// What stands at the start of a row.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Pic { Glyph(&'static str), Strong(&'static str), App(Option<Arc<Cover>>) }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End { Nothing, Arrow, Check }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind { /** With its number beside it. */ Number, Plain, Small }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Look {
     Card,
-    Tile { icon: &'static str, name: &'static str, detail: String, on: bool },
+    /// The whole panel in the colour of the cover.
+    Paper,
+    Title(String, f32),
+    Heading(String),
+    Strong(String),
+    Text(String),
+    /// A square switch. Its name is below it.
+    Tile(&'static str, bool),
+    Under { text: &'static str, more: bool },
     Icon(&'static str),
-    /// The left end of a slider. Quiet when muted.
-    Cap(&'static str, bool),
+    /// An icon that says whether something is on.
+    Flag(&'static str, bool),
     /// The picture of what is playing.
     Cover(Option<Arc<Cover>>),
-    /// A filled round button.
+    /// The same, running off the right edge.
+    Side(Option<Arc<Cover>>),
+    /// A filled round button, and a quiet one.
     Round(&'static str),
-    Slider(u8),
+    Soft(&'static str),
+    Slider(u8, Kind),
+    Progress { part: f32, past: String, left: String },
     Track { title: String, artist: String },
+    Headline { title: String, artist: String },
     Link { icon: &'static str, text: String },
+    Big(String),
+    Row { pic: Pic, name: String, detail: String, aside: String, end: End, /** There is another row above. */ line: bool },
+    Switch { name: String, on: bool },
+    Month { names: [String; 7], weeks: Vec<Option<u32>>, today: Option<u32> },
+    Note { icon: Option<Arc<Cover>>, title: String, text: String, when: String },
+    Digits(String),
+    Button(&'static str),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -51,37 +118,52 @@ pub struct Item {
     pub look: Look,
     /// What a screen reader says.
     pub label: String,
+    pub help: &'static str,
     pub state: State,
     pub disabled: bool,
+    /// Paper and ink, on a card in the colour of a cover.
+    pub tone: Option<[[u8; 3]; 2]>,
 }
 
 impl Item {
-    fn new(part: Part, area: [f32; 4], look: Look, label: impl Into<String>) -> Self { Self { part, area, look, label: label.into(), state: State::None, disabled: false } }
+    fn new(part: Part, area: [f32; 4], look: Look, label: impl Into<String>) -> Self { Self { part, area, look, label: label.into(), help: "", state: State::None, disabled: false, tone: None } }
+    fn plain(area: [f32; 4], look: Look) -> Self { Self::new(Part::None, area, look, "") }
     fn state(mut self, s: State) -> Self { self.state = s; self }
+    fn help(mut self, s: &'static str) -> Self { self.help = s; self }
     fn disabled(mut self, yes: bool) -> Self { self.disabled = yes; self }
     pub fn role(&self) -> Role {
-        match (&self.look, &self.state) { (_, State::On(_)) => Role::Switch, (Look::Slider(_), _) => Role::Slider, (Look::Track { .. }, _) => Role::Label, _ => Role::Button }
+        if matches!(self.part, Part::Said(_)) { return Role::Label }
+        match (&self.look, &self.state) { (_, State::On(_)) => Role::Switch, (Look::Slider(..) | Look::Progress { .. }, _) => Role::Slider, _ => Role::Button }
     }
     /// Can be pressed, dragged or reached with the keyboard.
-    pub fn active(&self) -> bool { !matches!(self.part, Part::None | Part::Track) && !self.disabled }
+    pub fn active(&self) -> bool { !matches!(self.part, Part::None | Part::Said(_)) && !self.disabled }
     pub fn contains(&self, x: f32, y: f32) -> bool {
         let [l, t, w, h] = self.area;
-        // Beside the track is a number. Clicking it must not jump to full volume.
-        let (l, w) = if let Look::Slider(_) = self.look { let (a, b) = track(self.area); (a, b + 6.) } else { (l, w) };
+        // Beside the track may be a number. Clicking it must not jump to full volume.
+        let (l, w) = if self.part.slides() { let (a, b) = self.track(); (a - HANDLE, b + 2. * HANDLE) } else { (l, w) };
         x >= l && x < l + w && y >= t && y < t + h
+    }
+    /// Left end and length of the part that fills up.
+    pub fn track(&self) -> (f32, f32) {
+        let [l, _, w, _] = self.area;
+        (l + HANDLE, w - 2. * HANDLE - if matches!(self.look, Look::Slider(_, Kind::Number)) { NUMBER } else { 0. })
     }
     /// Where the parts are the same, only the changed pictures need drawing again.
     pub fn same_place(&self, o: &Self) -> bool { self.part == o.part && self.area == o.area }
+    pub fn same_look(&self, o: &Self) -> bool { self.look == o.look && self.disabled == o.disabled && self.tone == o.tone }
 }
-
-/// Left end and length of the part that fills up.
-pub fn track([l, _, w, _]: [f32; 4]) -> (f32, f32) { (l, w - NUMBER) }
 
 /// A value the user has just chosen, shown until Windows confirms it.
 pub type Held = Option<(Part, u8)>;
 
-pub fn level(s: &Status, held: Held, part: Part) -> Option<u8> {
-    let real = match part { Part::Volume => s.volume?.percent, Part::Brightness => s.brightness?, _ => return None };
+pub fn level(s: &Status, held: Held, part: Part, now: i64) -> Option<u8> {
+    let real = match part {
+        Part::Volume => s.volume?.percent,
+        Part::Brightness => s.brightness?,
+        Part::App(i) => s.playing.get(i as usize)?.percent,
+        Part::Seek => { let m = s.media.as_ref().filter(|m| m.seek)?; (m.time?.part(m.playing, now) * 100.).round() as u8 }
+        _ => return None,
+    };
     Some(held.filter(|h| h.0 == part).map_or(real, |h| h.1))
 }
 
@@ -90,171 +172,490 @@ fn radio(r: Radio, on: &str) -> String {
     if r.changing { return if r.on { "Turning off" } else { "Turning on" }.into() }
     if r.locked { "Unavailable" } else if r.on { on } else { "Off" }.into()
 }
+fn loud(percent: u8, muted: bool) -> &'static str { if muted { "\u{E74F}" } else { match percent { 0 => "\u{E992}", 1..=33 => "\u{E993}", 34..=66 => "\u{E994}", _ => "\u{E995}" } } }
 
-/// The panel's contents and its height.
-pub fn layout(s: &Status, held: Held) -> (Vec<Item>, f32) {
-    let mut v = vec![];
-    let full = WIDTH - 2. * PAD;
-    let half = (full - GAP) / 2.;
-    let mut y = PAD;
+/// Everything the panels depend on.
+pub struct Facts<'a> {
+    pub view: View,
+    pub status: &'a Status,
+    pub held: Held,
+    pub notes: &'a Notes,
+    pub today: Day,
+    /// The month on show.
+    pub month: Day,
+    /// The first day of the week, and the names of the days from Monday on.
+    pub week: &'a (u32, [String; 7]),
+    /// Today and the month in the user's language.
+    pub names: &'a [String; 2],
+    /// Milliseconds since 1970.
+    pub now: i64,
+    pub dark: bool,
+    /// The code has just been copied.
+    pub copied: bool,
+    pub icons: &'a HashMap<String, Arc<Cover>>,
+    /// The most height there is.
+    pub room: f32,
+}
 
-    // Tiles, two to a row. The last one fills its row if it is alone.
-    let arrow = "\u{E76C}";
-    let mut tiles: Vec<(Item, Option<Item>)> = vec![];
-    let place = [0.; 4];
-    let tile = |part, icon, name: &'static str, detail: String, on, label: String| Item::new(part, place, Look::Tile { icon, name, detail, on }, label);
-    let switch = |part, icon, name: &'static str, r: Radio, detail: String, more: (Part, &str)| {
-        let label = format!("{name}, {detail}");
-        (tile(part, icon, name, detail, r.on, label).state(State::On(r.on)).disabled(r.locked), Some(Item::new(more.0, place, Look::Icon(arrow), more.1)))
-    };
-    match s.wifi {
-        Some(r) => {
-            let on = match s.network { Network::Wifi { .. } => "Connected", Network::Wired => "On", Network::Offline => "Not connected" };
-            tiles.push(switch(Part::Wifi, "\u{E701}", "Wi-Fi", r, radio(r, on), (Part::Networks, "Choose a Wi-Fi network")));
+/// Puts items below each other.
+struct Page { v: Vec<Item>, y: f32, said: u8 }
+impl Page {
+    fn new() -> Self { Self { v: vec![], y: PAD, said: 0 } }
+    fn say(&mut self, area: [f32; 4], look: Look, label: impl Into<String>) { self.v.push(Item::new(Part::Said(self.said), area, look, label)); self.said += 1 }
+    fn heading(&mut self, text: &str, aside: Option<(Part, &str, &str)>) {
+        self.y -= 4.;
+        self.say([PAD + 8., self.y, 190., HEADING], Look::Heading(text.into()), text);
+        if let Some((part, text, label)) = aside { self.v.push(Item::new(part, [PAD + FULL - 118., self.y, 118., HEADING], Look::Link { icon: "", text: text.into() }, label)) }
+        self.y += HEADING + 2.;
+    }
+    /// A card with one row for each of `rows`.
+    fn rows(&mut self, wide: f32, rows: Vec<Item>) {
+        self.v.push(Item::plain([PAD, self.y, wide, ROW * rows.len() as f32], Look::Card));
+        for (i, mut r) in rows.into_iter().enumerate() {
+            r.area = [PAD, self.y, wide, ROW];
+            if let Look::Row { line, .. } = &mut r.look { *line = i > 0 }
+            if matches!(r.part, Part::Said(_)) { r.part = Part::Said(self.said); self.said += 1 }
+            self.v.push(r);
+            self.y += ROW;
         }
-        None => {
-            let detail = if s.network == Network::Offline { "Not connected" } else { "Connected" };
-            tiles.push((tile(Part::Network, "\u{E839}", "Network", detail.into(), false, format!("Network, {detail}. Opens Windows settings")), None));
+        self.y += GAP;
+    }
+    fn text(&mut self, wide: f32, high: f32, text: &str) {
+        self.v.push(Item::plain([PAD, self.y, wide, high], Look::Card));
+        self.say([PAD + 14., self.y, wide - 28., high], Look::Text(text.into()), text);
+        self.y += high + GAP;
+    }
+    fn header(&mut self, title: &str) {
+        self.v.push(Item::new(Part::Back, [PAD, self.y, TITLE, TITLE], Look::Icon("\u{E72B}"), "Back"));
+        self.say([PAD + TITLE + 6., self.y, 160., TITLE], Look::Title(title.into(), 21.), title);
+        self.v.push(Item::new(Part::Page, [PAD + FULL - 118., self.y + 3., 118., HEADING], Look::Link { icon: "", text: "Windows settings".into() }, format!("{title} in Windows settings")));
+        self.y += TITLE + GAP;
+    }
+    fn end(self) -> (Vec<Item>, f32) { (self.v, self.y - GAP + PAD) }
+}
+
+fn row(part: Part, pic: Pic, name: &str, detail: &str, aside: &str, end: End, label: String) -> Item {
+    Item::new(part, [0.; 4], Look::Row { pic, name: name.into(), detail: detail.into(), aside: aside.into(), end, line: false }, label)
+}
+fn device_icon(k: paired::Kind) -> &'static str {
+    match k { paired::Kind::Audio => "\u{E7F6}", paired::Kind::Mouse => "\u{E962}", paired::Kind::Keyboard => "\u{E765}", paired::Kind::Phone => "\u{E8EA}", paired::Kind::Computer => "\u{E7F8}", paired::Kind::Other => "\u{E702}" }
+}
+
+impl Facts<'_> {
+    fn level(&self, p: Part) -> Option<u8> { level(self.status, self.held, p, self.now) }
+
+    /// The contents, their width and their height.
+    pub fn layout(&self) -> (Vec<Item>, f32, f32) {
+        let ((v, h), w) = match self.view {
+            View::Panel => (self.panel(), FULL + 2. * PAD),
+            View::Sound => (self.sound(), FULL + 2. * PAD),
+            View::Devices => (self.devices(), FULL + 2. * PAD),
+            View::Music => (self.music(), 372.),
+            View::Today => (self.today(), 388.),
+        };
+        (v, w, h)
+    }
+
+    fn slider(&self, area: [f32; 4], part: Part, kind: Kind, name: &str, v: u8, shown: String) -> Item {
+        Item::new(part, area, Look::Slider(v, kind), name).state(State::Range { now: v as f64, min: 0., max: 100., step: 2., shown })
+    }
+
+    fn panel(&self) -> (Vec<Item>, f32) {
+        let s = self.status;
+        let mut p = Page::new();
+        p.say([PAD + 8., p.y, 170., TITLE], Look::Title(View::Panel.name().into(), 21.), View::Panel.name());
+        p.v.push(Item::new(Part::Settings, [PAD + FULL - TITLE, p.y, TITLE, TITLE], Look::Icon("\u{E713}"), "All Windows settings"));
+        if let Some(b) = s.battery {
+            let text = format!("Battery {}%{}. Opens Windows settings", b.percent, if b.plugged_in { ", plugged in" } else { "" });
+            p.v.push(Item::new(Part::Battery, [PAD + FULL - TITLE - 80., p.y + 3., 74., HEADING], Look::Link { icon: if b.plugged_in { "\u{E83E}" } else { "\u{E83F}" }, text: format!("{}%", b.percent) }, text));
         }
-    }
-    if let Some(r) = s.bluetooth {
-        tiles.push(switch(Part::Bluetooth, "\u{E702}", "Bluetooth", r, radio(r, "On"), (Part::Devices, "Bluetooth devices, in Windows settings")));
-    }
-    for (part, icon, name) in [(Part::Focus, "\u{E708}", "Focus"), (Part::NightLight, "\u{E793}", "Night light")] {
-        tiles.push((tile(part, icon, name, "Open settings".into(), false, format!("{name}, opens Windows settings")), None));
-    }
-    let n = tiles.len();
-    for (i, (mut t, more)) in tiles.into_iter().enumerate() {
-        let alone = i + 1 == n && n % 2 == 1;
-        let (x, w) = (PAD + (i % 2) as f32 * (half + GAP), if alone { full } else { half });
-        v.push(Item::new(Part::None, [x, y, w, TILE], Look::Card, ""));
-        t.area = [x, y, w - if more.is_some() { MORE } else { 0. }, TILE];
-        v.push(t);
-        if let Some(mut m) = more { m.area = [x + w - MORE, y, MORE, TILE]; v.push(m) }
-        if i % 2 == 1 || i + 1 == n { y += TILE + GAP }
+        p.y += TITLE + GAP;
+
+        // Square switches beside each other, with their names below. A name with an arrow opens more.
+        let mut tiles: Vec<Tile> = vec![];
+        let tile = |part, icon, on, label: String| Item::new(part, [0.; 4], Look::Tile(icon, on), label);
+        let switch = |part, icon, name: &str, r: Radio, on: &str| tile(part, icon, r.on, format!("{name}, {}", radio(r, on))).state(State::On(r.on)).disabled(r.locked);
+        match s.wifi {
+            Some(r) => {
+                let on = match s.network { Network::Wifi { .. } => "Connected", Network::Wired => "On", Network::Offline => "Not connected" };
+                tiles.push((switch(Part::Wifi, "\u{E701}", "Wi-Fi", r, on), "Wi-Fi", Some((Part::Networks, "Choose a Wi-Fi network"))));
+            }
+            None => {
+                let detail = if s.network == Network::Offline { "Not connected" } else { "Connected" };
+                tiles.push((tile(Part::Network, "\u{E839}", s.network != Network::Offline, format!("Network, {detail}. Opens Windows settings")), "Network", None));
+            }
+        }
+        if let Some(r) = s.bluetooth { tiles.push((switch(Part::Bluetooth, "\u{E702}", "Bluetooth", r, "On"), "Bluetooth", Some((Part::Devices, "Bluetooth devices")))) }
+        tiles.push((tile(Part::Dark, "\u{E708}", self.dark, "Dark look".into()).state(State::On(self.dark)).help("For these panels, the dock and the bar. Windows keeps its own"), "Dark look", None));
+        tiles.push((tile(Part::Desktop, "\u{E8FC}", false, "Show desktop".into()).help("Minimises everything. Choose it again to bring it back"), "Desktop", None));
+        let wide = (FULL - GAP * (tiles.len() - 1) as f32) / tiles.len() as f32;
+        for (i, (mut t, name, more)) in tiles.into_iter().enumerate() {
+            let x = PAD + i as f32 * (wide + GAP);
+            t.area = [x, p.y, wide, TILE];
+            p.v.push(t);
+            let under = Look::Under { text: name, more: more.is_some() };
+            let (part, label) = more.unwrap_or((Part::None, ""));
+            p.v.push(Item::new(part, [x, p.y + TILE + 2., wide, LABEL], under, label));
+        }
+        p.y += TILE + 2. + LABEL + GAP - 2.;
+
+        // Brightness and volume share a card.
+        let (from, mut lines) = (p.v.len(), 0.);
+        let arrow = |part, y: f32, label: &str| Item::new(part, [PAD + FULL - MORE - 4., y, MORE, SLIDER], Look::Icon("\u{E76C}"), label);
+        let area = |y: f32| [PAD + 46., y, FULL - 46. - MORE - 6., SLIDER];
+        if let Some(b) = self.level(Part::Brightness) {
+            p.v.push(Item::plain([PAD + 4., p.y + 6., 40., SLIDER], Look::Icon("\u{E706}")));
+            p.v.push(self.slider(area(p.y + 6.), Part::Brightness, Kind::Number, "Brightness", b, format!("{b}%")));
+            p.v.push(arrow(Part::Display, p.y + 6., "Display settings"));
+            lines += 1.;
+        }
+        if let (Some(v), Some(real)) = (self.level(Part::Volume), s.volume) {
+            let y = p.y + 6. + lines * SLIDER;
+            p.v.push(self.mute(v, real.muted, [PAD + 4., y, 40., SLIDER]));
+            p.v.push(self.slider(area(y), Part::Volume, Kind::Number, "Volume", v, shown(v, real.muted)));
+            p.v.push(arrow(Part::Sound, y, "Sound, apps and speakers"));
+            lines += 1.;
+        }
+        if lines > 0. {
+            let high = 12. + lines * SLIDER;
+            p.v.insert(from, Item::plain([PAD, p.y, FULL, high], Look::Card));
+            p.y += high + GAP;
+        }
+
+        if let Some(m) = &s.media {
+            let y = p.y;
+            p.v.push(Item::plain([PAD, y, FULL, MEDIA], Look::Card));
+            p.v.push(Item::plain([PAD + 10., y + 10., 56., 56.], Look::Cover(m.cover.clone())));
+            let buttons = 34. + 40. + 34. + 8.;
+            let label = if m.artist.is_empty() { m.title.clone() } else { format!("{}, {}", m.title, m.artist) };
+            p.v.push(Item::new(Part::Track, [PAD + 74., y + 4., FULL - 74. - buttons - 4., MEDIA - 8.], Look::Track { title: m.title.clone(), artist: m.artist.clone() }, label).help("Opens the music card"));
+            for (i, (part, (icon, name), can)) in player(m).into_iter().enumerate() {
+                // The middle one is larger.
+                let (x, size) = [(0., 32.), (35., 38.), (76., 32.)][i];
+                p.v.push(Item::new(part, [PAD + FULL - buttons + x, y + (MEDIA - size) / 2., size, size], if i == 1 { Look::Round(icon) } else { Look::Icon(icon) }, name).disabled(!can));
+            }
+            p.y += MEDIA + GAP;
+        }
+
+        // Only what is in use and says how full it is. The rest is a click away.
+        let near: Vec<Item> = s.devices.iter().enumerate().filter_map(|(i, d)| {
+            let b = d.battery.filter(|_| d.connected)?;
+            Some(row(Part::Device(i as u8), Pic::Glyph(device_icon(d.kind)), &d.name, "", &format!("{b}%"), End::Nothing, format!("{}, battery {b}%", d.name)))
+        }).take(2).collect();
+        if !near.is_empty() { p.rows(FULL, near) }
+
+        // Windows has no supported way to switch these, so they open its own pages.
+        p.v.push(Item::plain([PAD, p.y, FULL, SLIDER], Look::Card));
+        for (i, (part, icon, name)) in [(Part::Focus, "\u{E916}", "Focus"), (Part::NightLight, "\u{E793}", "Night light")].into_iter().enumerate() {
+            p.v.push(Item::new(part, [PAD + i as f32 * FULL / 2., p.y, FULL / 2., SLIDER], Look::Row { pic: Pic::Glyph(icon), name: name.into(), detail: String::new(), aside: String::new(), end: End::Arrow, line: false }, format!("{name}, opens Windows settings")));
+        }
+        p.y += SLIDER + GAP;
+        p.end()
     }
 
-    let mut slider = |y: &mut f32, part: Part, name: &str, value: u8, shown: String, icon: Item, page: (Part, &str)| {
-        v.push(Item::new(Part::None, [PAD, *y, full, ROW], Look::Card, ""));
-        v.push(Item { area: [PAD, *y, CAP, ROW], ..icon });
-        v.push(Item::new(part, [PAD + CAP, *y, full - CAP - MORE, ROW], Look::Slider(value), name).state(State::Range { now: value as f64, min: 0., max: 100., step: 2., shown }));
-        v.push(Item::new(page.0, [PAD + full - MORE, *y, MORE, ROW], Look::Icon(arrow), page.1));
-        *y += ROW + GAP;
-    };
-    if let Some(b) = level(s, held, Part::Brightness) {
-        slider(&mut y, Part::Brightness, "Brightness", b, format!("{b}%"), Item::new(Part::None, place, Look::Cap("\u{E706}", false), ""), (Part::Display, "Display settings"));
-    }
-    if let (Some(p), Some(real)) = (level(s, held, Part::Volume), s.volume) {
-        let (icon, shown) = if real.muted { ("\u{E74F}", format!("{p}%, muted")) } else { (match p { 0 => "\u{E992}", 1..=33 => "\u{E993}", 34..=66 => "\u{E994}", _ => "\u{E995}" }, format!("{p}%")) };
-        let mute = Item::new(Part::Mute, place, Look::Cap(icon, real.muted), "Mute").state(State::On(real.muted));
-        slider(&mut y, Part::Volume, "Volume", p, shown, mute, (Part::Sound, "Sound settings"));
+    fn mute(&self, v: u8, muted: bool, area: [f32; 4]) -> Item { Item::new(Part::Mute, area, Look::Icon(loud(v, muted)), "Mute").state(State::On(muted)) }
+
+    fn sound(&self) -> (Vec<Item>, f32) {
+        let s = self.status;
+        let mut p = Page::new();
+        p.header(View::Sound.name());
+        match (self.level(Part::Volume), s.volume) {
+            (Some(v), Some(real)) => {
+                p.v.push(Item::plain([PAD, p.y, FULL, 98.], Look::Card));
+                p.v.push(Item::plain([PAD + 18., p.y + 10., FULL - 36., 40.], Look::Big(v.to_string())));
+                p.v.push(self.mute(v, real.muted, [PAD + 8., p.y + 50., 38., 38.]));
+                p.v.push(self.slider([PAD + 48., p.y + 50., FULL - 58., 38.], Part::Volume, Kind::Plain, "Volume", v, shown(v, real.muted)));
+                p.y += 98. + GAP;
+            }
+            _ => p.text(FULL, ROW, "No speakers or headphones are connected"),
+        }
+        p.heading("Playing now", None);
+        // Leave room for the outputs, however many apps there are.
+        let most = 5.min(((self.room - 420.) / ROW).max(2.) as usize);
+        if s.playing.is_empty() { p.text(FULL, ROW, "No app is playing sound") } else {
+            let from = p.y;
+            let rows = s.playing.iter().take(most).map(|a| row(Part::Said(0), Pic::App(self.icons.get(&a.app.key).cloned()), &a.app.name, "", "", End::Nothing, a.app.name.clone())).collect();
+            p.rows(FULL, rows);
+            for (i, a) in s.playing.iter().take(most).enumerate() {
+                let v = self.level(Part::App(i as u8)).unwrap_or(a.percent);
+                p.v.push(self.slider([PAD + 184., from + i as f32 * ROW + 6., FULL - 184. - 8., ROW - 12.], Part::App(i as u8), Kind::Small, &format!("{} volume", a.app.name), v, shown(v, a.muted)));
+            }
+            // The names end where the sliders begin.
+            for i in &mut p.v { if let (Part::Said(_), Look::Row { .. }) = (i.part, &i.look) { i.area[2] = 184. } }
+        }
+        if !s.outputs.is_empty() {
+            p.heading("Listen on", None);
+            let rows = s.outputs.iter().take(5).enumerate().map(|(i, o)| {
+                let icon = match o.kind { sound::Kind::Speakers => "\u{E7F5}", sound::Kind::Headphones => "\u{E7F6}", sound::Kind::Screen => "\u{E7F4}", sound::Kind::Other => "\u{E767}" };
+                if o.current { row(Part::Said(0), Pic::Strong(icon), &o.name, "", "", End::Check, format!("{}, in use", o.name)) }
+                // Only Windows can switch.
+                else { row(Part::Output(i as u8), Pic::Glyph(icon), &o.name, "", "", End::Arrow, format!("{}. Switch to it in Windows settings", o.name)) }
+            }).collect();
+            p.rows(FULL, rows);
+        }
+        p.end()
     }
 
-    if let Some(m) = &s.media {
-        v.push(Item::new(Part::None, [PAD, y, full, MEDIA], Look::Card, ""));
-        v.push(Item::new(Part::None, [PAD + 10., y + 10., 56., 56.], Look::Cover(m.cover.clone()), ""));
-        let buttons = 34. + 40. + 34. + 8.;
+    fn devices(&self) -> (Vec<Item>, f32) {
+        let s = self.status;
+        let mut p = Page::new();
+        p.header(View::Devices.name());
+        if let Some(r) = s.bluetooth {
+            let label = format!("Bluetooth, {}", radio(r, "On"));
+            p.rows(FULL, vec![Item::new(Part::Bluetooth, [0.; 4], Look::Switch { name: radio(r, "On"), on: r.on }, label).state(State::On(r.on)).disabled(r.locked)]);
+        }
+        let most = 8.min(((self.room - 200.) / ROW).max(2.) as usize);
+        let rows: Vec<Item> = s.devices.iter().take(most).enumerate().map(|(i, d)| {
+            let detail = match (d.connected, d.battery) { (true, Some(b)) => format!("Connected, {b}% battery"), (true, None) => "Connected".into(), _ => "Not connected".into() };
+            row(Part::Device(i as u8), if d.connected { Pic::Strong(device_icon(d.kind)) } else { Pic::Glyph(device_icon(d.kind)) }, &d.name, &detail, "", End::Arrow, format!("{}, {detail}. Opens Windows settings", d.name))
+        }).collect();
+        if rows.is_empty() { p.text(FULL, ROW, "No paired devices. Pair one in Windows settings") } else { p.heading("Your devices", None); p.rows(FULL, rows) }
+        p.end()
+    }
+
+    fn music(&self) -> (Vec<Item>, f32) {
+        let Some(m) = &self.status.media else {
+            let mut p = Page::new();
+            p.say([PAD + 8., p.y, 200., TITLE], Look::Title("Music".into(), 21.), "Music");
+            p.y += TITLE + GAP;
+            p.text(348., ROW, "Nothing is playing");
+            return p.end();
+        };
+        let mut p = Page::new();
+        p.v.push(Item::plain([0., 0., 372., 452.], Look::Paper));
         let label = if m.artist.is_empty() { m.title.clone() } else { format!("{}, {}", m.title, m.artist) };
-        v.push(Item::new(Part::Track, [PAD + 78., y, full - 78. - buttons - 4., MEDIA], Look::Track { title: m.title.clone(), artist: m.artist.clone() }, label));
-        let play = if m.playing { ("\u{E769}", "Pause") } else { ("\u{E768}", "Play") };
-        for (i, (part, (icon, name), can)) in [(Part::Previous, ("\u{E892}", "Previous track"), m.previous), (Part::Play, play, true), (Part::Next, ("\u{E893}", "Next track"), m.next)].into_iter().enumerate() {
-            // The middle one is larger.
-            let (x, size) = [(0., 32.), (35., 38.), (76., 32.)][i];
-            v.push(Item::new(part, [PAD + full - buttons + x, y + (MEDIA - size) / 2., size, size], if i == 1 { Look::Round(icon) } else { Look::Icon(icon) }, name).disabled(!can));
+        p.say([24., 20., 324., 128.], Look::Headline { title: m.title.clone(), artist: m.artist.clone() }, label);
+        p.v.push(Item::plain([196., 158., 176., 176.], Look::Side(m.cover.clone())));
+        for (i, (part, (icon, name), can)) in player(m).into_iter().enumerate() {
+            let area = [[24., 280., 50., 50.], [24., 158., 106., 106.], [80., 280., 50., 50.]][i];
+            p.v.push(Item::new(part, area, if i == 1 { Look::Round(icon) } else { Look::Soft(icon) }, name).disabled(!can));
         }
-        y += MEDIA + GAP;
+        if let Some(t) = m.time {
+            let part = self.held.filter(|h| h.0 == Part::Seek).map_or_else(|| t.part(m.playing, self.now), |h| h.1 as f32 / 100.);
+            let at = (t.length as f32 * part) as i64;
+            let look = Look::Progress { part, past: clock(at), left: format!("-{}", clock((t.length / 1000 - at / 1000) * 1000)) };
+            let area = [24. - HANDLE, 346., 324. + 2. * HANDLE, 48.];
+            let now = (part * 100.) as f64;
+            if m.seek { p.v.push(Item::new(Part::Seek, area, look, "Position").state(State::Range { now, min: 0., max: 100., step: 2., shown: format!("{} of {}", clock(at), clock(t.length)) })) } else { p.say(area, look, format!("{} of {}", clock(at), clock(t.length))) }
+        }
+        if let Some(on) = m.shuffle { p.v.push(Item::new(Part::Shuffle, [16., 402., 38., 38.], Look::Flag("\u{E8B1}", on), "Shuffle").state(State::On(on))) }
+        p.v.push(Item::new(Part::Sound, [167., 402., 38., 38.], Look::Icon("\u{E767}"), "Sound, apps and speakers"));
+        if let Some(r) = m.repeat {
+            let (icon, label) = match r { Repeat::Off => ("\u{E8EE}", "Repeat, off"), Repeat::All => ("\u{E8EE}", "Repeat, all"), Repeat::One => ("\u{E8ED}", "Repeat, this track") };
+            p.v.push(Item::new(Part::Repeat, [318., 402., 38., 38.], Look::Flag(icon, r != Repeat::Off), label));
+        }
+        let tone = m.cover.as_ref().and_then(|c| shell_core::tint::main_colour(&c.pixels)).map(shell_core::tint::poster);
+        for i in &mut p.v { i.tone = tone }
+        (p.v, 452.)
     }
 
-    let (mut left, right) = (PAD, 112.);
-    if let Some(b) = s.battery {
-        let text = format!("{}%{}", b.percent, if b.plugged_in { ", plugged in" } else { "" });
-        v.push(Item::new(Part::Battery, [left, y, full - right - GAP, FOOT], Look::Link { icon: if b.plugged_in { "\u{E83E}" } else { "\u{E83F}" }, text: text.clone() }, format!("Battery {text}. Opens Windows settings")));
-        left = PAD + full - right;
+    fn today(&self) -> (Vec<Item>, f32) {
+        const WIDE: f32 = 388. - 2. * PAD;
+        let mut p = Page::new();
+        p.say([PAD + 8., p.y + 2., WIDE - 16., 40.], Look::Title(self.names[0].clone(), 27.), format!("Today is {}", self.names[0]));
+        p.y += 42. + GAP;
+
+        let weeks = self.month.weeks(self.week.0);
+        let grid = 24. + (weeks.len() / 7) as f32 * WEEK;
+        p.v.push(Item::plain([PAD, p.y, WIDE, 44. + grid + 8.], Look::Card));
+        p.say([PAD + 18., p.y + 6., WIDE - 100., 34.], Look::Strong(self.names[1].clone()), self.names[1].clone());
+        p.v.push(Item::new(Part::Earlier, [PAD + WIDE - 76., p.y + 6., 34., 34.], Look::Icon("\u{E76B}"), "Previous month"));
+        p.v.push(Item::new(Part::Later, [PAD + WIDE - 40., p.y + 6., 34., 34.], Look::Icon("\u{E76C}"), "Next month"));
+        let names = std::array::from_fn(|i| self.week.1[(self.week.0 as usize + i) % 7].clone());
+        let today = (self.month.year == self.today.year && self.month.month == self.today.month).then_some(self.today.day);
+        p.v.push(Item::plain([PAD + 8., p.y + 42., WIDE - 16., grid], Look::Month { names, weeks, today }));
+        p.y += 44. + grid + 8. + GAP;
+
+        let aside = |p: &mut Page, part, text: &str, label: &str| p.v.push(Item::new(part, [PAD + WIDE - 90., p.y - 4., 90., HEADING], Look::Link { icon: "", text: text.into() }, label));
+        let foot = HEADING + 4. + PAD;
+        match self.notes {
+            Notes::Off | Notes::Denied => {
+                let (text, button) = if *self.notes == Notes::Off { ("See your notifications here, and copy sign-in codes with one click. Nothing leaves this PC.", "Turn on") } else { ("Windows doesn't let this app read notifications. You can allow it in Windows settings.", "Open settings") };
+                p.heading("Notifications", None);
+                p.v.push(Item::plain([PAD, p.y, WIDE, 74.], Look::Card));
+                p.say([PAD + 14., p.y + 12., WIDE - 150., 52.], Look::Text(text.into()), text);
+                p.v.push(Item::new(Part::Allow, [PAD + WIDE - 122., p.y + 18., 108., 38.], Look::Button(button), if button == "Turn on" { "Turn on notifications here" } else { "Notification access in Windows settings" }));
+                p.y += 74. + GAP;
+            }
+            Notes::On(all) => {
+                if let Some(code) = self.code() {
+                    p.heading("Sign-in code", None);
+                    p.v.push(Item::plain([PAD, p.y, WIDE, 72.], Look::Card));
+                    p.say([PAD + 12., p.y + 12., WIDE - 124., 48.], Look::Digits(code.into()), format!("Sign-in code {}", code.chars().map(|c| c.to_string()).collect::<Vec<_>>().join(" ")));
+                    p.v.push(Item::new(Part::Copy, [PAD + WIDE - 98., p.y + 16., 86., 40.], Look::Button(if self.copied { "Copied" } else { "Copy" }), if self.copied { "Copied" } else { "Copy the code" }));
+                    p.y += 72. + GAP;
+                }
+                p.heading("Notifications", None);
+                if all.is_empty() { p.text(WIDE, ROW, "Nothing new") } else {
+                    p.y -= HEADING + 2. - 4.;
+                    aside(&mut p, Part::Clear, "Clear all", "Clear all notifications");
+                    p.y += HEADING + 2. - 4.;
+                    let most = (((self.room - p.y - foot) / (NOTE + 8.)) as usize).clamp(1, 6);
+                    for (i, n) in all.iter().take(most).enumerate() {
+                        let high = if n.text.chars().count() > 38 { NOTE } else { SHORT };
+                        let when = ago(self.now / 1000 - n.at);
+                        let title = if n.title.is_empty() { &n.app.name } else { &n.title };
+                        p.v.push(Item::new(Part::Note(i as u8), [PAD, p.y, WIDE - 38., high], Look::Note { icon: n.icon.clone(), title: title.clone(), text: n.text.clone(), when: when.clone() }, format!("{}: {title}. {} {when}", n.app.name, n.text)).help("Opens the app"));
+                        p.v.insert(p.v.len() - 1, Item::plain([PAD, p.y, WIDE, high], Look::Card));
+                        p.v.push(Item::new(Part::Dismiss(i as u8), [PAD + WIDE - 36., p.y + 8., 30., 30.], Look::Icon("\u{E711}"), format!("Dismiss {title}")));
+                        p.y += high + 8.;
+                    }
+                    p.y += GAP - 8.;
+                }
+            }
+        }
+        p.v.push(Item::new(Part::Center, [PAD, p.y - 4., WIDE, HEADING + 2.], Look::Link { icon: "\u{E7E7}", text: "Notification center in Windows".into() }, "Notification center in Windows"));
+        p.y += HEADING + GAP - 4.;
+        p.end()
     }
-    v.push(Item::new(Part::Settings, [left, y, right, FOOT], Look::Link { icon: "\u{E713}", text: "All settings".into() }, "All Windows settings"));
-    (v, y + FOOT + PAD - 4.)
+
+    /// The newest code, while it is likely to be still good.
+    fn code(&self) -> Option<&str> { fresh_code(self.notes, self.now) }
+}
+pub fn fresh_code(n: &Notes, now: i64) -> Option<&str> {
+    let of = |n: &Note| now / 1000 - n.at < FRESH;
+    match n { Notes::On(v) => v.iter().filter(|n| of(n)).find_map(|n| n.code.as_deref()), _ => None }
+}
+
+fn shown(v: u8, muted: bool) -> String { if muted { format!("{v}%, muted") } else { format!("{v}%") } }
+/// A switch, its name, and what the name opens.
+type Tile = (Item, &'static str, Option<(Part, &'static str)>);
+type Control = (Part, (&'static str, &'static str), bool);
+fn player(m: &platform::status::Media) -> [Control; 3] {
+    let play = if m.playing { ("\u{F8AE}", "Pause") } else { ("\u{F5B0}", "Play") };
+    [(Part::Previous, ("\u{E892}", "Previous track"), m.previous), (Part::Play, play, true), (Part::Next, ("\u{E893}", "Next track"), m.next)]
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use platform::sound::{Output, Playing};
+    use platform::paired::Device;
     use platform::status::{Battery, Media, Volume};
+    use shell_core::{apps::App, track::Time};
 
     const ON: Radio = Radio { on: true, changing: false, locked: false };
-    fn laptop() -> Status {
+    const VIEWS: [View; 5] = [View::Panel, View::Sound, View::Devices, View::Music, View::Today];
+    const NOW: i64 = 1_798_270_000_000;
+    pub fn laptop() -> Status {
+        let app = |n: &str, percent| Playing { app: App::new(n, None, None), percent, muted: false };
+        let device = |name: &str, kind, connected, battery| Device { name: name.into(), kind, connected, battery };
         Status {
             network: Network::Wifi { bars: 3 }, wifi: Some(ON), bluetooth: Some(ON), brightness: Some(67), volume: Some(Volume { percent: 38, muted: false }),
-            battery: Some(Battery { percent: 79, plugged_in: false }), media: Some(Media { title: "Low Water".into(), artist: "Harbour Lights".into(), playing: true, previous: false, next: true, cover: None }),
+            battery: Some(Battery { percent: 79, plugged_in: false }),
+            media: Some(Media { title: "Low Water".into(), artist: "The Tidelines".into(), playing: true, next: true, time: Some(Time { at: 76_000, length: 213_000, seen: NOW, rate: 1000 }), seek: true, shuffle: Some(false), repeat: Some(Repeat::All), ..Default::default() }),
+            playing: vec![app("Tidelines", 80), app("Chat", 42)],
+            outputs: vec![Output { name: "Speakers".into(), kind: sound::Kind::Speakers, current: true }, Output { name: "Headphones".into(), kind: sound::Kind::Headphones, current: false }],
+            devices: vec![device("Headphones", paired::Kind::Audio, true, Some(72)), device("Mouse", paired::Kind::Mouse, true, Some(91)), device("Old phone", paired::Kind::Phone, false, None)],
         }
     }
-    fn find(s: &Status, held: Held, p: Part) -> Option<Item> { layout(s, held).0.into_iter().find(|i| i.part == p) }
-    fn detail(s: &Status, p: Part) -> String { match find(s, None, p).unwrap().look { Look::Tile { detail, .. } => detail, _ => panic!() } }
+    pub fn notes(n: u32) -> Notes {
+        Notes::On((0..n).map(|i| Note { id: i, app: App::new("Mail", None, None), icon: None, title: format!("Sender {i}"), text: if i == 2 { "The ferry leaves at nine, so meet us at the harbour a little before that".into() } else { "Two new messages".into() }, at: NOW / 1000 - 120 * i as i64, code: (i == 1).then(|| "482913".into()) }).collect())
+    }
+    /// Shows a view of some state.
+    pub fn show<T>(view: View, s: &Status, n: &Notes, held: Held, with: impl FnOnce(&Facts) -> T) -> T {
+        let today = Day { year: 2026, month: 12, day: 26 };
+        let week = (0, ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map(String::from));
+        with(&Facts { view, status: s, held, notes: n, today, month: today, week: &week, names: &["Saturday 26".into(), "December 2026".into()], now: NOW, dark: true, copied: false, icons: &HashMap::new(), room: 800. })
+    }
+    fn items(view: View, s: &Status, n: &Notes) -> Vec<Item> { show(view, s, n, None, |f| f.layout().0) }
+    fn find(v: &[Item], p: Part) -> Option<&Item> { v.iter().find(|i| i.part == p) }
 
     #[test]
     fn everything_fits_and_nothing_overlaps() {
-        let bare = Status::default();
-        let no_bluetooth = Status { bluetooth: None, ..laptop() };
-        for s in [bare, no_bluetooth, laptop()] {
-            let (items, height) = layout(&s, None);
-            let real: Vec<_> = items.iter().filter(|i| i.part != Part::None).collect();
-            for (n, a) in real.iter().enumerate() {
-                let [l, t, w, h] = a.area;
-                assert!(l >= PAD && t >= PAD && l + w <= WIDTH - PAD + 0.1 && t + h <= height, "{a:?}");
-                assert!(!a.active() || w >= 28. && h >= 28., "too small to click: {a:?}");
-                assert!(!a.label.is_empty(), "no name: {a:?}");
-                for b in &real[n + 1..] {
-                    let [l2, t2, w2, h2] = b.area;
-                    assert!(l + w <= l2 + 0.1 || l2 + w2 <= l + 0.1 || t + h <= t2 + 0.1 || t2 + h2 <= t + 0.1, "{a:?} covers {b:?}");
+        let states = [Status::default(), Status { bluetooth: None, ..laptop() }, laptop(), Status { devices: vec![laptop().devices[2].clone(); 20], playing: vec![laptop().playing[0].clone(); 20], outputs: vec![laptop().outputs[1].clone(); 9], ..laptop() }];
+        for (s, n) in states.iter().flat_map(|s| [Notes::Off, Notes::Denied, notes(0), notes(40)].map(|n| (s, n))) {
+            for view in VIEWS {
+                let (items, wide, height) = show(view, s, &n, None, |f| f.layout());
+                assert!(height <= 800., "{view:?} is {height} high");
+                let real: Vec<_> = items.iter().filter(|i| i.part != Part::None).collect();
+                for (k, a) in real.iter().enumerate() {
+                    let [l, t, w, h] = a.area;
+                    assert!(l >= PAD && t >= PAD && l + w <= wide - PAD + 0.1 && t + h <= height, "{view:?}: {a:?}");
+                    assert!(!a.active() || w >= 28. && h >= 28., "too small to click: {a:?}");
+                    assert!(!a.label.is_empty(), "no name: {a:?}");
+                    for b in &real[k + 1..] {
+                        let [l2, t2, w2, h2] = b.area;
+                        assert!(a.part.id() != b.part.id(), "{:?} and {:?} have the same id", a.part, b.part);
+                        assert!(l + w <= l2 + 0.1 || l2 + w2 <= l + 0.1 || t + h <= t2 + 0.1 || t2 + h2 <= t + 0.1, "{view:?}: {a:?} covers {b:?}");
+                    }
                 }
             }
         }
     }
     #[test]
+    fn every_part_has_an_id_of_its_own() {
+        let ids: Vec<u64> = SINGLE.iter().map(|p| p.id()).collect();
+        for (i, a) in ids.iter().enumerate() { assert!(*a > 0 && *a < 100 && !ids[..i].contains(a)) }
+        assert!(Part::Dismiss(255).id() < 10_000);
+    }
+    #[test]
     fn shows_only_what_this_pc_has() {
-        let has = |p| find(&Status::default(), None, p).is_some();
-        assert!(has(Part::Network) && has(Part::Focus) && has(Part::NightLight) && has(Part::Settings));
-        for p in [Part::Wifi, Part::Bluetooth, Part::Brightness, Part::Volume, Part::Play, Part::Battery] { assert!(!has(p), "{p:?}") }
-        assert!(find(&laptop(), None, Part::Network).is_none());
+        let v = items(View::Panel, &Status::default(), &Notes::Off);
+        for p in [Part::Network, Part::Dark, Part::Desktop, Part::Focus, Part::NightLight, Part::Settings] { assert!(find(&v, p).is_some(), "{p:?}") }
+        for p in [Part::Wifi, Part::Bluetooth, Part::Brightness, Part::Volume, Part::Play, Part::Battery] { assert!(find(&v, p).is_none(), "{p:?}") }
+        assert!(find(&items(View::Panel, &laptop(), &Notes::Off), Part::Network).is_none());
     }
     #[test]
     fn switches_tell_the_truth_while_changing() {
+        let of = |s: &Status, p| { let v = items(View::Panel, s, &Notes::Off); let i = find(&v, p).unwrap(); (i.label.clone(), i.state.clone(), i.active()) };
         let mut s = laptop();
-        assert_eq!(detail(&s, Part::Wifi), "Connected");
+        assert_eq!(of(&s, Part::Wifi), ("Wi-Fi, Connected".into(), State::On(true), true));
         s.wifi = Some(Radio { changing: true, ..ON });
-        assert_eq!(detail(&s, Part::Wifi), "Turning off");
-        assert_eq!(find(&s, None, Part::Wifi).unwrap().state, State::On(true));
-        s.wifi = Some(Radio::default());
-        assert_eq!((detail(&s, Part::Wifi).as_str(), find(&s, None, Part::Wifi).unwrap().state), ("Off", State::On(false)));
-        s.bluetooth = Some(Radio { locked: true, ..Radio::default() });
-        assert!(!find(&s, None, Part::Bluetooth).unwrap().active());
+        assert_eq!(of(&s, Part::Wifi).0, "Wi-Fi, Turning off");
+        assert_eq!(of(&s, Part::Wifi).1, State::On(true));
         (s.wifi, s.network) = (Some(ON), Network::Offline);
-        assert_eq!(detail(&s, Part::Wifi), "Not connected");
+        assert_eq!(of(&s, Part::Wifi).0, "Wi-Fi, Not connected");
+        s.bluetooth = Some(Radio { locked: true, ..Radio::default() });
+        assert!(!of(&s, Part::Bluetooth).2);
     }
     #[test]
     fn a_dragged_slider_shows_the_chosen_value() {
         let s = laptop();
-        assert_eq!(find(&s, None, Part::Volume).unwrap().look, Look::Slider(38));
-        assert_eq!(find(&s, Some((Part::Volume, 90)), Part::Volume).unwrap().look, Look::Slider(90));
-        assert_eq!(find(&s, Some((Part::Volume, 90)), Part::Brightness).unwrap().look, Look::Slider(67));
+        let at = |view, held, p| show(view, &s, &Notes::Off, held, |f| find(&f.layout().0, p).unwrap().look.clone());
+        assert_eq!(at(View::Panel, Some((Part::Volume, 90)), Part::Volume), Look::Slider(90, Kind::Number));
+        assert_eq!(at(View::Panel, Some((Part::Volume, 90)), Part::Brightness), Look::Slider(67, Kind::Number));
+        assert_eq!(at(View::Sound, Some((Part::App(1), 7)), Part::App(1)), Look::Slider(7, Kind::Small));
+        assert!(matches!(at(View::Music, Some((Part::Seek, 50)), Part::Seek), Look::Progress { past, left, .. } if past == "1:46" && left == "-1:47"));
+        assert!(matches!(at(View::Music, None, Part::Seek), Look::Progress { past, .. } if past == "1:16"));
     }
     #[test]
     fn the_number_beside_a_slider_is_not_part_of_it() {
-        let i = find(&laptop(), None, Part::Volume).unwrap();
-        let (l, w) = track(i.area);
-        let y = i.area[1] + 20.;
+        let v = items(View::Panel, &laptop(), &Notes::Off);
+        let i = find(&v, Part::Volume).unwrap();
+        let ((l, w), y) = (i.track(), i.area[1] + 20.);
         assert!(i.contains(l, y) && i.contains(l + w, y) && !i.contains(l + w + 14., y));
     }
     #[test]
-    fn players_that_cannot_skip_have_it_disabled() {
-        let s = laptop();
-        assert!(!find(&s, None, Part::Previous).unwrap().active() && find(&s, None, Part::Next).unwrap().active());
-        assert_eq!(find(&s, None, Part::Play).unwrap().label, "Pause");
+    fn players_offer_only_what_they_can() {
+        let mut s = laptop();
+        let v = items(View::Music, &s, &Notes::Off);
+        assert!(!find(&v, Part::Previous).unwrap().active() && find(&v, Part::Next).unwrap().active() && find(&v, Part::Seek).is_some());
+        assert_eq!(find(&v, Part::Play).unwrap().label, "Pause");
+        if let Some(m) = &mut s.media { (m.seek, m.shuffle, m.repeat) = (false, None, None) }
+        let v = items(View::Music, &s, &Notes::Off);
+        for p in [Part::Seek, Part::Shuffle, Part::Repeat] { assert!(find(&v, p).is_none(), "{p:?}") }
+        s.media = None;
+        assert!(items(View::Music, &s, &Notes::Off).iter().any(|i| i.label == "Nothing is playing"));
     }
     #[test]
     fn muted_is_said_in_words() {
-        let mut s = laptop();
-        s.volume = Some(Volume { percent: 38, muted: true });
-        assert_eq!(find(&s, None, Part::Mute).unwrap().state, State::On(true));
-        assert!(matches!(find(&s, None, Part::Volume).unwrap().state, State::Range { shown, .. } if shown == "38%, muted"));
+        let s = Status { volume: Some(Volume { percent: 38, muted: true }), ..laptop() };
+        let v = items(View::Panel, &s, &Notes::Off);
+        assert_eq!(find(&v, Part::Mute).unwrap().state, State::On(true));
+        assert!(matches!(&find(&v, Part::Volume).unwrap().state, State::Range { shown, .. } if shown == "38%, muted"));
+    }
+    #[test]
+    fn a_code_is_offered_only_while_it_is_fresh() {
+        let code = |n: &Notes| find(&items(View::Today, &laptop(), n), Part::Copy).is_some();
+        assert!(code(&notes(3)) && !code(&notes(1)) && !code(&Notes::Off));
+        assert_eq!((fresh_code(&notes(3), NOW), fresh_code(&notes(3), NOW + 600_000)), (Some("482913"), None));
+    }
+    #[test]
+    fn notifications_need_a_yes_first() {
+        let button = |n| items(View::Today, &laptop(), &n).iter().find(|i| i.part == Part::Allow).map(|i| i.label.clone());
+        assert_eq!(button(Notes::Off).as_deref(), Some("Turn on notifications here"));
+        assert_eq!(button(Notes::Denied).as_deref(), Some("Notification access in Windows settings"));
+        assert_eq!(button(notes(2)), None);
     }
 }

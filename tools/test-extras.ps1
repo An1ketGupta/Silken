@@ -54,6 +54,8 @@ try {
   Check 'app name stays under the Control Center' ($open -and $now -eq $name) "$name -> $now, front $([Desk]::Front())"
   if ($open) { [Desk]::Keys(0x1B) }; Check 'and Esc gives the app the keyboard back' (Wait-For { [Desk]::Front() -eq 'Peek one' }) ([Desk]::Front())
   $n = Find "*$((Get-Date).ToString('d MMM'))*" 'Top bar'; Go $n.X $n.Y; [Desk]::Click($false)
+  [void](Wait-For { Find 'Notification center in Windows' 'Today' }); Start-Sleep -Milliseconds 400
+  $n = Find 'Notification center in Windows' 'Today'; Go $n.X $n.Y; [Desk]::Click($false)
   $open = Wait-For { [Desk]::Front() -like 'Notification Cent*' }; Start-Sleep -Milliseconds 400; $now = Name-Place
   Check 'app name stays under a Windows panel' ($open -and $now -eq $name) "$name -> $now, front $([Desk]::Front())"
   [Desk]::EscPanel(); Start-Sleep -Milliseconds 500

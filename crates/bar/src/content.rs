@@ -1,18 +1,21 @@
 //! What the bar says, separate from how it is drawn.
 use platform::gfx::{Font, Gfx};
+use platform::notes::Notes;
 use platform::status::{Cover, Network, Status};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Side { Left, Middle, Right }
+pub enum Side { Left, Middle, Notes, Status, Clock }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Part { Menu, Name, Playing, Network, Volume, Battery, Clock }
+pub enum Part { Menu, Name, Playing, Play, Notes, Network, Volume, Battery, Clock }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Content {
     pub part: Part,
     pub cover: Option<Arc<Cover>>,
-    /// Before the text, or after it for what's playing.
+    /// Icons that lie over each other a little, for the apps with notifications.
+    pub faces: Vec<Option<Arc<Cover>>>,
+    /// Before the text.
     pub icon: &'static str,
     pub text: String,
     /// More text, in the other style: the artist, or the time after the date.
@@ -21,10 +24,10 @@ pub struct Content {
 }
 
 impl Content {
-    pub const PAD: f32 = 8.;
+    pub const PAD: f32 = 9.;
     pub const BETWEEN: f32 = 7.;
-    fn new(part: Part, icon: &'static str, text: &str, label: String) -> Self { Self { part, cover: None, icon, text: text.into(), aside: String::new(), label } }
-    pub fn fonts(&self) -> (Font, Font) { (if self.part == Part::Name { Font::Bold } else { Font::Text }, if self.part == Part::Clock { Font::Bold } else { Font::Text }) }
+    fn new(part: Part, icon: &'static str, text: &str, label: String) -> Self { Self { part, cover: None, faces: vec![], icon, text: text.into(), aside: String::new(), label } }
+    pub fn fonts(&self) -> (Font, Font) { (if matches!(self.part, Part::Name | Part::Playing | Part::Notes) { Font::Bold } else { Font::Text }, if self.part == Part::Clock { Font::Bold } else { Font::Text }) }
     /// Widths of both texts, in pixels. A long title leaves some room for the artist.
     pub fn texts(&self, g: &Gfx, px: f32, s: f32) -> (f32, f32) {
         let (a, b) = self.fonts();
@@ -37,41 +40,51 @@ impl Content {
     pub fn width(&self, g: &Gfx, px: f32, s: f32) -> f32 {
         let (a, b) = self.texts(g, px, s);
         let text = a + if b > 0. { b + Self::BETWEEN * s } else { 0. };
-        let cover = if self.cover.is_some() { super::COVER + 7. - Self::PAD + 1. } else { 0. };
+        let cover = if self.cover.is_some() { super::COVER + 8. - Self::PAD } else { 0. };
         let icon = if self.part == Part::Menu { 17. } else if self.icon.is_empty() { 0. } else { super::ICON + 2. + if self.text.is_empty() { 0. } else { 6. } };
-        (text + (icon + cover + 2. * Self::PAD) * s).ceil()
+        let faces = if self.faces.is_empty() { 0. } else { super::FACE + super::OVER * (self.faces.len() - 1) as f32 + 6. };
+        (text + (icon + cover + faces + 2. * Self::PAD) * s).ceil()
     }
 }
 
 const BATTERY: [&str; 11] = ["\u{E850}", "\u{E851}", "\u{E852}", "\u{E853}", "\u{E854}", "\u{E855}", "\u{E856}", "\u{E857}", "\u{E858}", "\u{E859}", "\u{E83F}"];
 const CHARGING: [&str; 11] = ["\u{E85A}", "\u{E85B}", "\u{E85C}", "\u{E85D}", "\u{E85E}", "\u{E85F}", "\u{E860}", "\u{E861}", "\u{E862}", "\u{E83E}", "\u{EA93}"];
 
-pub fn groups(app: &str, s: &Status, clock: &str, playing: bool) -> Vec<(Side, Vec<Content>)> {
+pub fn groups(app: &str, s: &Status, clock: &str, playing: bool, notes: &Notes) -> Vec<(Side, Vec<Content>)> {
     let left = vec![Content::new(Part::Menu, "", "", "Main menu".into()), Content::new(Part::Name, "", app, app.into())];
     let mut middle = vec![];
     if let Some(m) = s.media.as_ref().filter(|_| playing) {
         let text = if m.artist.is_empty() { m.title.clone() } else { format!("{}, {}", m.title, m.artist) };
+        middle.push(Content { cover: m.cover.clone(), aside: m.artist.clone(), ..Content::new(Part::Playing, "", &m.title, text.clone()) });
         // The icon shows what a click will do.
-        let (icon, does) = if m.playing { ("\u{E769}", "Pause") } else { ("\u{E768}", "Play") };
-        middle.push(Content { cover: m.cover.clone(), aside: m.artist.clone(), ..Content::new(Part::Playing, icon, &m.title, format!("{does} {text}")) });
+        let (icon, does) = if m.playing { ("\u{F8AE}", "Pause") } else { ("\u{F5B0}", "Play") };
+        middle.push(Content::new(Part::Play, icon, "", format!("{does} {text}")));
+    }
+    let mut waiting = vec![];
+    if let Notes::On(all) = notes && !all.is_empty() {
+        let mut from: Vec<&platform::notes::Note> = vec![];
+        for n in all { if from.len() < 3 && !from.iter().any(|f| f.app == n.app) { from.push(n) } }
+        let count = all.len().to_string();
+        let label = if all.len() == 1 { "1 notification".into() } else { format!("{count} notifications") };
+        waiting.push(Content { faces: from.into_iter().map(|n| n.icon.clone()).collect(), ..Content::new(Part::Notes, "", &count, label) });
     }
     let (icon, label) = match s.network {
         Network::Offline => ("\u{F384}", "Not connected".into()),
         Network::Wired => ("\u{E839}", "Wired network connected".into()),
         Network::Wifi { bars } => (["\u{E872}", "\u{E872}", "\u{E873}", "\u{E874}", "\u{E701}"][bars.min(4) as usize], format!("Wi-Fi connected, {} of 4 bars", bars.min(4))),
     };
-    let mut right = vec![Content::new(Part::Network, icon, "", label)];
+    let mut status = vec![Content::new(Part::Network, icon, "", label)];
     if let Some(v) = s.volume {
         let icon = if v.muted { "\u{E74F}" } else { match v.percent { 0 => "\u{E992}", 1..=33 => "\u{E993}", 34..=66 => "\u{E994}", _ => "\u{E995}" } };
-        right.push(Content::new(Part::Volume, icon, "", if v.muted { "Volume muted".into() } else { format!("Volume {}%", v.percent) }));
+        status.push(Content::new(Part::Volume, icon, "", if v.muted { "Volume muted".into() } else { format!("Volume {}%", v.percent) }));
     }
     if let Some(b) = s.battery {
         let icon = if b.plugged_in { CHARGING } else { BATTERY }[(b.percent as usize + 5) / 10];
-        right.push(Content::new(Part::Battery, icon, &format!("{}%", b.percent), format!("Battery {}%{}", b.percent, if b.plugged_in { ", plugged in" } else { "" })));
+        status.push(Content::new(Part::Battery, icon, &format!("{}%", b.percent), format!("Battery {}%{}", b.percent, if b.plugged_in { ", plugged in" } else { "" })));
     }
     let (date, time) = clock.rsplit_once("   ").unwrap_or(("", clock));
-    right.push(Content { aside: time.into(), ..Content::new(Part::Clock, "", date, clock.into()) });
-    [(Side::Left, left), (Side::Middle, middle), (Side::Right, right)].into_iter().filter(|g| !g.1.is_empty()).collect()
+    let clock = vec![Content { aside: time.into(), ..Content::new(Part::Clock, "", date, clock.into()) }];
+    [(Side::Left, left), (Side::Middle, middle), (Side::Notes, waiting), (Side::Status, status), (Side::Clock, clock)].into_iter().filter(|g| !g.1.is_empty()).collect()
 }
 
 /// Whether the middle group (left, width) clears its neighbours.
@@ -89,7 +102,7 @@ mod tests {
         assert!(!fits(100., (200., 300.), 505., 8.));
     }
     use platform::status::{Battery, Media, Volume};
-    fn labels(s: &Status, playing: bool) -> Vec<String> { groups("Notes", s, "Thu 24 Dec   9:41", playing).into_iter().flat_map(|g| g.1).map(|c| c.label).collect() }
+    fn labels(s: &Status, playing: bool) -> Vec<String> { groups("Notes", s, "Thu 24 Dec   9:41", playing, &Notes::Off).into_iter().flat_map(|g| g.1).map(|c| c.label).collect() }
 
     #[test]
     fn desktop_pc_without_battery_or_sound() {
@@ -97,14 +110,24 @@ mod tests {
     }
     #[test]
     fn full_status_is_described_in_words() {
-        let s = Status { network: Network::Wifi { bars: 3 }, battery: Some(Battery { percent: 100, plugged_in: true }), volume: Some(Volume { percent: 45, muted: true }), media: Some(Media { title: "Low Water".into(), artist: "Harbour Lights".into(), playing: true, previous: false, next: true, cover: None }), ..Default::default() };
-        assert_eq!(labels(&s, true)[2..6], ["Pause Low Water, Harbour Lights", "Wi-Fi connected, 3 of 4 bars", "Volume muted", "Battery 100%, plugged in"]);
+        let s = Status { network: Network::Wifi { bars: 3 }, battery: Some(Battery { percent: 100, plugged_in: true }), volume: Some(Volume { percent: 45, muted: true }), media: Some(Media { title: "Low Water".into(), artist: "Harbour Lights".into(), playing: true, next: true, ..Default::default() }), ..Default::default() };
+        assert_eq!(labels(&s, true)[2..7], ["Low Water, Harbour Lights", "Pause Low Water, Harbour Lights", "Wi-Fi connected, 3 of 4 bars", "Volume muted", "Battery 100%, plugged in"]);
         assert!(!labels(&s, false).iter().any(|l| l.contains("Low Water")));
+    }
+    #[test]
+    fn notifications_show_each_app_once() {
+        let of = |apps: &[&str]| {
+            let all = apps.iter().map(|a| platform::notes::Note { id: 0, app: shell_core::apps::App::new(a, None, None), icon: None, title: String::new(), text: String::new(), at: 0, code: None }).collect();
+            groups("", &Status::default(), "", true, &Notes::On(all)).into_iter().find(|g| g.0 == Side::Notes).map(|g| (g.1[0].faces.len(), g.1[0].label.clone()))
+        };
+        assert_eq!(of(&[]), None);
+        assert_eq!(of(&["Mail"]), Some((1, "1 notification".into())));
+        assert_eq!(of(&["Mail", "Mail", "Chat", "News", "Calendar"]), Some((3, "5 notifications".into())));
     }
     #[test]
     fn every_level_has_an_icon() {
         for p in 0..=100 { for plugged_in in [false, true] {
-            groups("", &Status { battery: Some(Battery { percent: p, plugged_in }), volume: Some(Volume { percent: p, muted: false }), network: Network::Wifi { bars: p }, ..Default::default() }, "", true);
+            groups("", &Status { battery: Some(Battery { percent: p, plugged_in }), volume: Some(Volume { percent: p, muted: false }), network: Network::Wifi { bars: p }, ..Default::default() }, "", true, &Notes::Off);
         } }
     }
 }

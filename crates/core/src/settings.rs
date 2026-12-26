@@ -75,7 +75,7 @@ pub struct Launcher { pub enabled: bool, pub shortcut: String, pub files: bool, 
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct ControlCenter { pub enabled: bool }
+pub struct ControlCenter { pub enabled: bool, /** Show notifications in it and on the bar. Off until the user agrees. */ pub notifications: bool }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -91,7 +91,8 @@ impl Default for Settings {
 }
 impl Default for Dock { fn default() -> Self { Self { enabled: true, edge: Edge::Bottom, size: 48., magnify: true, hide: Hide::Never, previews: true, tiles: true } } }
 impl Default for Bar { fn default() -> Self { Self { enabled: true, all_monitors: true, now_playing: true } } }
-impl Default for ControlCenter { fn default() -> Self { Self { enabled: true } } }
+impl Default for ControlCenter { fn default() -> Self { Self { enabled: true, notifications: false } } }
+impl ControlCenter { pub fn listens(&self) -> bool { self.enabled && self.notifications } }
 impl Default for Overview { fn default() -> Self { Self { enabled: true } } }
 impl Default for Launcher { fn default() -> Self { Self { enabled: true, shortcut: shortcut::DEFAULT.into(), files: true, engine: Engine::Google } } }
 
@@ -122,7 +123,7 @@ mod tests {
     fn missing_fields_use_defaults() {
         let s: Settings = toml::from_str("[dock]\nedge = \"left\"").unwrap();
         assert_eq!(s.dock.edge, Edge::Left);
-        assert!(s.dock.magnify && s.bar.enabled && s.control_center.enabled && s.overview.enabled && !s.hide_taskbar && !s.crash_reports);
+        assert!(s.dock.magnify && s.bar.enabled && s.control_center.enabled && !s.control_center.notifications && s.overview.enabled && !s.hide_taskbar && !s.crash_reports);
     }
     #[test]
     fn hiding_reads_old_and_new_words() {

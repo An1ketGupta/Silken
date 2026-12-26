@@ -32,6 +32,12 @@ try {
       [Desk]::Shot($x, $y, 1920 - $x, $low - $y, "$d\a.png")
       $tile = $c | Where-Object Name -like 'Night light*'; [Desk]::Glide(960, 500, $tile.X, $tile.Y, 12); Start-Sleep -Milliseconds 300
       [Desk]::Shot($x, $y, 1920 - $x, $low - $y, "$d\b.png")
+      # A panel that stops growing halfway is cut off at the left and the bottom. The lowest card must have its colour at both ends.
+      if ($look -ne 'contrast') {
+        $m = [Drawing.Bitmap]::FromFile("$d\a.png"); $card = if ($look -eq 'light') { 255, 255, 255 } else { 28, 34, 40 }
+        $seen = foreach ($n in 'Focus*', 'Night light*') { $r = ($c | Where-Object Name -like $n).Rect -split '[ ,x]'; $m.GetPixel([int]$r[0] + [int]([int]$r[2] / 2) - $x, [int]$r[1] + 8 - $y) }; $m.Dispose()
+        Check "$look`: the whole panel is there" (-not ($seen | Where-Object { [Math]::Abs($_.R - $card[0]) + [Math]::Abs($_.G - $card[1]) + [Math]::Abs($_.B - $card[2]) -gt 6 })) ($seen -join ', ')
+      }
       $a = [Drawing.Image]::FromFile("$d\a.png"); $b = [Drawing.Image]::FromFile("$d\b.png"); $both = New-Object Drawing.Bitmap ($a.Width * 2), $a.Height; $g = [Drawing.Graphics]::FromImage($both)
       $g.DrawImage($a, 0, 0, $a.Width, $a.Height); $g.DrawImage($b, $a.Width, 0, $b.Width, $b.Height); $both.Save("$Root\scratch\panel-$look.png"); $g, $both, $a, $b | ForEach-Object { $_.Dispose() }
       [Desk]::Keys(0x1B); Check "$look`: Esc closes it" (Until { -not (Panel) })

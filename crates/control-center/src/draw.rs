@@ -1,0 +1,256 @@
+//! How each thing on a panel looks.
+use crate::content::{End, HANDLE, Item, Kind, Look, NUMBER, Pic};
+use platform::comp::CompositionBrush;
+use platform::gfx::{Align, Canvas, Font, Gfx, Rgba};
+use platform::status::Cover;
+use platform::{Interface, Result};
+use ui::{Theme, paint::{outline, soft}, theme::blend};
+
+/// Corners of the square switches.
+pub const TILE_ROUND: f32 = 20.;
+
+fn faint(c: Rgba, by: f32) -> Rgba { [c[0], c[1], c[2], c[3] * by] }
+
+/// The theme with the colours of a cover. High contrast keeps its own.
+pub fn toned(t: &Theme, tone: Option<[[u8; 3]; 2]>) -> Option<Theme> {
+    let [paper, ink] = tone.filter(|_| !t.contrast)?.map(|c| { let [r, g, b] = c.map(|v| v as f32 / 255.); [r, g, b, 1.] });
+    Some(Theme { text: ink, text2: blend(ink, 0.75, paper), accent: ink, on_accent: paper, solid: paper, card: paper, fill: faint(ink, 0.13), press: faint(ink, 0.22), line: faint(ink, 0.2), ..t.clone() })
+}
+
+/// A thin track with a round handle.
+fn slider(c: &Canvas, t: &Theme, [x, y, w, h]: [f32; 4], part: f32, (thick, d): (f32, f32), ink: Rgba, s: f32) -> Result<()> {
+    let (thick, d, mid) = ((thick * s).round(), d * s, y + h / 2.);
+    let top = (mid - thick / 2.).round();
+    let at = x + w * part.clamp(0., 1.);
+    soft(c, t, [x, top, w, thick], thick / 2., t.fill, s)?;
+    if at > x { c.fill([x, top, at - x, thick], thick / 2., ink)? }
+    c.fill([at - d / 2., top + thick / 2. - d / 2., d, d], d / 2., ink)
+}
+fn cover(c: &Canvas, t: &Theme, p: &Option<std::sync::Arc<Cover>>, [x, y, w, h]: [f32; 4], r: f32, s: f32) -> Result<()> {
+    match p {
+        Some(p) => c.picture(&p.pixels, p.size, [x, y, w], r),
+        None => { soft(c, t, [x, y, w, h], r, t.fill, s)?; c.text("\u{E8D6}", Font::Icon, w * 0.36, [x, y, w, h], Align::Center, t.text2) }
+    }
+}
+
+pub fn item(g: &Gfx, theme: &Theme, i: &Item, s: f32) -> Result<CompositionBrush> {
+    let own = toned(theme, i.tone);
+    let t = own.as_ref().unwrap_or(theme);
+    // One colour needs no picture of its own.
+    if i.look == Look::Paper { return g.solid(if own.is_some() { t.solid } else { [0.; 4] })?.cast() }
+    let [w, h] = [i.area[2], i.area[3]].map(|n| (n * s).round());
+    g.draw(w, h, |c| paint(g, t, i, s, c))?.cast()
+}
+
+/// `t` already has the colours of the item.
+fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
+    let [w, h] = [i.area[2], i.area[3]].map(|n| (n * s).round());
+    let all = [0., 0., w, h];
+    let (ink, ink2) = if i.disabled { (faint(t.text, 0.4), faint(t.text2, 0.5)) } else { (t.text, t.text2) };
+    let line = |c: &Canvas, text: &str, font: Font, px: f32, [x, y, wide, high]: [f32; 4], ink| c.text(text, font, px * s, [x * s, y * s, wide * s, high * s], Align::Left, ink);
+    let (wide, high) = (i.area[2], i.area[3]);
+    // Two lines, or one in the middle.
+    let lines = |c: &Canvas, x: f32, wide: f32, a: &str, b: &str| {
+        if b.is_empty() { return line(c, a, Font::Bold, t.size.body, [x, 0., wide, high], ink) }
+        line(c, a, Font::Bold, t.size.body, [x, high / 2. - 18., wide, 18.], ink)?;
+        line(c, b, Font::Text, t.size.small, [x, high / 2. + 0.5, wide, 17.], ink2)
+    };
+    let icon = |c: &Canvas, what: &str, px: f32, area: [f32; 4], ink| c.text(what, Font::Icon, px * s, area, Align::Center, ink);
+    match &i.look {
+        Look::Paper => Ok(()),
+        Look::Card => {
+            soft(c, t, all, t.radius.card * s, t.card, s)?;
+            // White on nearly white needs an edge.
+            if t.contrast || t.dark { Ok(()) } else { outline(c, all, t.radius.card * s, s.round().max(1.), faint(t.line, 0.6)) }
+        }
+        Look::Title(text, px) => line(c, text, Font::Title, *px, [0., 0., wide, high], ink),
+        Look::Heading(text) => line(c, text, Font::Bold, t.size.small, [0., 0., wide, high], ink2),
+        Look::Strong(text) => line(c, text, Font::Bold, t.size.list, [0., 0., wide, high], ink),
+        Look::Text(text) => if high > 51. { c.paragraph(text, Font::Text, t.size.small * s, all, ink2) } else { line(c, text, Font::Text, t.size.body, [0., 0., wide, high], ink2) },
+        Look::Tile(what, on) => {
+            let r = TILE_ROUND * s;
+            if *on { c.fill(all, r, if i.disabled { faint(t.accent, 0.4) } else { t.accent })? } else { soft(c, t, all, r, t.card, s)?; if !t.dark && !t.contrast { outline(c, all, r, s.round().max(1.), faint(t.line, 0.6))? } }
+            icon(c, what, 20., all, if *on { t.on_accent } else { ink })
+        }
+        Look::Under { text, more } => {
+            let long = g.text_width(text, Font::Text, t.size.small * s);
+            let from = ((w - long - if *more { 13. * s } else { 0. }) / 2.).max(0.).round();
+            c.text(text, Font::Text, t.size.small * s, [from, 0., long + 1., h], Align::Left, t.text)?;
+            if *more { icon(c, "\u{E76C}", 8., [from + long + 3. * s, s, 11. * s, h], t.text2)? }
+            Ok(())
+        }
+        Look::Icon(what) => icon(c, what, if *what == "\u{E711}" || *what == "\u{E76C}" && wide < 30. { 10. } else { 16. }, all, if wide < 31. { ink2 } else { ink }),
+        Look::Flag(what, on) => {
+            icon(c, what, 16., all, if *on { ink } else { ink2 })?;
+            // Not only the shade says that it is on.
+            if *on { let d = 4. * s; c.fill([(w - d) / 2., h - d - 2. * s, d, d], d / 2., t.accent)? }
+            Ok(())
+        }
+        Look::Cover(p) => cover(c, t, p, all, t.radius.small * s, s),
+        Look::Side(p) => {
+            // Its right corners lie past the edge of the panel, which cuts it off.
+            let (r, more) = (24. * s, 24. * s);
+            match p {
+                Some(p) => c.part(&p.pixels, p.size, [0., -more / 2., h + more], [0., 0., w + more, h], r),
+                None => { c.fill([0., 0., w + more, h], r, t.fill)?; icon(c, "\u{E8D6}", 48., all, ink2) }
+            }
+        }
+        Look::Round(what) => { c.fill(all, h / 2., ink)?; icon(c, what, if high > 60. { 38. } else { 16. }, all, t.solid) }
+        Look::Soft(what) => { soft(c, t, all, h / 2., t.fill, s)?; icon(c, what, 16., all, ink) }
+        Look::Slider(v, kind) => {
+            let end = if *kind == Kind::Number { NUMBER } else { 0. };
+            let (thick, d, ink) = if *kind == Kind::Small { (4., 11., t.text2) } else { (6., 16., ink) };
+            slider(c, t, [HANDLE * s, 0., w - (2. * HANDLE + end) * s, h], *v as f32 / 100., (thick, d), ink, s)?;
+            if end > 0. { c.text(&v.to_string(), Font::Bold, t.size.body * s, [w - end * s, 0., end * s, h], Align::Right, ink)? }
+            Ok(())
+        }
+        Look::Progress { part, past, left } => {
+            let inner = w - 2. * HANDLE * s;
+            slider(c, t, [HANDLE * s, 0., inner, 26. * s], *part, (7., if i.active() { 13. } else { 7. }), ink, s)?;
+            let row = [HANDLE * s, 26. * s, inner, 18. * s];
+            c.text(past, Font::Bold, t.size.small * s, row, Align::Left, ink)?;
+            c.text(left, Font::Bold, t.size.small * s, row, Align::Right, ink)
+        }
+        Look::Track { title, artist } => lines(c, 4., wide - 8., title, artist),
+        Look::Headline { title, artist } => {
+            // A long title gets two smaller lines.
+            let fits = |px: f32| g.text_width(title, Font::Title, px * s) <= w;
+            let (px, rows) = if fits(40.) { (40., 1.) } else if fits(30.) { (30., 1.) } else { (26., 2.) };
+            let tall = px * 1.36 * rows;
+            c.paragraph(title, Font::Title, px * s, [0., 0., w, tall * s], ink)?;
+            line(c, artist, Font::Bold, 16., [0., tall + 2., wide, 24.], ink2)
+        }
+        Look::Link { icon: what, text } => {
+            let (px, gap) = (t.size.small * s, if what.is_empty() { 0. } else { 22. * s });
+            let long = g.text_width(text, Font::Text, px);
+            // At the right end of a line, or in the middle of its own.
+            let from = if wide > 200. { (w - long - gap) / 2. } else { w - long - gap - 8. * s }.max(0.).round();
+            if !what.is_empty() { icon(c, what, 14., [from, 0., 16. * s, h], ink2)? }
+            c.text(text, Font::Text, px, [from + gap, 0., long + 1., h], Align::Left, ink2)
+        }
+        Look::Big(text) => {
+            c.text("Volume", Font::Text, t.size.body * s, [0., 8. * s, w / 2., h - 8. * s], Align::Left, ink2)?;
+            c.text(text, Font::Title, 30. * s, all, Align::Right, ink)
+        }
+        Look::Row { pic, name, detail, aside, end, line: above } => {
+            if *above { c.fill([44. * s, 0., w - 58. * s, s.round().max(1.)], 0., t.line)? }
+            let room = [12. * s, 0., 24. * s, h];
+            let from = match pic {
+                Pic::Glyph(what) => { icon(c, what, 16., room, ink)?; 46. }
+                Pic::Strong(what) => { icon(c, what, 16., room, t.accent)?; 46. }
+                Pic::App(p) => { let d = (28. * s).round(); if let Some(p) = p { c.picture(&p.pixels, p.size, [(11. * s).round(), ((h - d) / 2.).round(), d], 0.)? } else { soft(c, t, [11. * s, (h - d) / 2., d, d], t.radius.small * s, t.fill, s)? } 50. }
+            };
+            let used = match end { End::Nothing => 14., End::Arrow => 32., End::Check => 46. } + if aside.is_empty() { 0. } else { 44. };
+            lines(c, from, wide - from - used, name, detail)?;
+            if !aside.is_empty() { c.text(aside, Font::Text, t.size.small * s, [w - 60. * s, 0., 46. * s, h], Align::Right, ink2)? }
+            match end {
+                End::Nothing => Ok(()),
+                End::Arrow => icon(c, "\u{E76C}", 10., [w - 32. * s, 0., 20. * s, h], ink2),
+                End::Check => { let d = 22. * s; let a = [w - 36. * s, (h - d) / 2., d, d]; c.fill(a, d / 2., t.accent)?; icon(c, "\u{E73E}", 11., a, t.on_accent) }
+            }
+        }
+        Look::Switch { name, on } => {
+            line(c, name, Font::Bold, t.size.body, [18., 0., wide - 90., high], ink)?;
+            let (pw, ph) = (42. * s, 22. * s);
+            let (x, y) = (w - pw - 16. * s, (h - ph) / 2.);
+            if *on { c.fill([x, y, pw, ph], ph / 2., if i.disabled { faint(t.accent, 0.4) } else { t.accent })? } else { outline(c, [x, y, pw, ph], ph / 2., 1.5 * s, ink2)? }
+            let d = 14. * s;
+            c.fill([if *on { x + pw - d - 4. * s } else { x + 4. * s }, y + 4. * s, d, d], d / 2., if *on { t.on_accent } else { ink2 })
+        }
+        Look::Month { names, weeks, today } => {
+            let (one, row) = (w / 7., 34. * s);
+            for (n, name) in names.iter().enumerate() { c.text(name, Font::Text, t.size.small * s, [n as f32 * one, 0., one, 24. * s], Align::Center, ink2)? }
+            for (n, day) in weeks.iter().enumerate().filter_map(|(n, d)| d.map(|d| (n, d))) {
+                let a = [(n % 7) as f32 * one, 24. * s + (n / 7) as f32 * row, one, row];
+                let now = *today == Some(day);
+                if now { let d = 30. * s; c.fill([a[0] + (one - d) / 2., a[1] + (row - d) / 2., d, d], d / 2., t.accent)? }
+                c.text(&day.to_string(), if now { Font::Bold } else { Font::Text }, t.size.body * s, a, Align::Center, if now { t.on_accent } else { ink })?;
+            }
+            Ok(())
+        }
+        Look::Note { icon: p, title, text, when } => {
+            let d = (32. * s).round();
+            if let Some(p) = p { c.picture(&p.pixels, p.size, [(13. * s).round(), (11. * s).round(), d], t.radius.small * s)? } else { soft(c, t, [13. * s, 11. * s, d, d], t.radius.small * s, t.fill, s)?; icon(c, "\u{E7E7}", 14., [13. * s, 11. * s, d, d], ink2)? }
+            line(c, title, Font::Bold, t.size.body, [58., 9., wide - 58. - 56., 18.], ink)?;
+            c.text(when, Font::Text, t.size.small * s, [w - 54. * s, 9. * s, 50. * s, 18. * s], Align::Right, ink2)?;
+            c.paragraph(text, Font::Text, t.size.small * s, [58. * s, 27. * s, w - 62. * s, 34. * s], ink2)
+        }
+        Look::Digits(code) => {
+            let (n, one, gap) = (code.len(), 33_f32, 5_f32);
+            let each = (one + gap).min((wide - 8.) / n as f32);
+            for (k, digit) in code.chars().enumerate() {
+                // Halves are easier to read.
+                let x = k as f32 * each + if n % 2 == 0 && k >= n / 2 { 7. } else { 0. };
+                let a = [x * s, 0., (each - gap) * s, h];
+                soft(c, t, a, (each - gap) / 2. * s, t.fill, s)?;
+                c.text(&digit.to_string(), Font::Title, 20. * s, a, Align::Center, ink)?;
+            }
+            Ok(())
+        }
+        Look::Button(text) => { c.fill(all, h / 2., t.accent)?; c.text(text, Font::Bold, t.size.body * s, all, Align::Center, t.on_accent) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use platform::theme::System;
+    use shell_core::settings::Settings;
+    use ui::theme::contrast;
+
+    #[test]
+    fn a_card_in_the_colour_of_a_cover_is_readable() {
+        let sys = System { dark: true, accent: [0, 120, 212], transparency: true, animations: true, energy_saver: false, contrast: None, wall: None };
+        let t = Theme::new(&sys, &Settings::default());
+        for c in [[214, 46, 46], [240, 170, 30], [40, 160, 60], [30, 90, 200], [150, 60, 190]] {
+            let own = toned(&t, Some(shell_core::tint::poster(c))).unwrap();
+            for (ink, back) in [(own.text, own.solid), (own.text2, own.solid), (own.on_accent, own.accent), (own.text, blend(own.fill, own.fill[3], own.solid))] { assert!(contrast(ink, back) >= 4.5, "{c:?}: {}", contrast(ink, back)) }
+        }
+        let high = Theme::new(&System { contrast: Some([[0; 3], [255; 3], [26, 235, 255], [0; 3]]), ..sys }, &Settings::default());
+        assert!(toned(&high, Some([[200; 3], [0; 3]])).is_none());
+    }
+
+    /// Draws every panel into `target/pictures`, without a window: cargo test -p control-center pictures -- --ignored
+    #[test]
+    #[ignore = "makes pictures to look at"]
+    fn pictures() {
+        use crate::content::{View, tests::{laptop, notes, show}};
+        let _session = platform::window::start().unwrap().expect("another copy is running");
+        let (g, s) = (Gfx::new().unwrap(), 1.5);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Something like a cover: a warm sky over water.
+        let n = 352;
+        let art: Vec<u8> = (0..n * n).flat_map(|i| { let (x, y) = ((i % n) as f32 / n as f32, (i / n) as f32 / n as f32); let sun = (((x - 0.55).powi(2) + (y - 0.42).powi(2)).sqrt() < 0.2) as u8 as f32; let sea = (y > 0.62) as u8 as f32; [40. + 60. * sea, 70. + 110. * sun * (1. - sea), 214. + 40. * sun - 90. * sea, 255.].map(|v: f32| v as u8) }).collect();
+        let cover = std::sync::Arc::new(Cover { size: n, pixels: art });
+        for dark in [true, false] {
+            let sys = System { dark, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None };
+            let t = Theme::new(&sys, &Settings::default());
+            for view in [View::Panel, View::Sound, View::Devices, View::Music, View::Today] {
+                let mut st = laptop();
+                if let Some(m) = &mut st.media { m.cover = Some(cover.clone()) }
+                let ns = notes(3);
+                for (name, ns) in [("", &ns), ("-ask", &platform::notes::Notes::Off)].into_iter().take(if view == View::Today { 2 } else { 1 }) {
+                    let (items, w, h) = show(view, &st, ns, None, |f| crate::content::Facts { dark, ..*f }.layout());
+                    let (w, h) = ((w * s) as u32, (h * s) as u32);
+                    let px = g.pixels(w, h, |c| {
+                        c.fill([0., 0., w as f32, h as f32], 0., t.solid)?;
+                        for i in &items {
+                            let own = toned(&t, i.tone);
+                            let t = own.as_ref().unwrap_or(&t);
+                            let [x, y, iw, ih] = i.area.map(|n| (n * s).round());
+                            if i.look == Look::Paper { if own.is_some() { c.fill([x, y, iw, ih], 0., t.solid)? } continue }
+                            c.at([x, y], |c| paint(&g, t, i, s, c))?;
+                        }
+                        Ok(())
+                    }).unwrap();
+                    // The simplest file that everything can open.
+                    let mut f = b"BM".to_vec();
+                    for v in [54 + px.len() as u32, 0, 54, 40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend(v.to_le_bytes()) }
+                    f.extend(px);
+                    std::fs::write(dir.join(format!("{view:?}{name}-{}.bmp", if dark { "dark" } else { "light" })), f).unwrap();
+                }
+            }
+        }
+    }
+}
