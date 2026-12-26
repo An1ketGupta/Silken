@@ -85,6 +85,8 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 | Wallpaper's main colour | `IDesktopWallpaper`, `WM_SETTINGCHANGE` | Reads the picture of the main monitor, small, on the worker thread. 42 ms on the development PC, 2 ms if it is the same file as before |
 | List windows | `EnumWindows`, plus cloaked and owner checks | Rules must filter out hidden and helper windows |
 | Group windows by app | AppUserModelID, then executable path | Packaged apps need special handling |
+| Apps with an icon on the taskbar | `Shell_NotifyIconGetRect`, and the list in `HKCU\Control Panel\NotifyIconSettings` | Windows has no list for other programs. The key holds every program that ever had an icon, for Windows' own page in Settings, and the function tells which icons are there now. The key isn't documented and we only read it; without it the list would stay empty. On build 26300 the two found exactly the icons on the taskbar, in 0.07 s on the worker thread of a debug build. Looked at each time the dock comes into use |
+| Quitting an app | Restart Manager (`RmShutdown`) without force, then `TerminateProcess` if the user confirms | An ordinary close message often only hides such an app. For one that stays, `RmShutdown` waits 30 s and `RmCancelCurrentTask` doesn't shorten that, so it gets a thread of its own and we answer after 6 s |
 | List and launch apps | `shell:AppsFolder`, `IApplicationActivationManager`, `ShellExecuteEx` | Covers desktop and Store apps |
 | Live previews | `DwmRegisterThumbnail` | Drawn above everything else in our window, can't fade, and has nothing for a minimised window, which gets its icon instead |
 | Shortcuts | `RegisterHotKey` | Fails cleanly if already taken |

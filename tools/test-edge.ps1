@@ -39,11 +39,15 @@ foreach ($dock in 'left', 'bottom') {
     $b = Get-Controls | Where-Object { $_.Type -eq 'MenuItem' -and $_.Name -eq 'Show Windows taskbar' }; Go $b.X $b.Y; [Desk]::Click($false); Know-App $data
     Check "dock at the ${dock}: our menu shows it" (Wait-For { Shown })
     Start-Sleep -Milliseconds 800; Check "dock at the ${dock}: and it stays while it is used" (Shown)
-    $find = { Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -like 'Windows taskbar*' } }
-    $b = & $find; Go $b.X $b.Y; [Desk]::Click($false); Know-App $data; Check "dock at the ${dock}: its button hides it" (Wait-For { -not (Shown) }) "in front: $([Desk]::Front())"
+    # The arrow lists the apps with an icon there. Only our own rows are named here, never those of the user's apps.
+    $arrow = { Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -like 'Background apps*' } }
+    $row = { Get-Controls | Where-Object { $_.Type -eq 'MenuItem' -and $_.Name -eq 'Show Windows taskbar' } }
+    $b = & $arrow; Go $b.X $b.Y; [Desk]::Click($false); Know-App $data
+    Check "dock at the ${dock}: the arrow opens its list" (Wait-For { & $row }); Check "dock at the ${dock}: and the taskbar makes way" (Wait-For { -not (Shown) }) "in front: $([Desk]::Front())"
+    [Desk]::Keys(0x1B); Know-App $data; Check "dock at the ${dock}: Esc closes the list" (Wait-For { -not (& $row) })
     Check "dock at the ${dock}: and the app from before has the keyboard again" (Wait-For { [Desk]::GetForegroundWindow() -eq $app }) ([Desk]::Front())
-    Start-Sleep -Milliseconds 900; $b = & $find; Go $b.X $b.Y; [Desk]::Click($false); Know-App $data; Check "dock at the ${dock}: and shows it" (Wait-For { Shown })
-    if ($dock -eq 'bottom') { Start-Sleep -Milliseconds 600; [Desk]::Shot(0, 0, $wide, $high, "$Root\scratch\taskbar-button.png"); Check 'the button says so' ((& $find).Name -eq 'Windows taskbar, shown') (& $find).Name }
+    Start-Sleep -Milliseconds 900; $b = & $arrow; Go $b.X $b.Y; [Desk]::Click($false); [void](Wait-For { & $row }); $b = & $row; Go $b.X $b.Y; [Desk]::Click($false); Know-App $data
+    Check "dock at the ${dock}: the list shows the taskbar" (Wait-For { Shown })
     # Through the dock, the app from before gets the keyboard again.
     [Desk]::Keys(0x11, 0x12, 0x44); [void](Wait-For { [Desk]::FrontPid() -eq $Shell.Id }); [Desk]::Keys(0x1B); Away
     foreach ($x in $spots[1..2]) { Check "dock at the ${dock}: it stays away after that, too, at $x" (-not (Touch $x)) }

@@ -93,7 +93,7 @@ pub fn covered(area: Rect) -> bool {
         DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, size_of::<RECT>() as u32).is_ok() && r.left < area.right && r.right > area.left && r.top < area.bottom && r.bottom > area.top
     })
 }
-fn windows() -> Vec<HWND> {
+pub(crate) fn windows() -> Vec<HWND> {
     extern "system" fn each(h: HWND, out: LPARAM) -> BOOL { unsafe { (*(out.0 as *mut Vec<HWND>)).push(h) } true.into() }
     let mut all: Vec<HWND> = vec![];
     unsafe { let _ = EnumWindows(Some(each), LPARAM(&mut all as *mut _ as isize)); }
@@ -155,7 +155,7 @@ pub(crate) fn reachable() -> Vec<Reachable> {
 }
 
 /// The program a process runs, and its id if it is a packaged app.
-fn program(pid: u32) -> (Option<String>, Option<String>) {
+pub(crate) fn program(pid: u32) -> (Option<String>, Option<String>) {
     let (mut exe, mut aumid) = (None, None);
     unsafe {
         if let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
