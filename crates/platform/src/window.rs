@@ -296,9 +296,14 @@ pub fn drop_hotkey(id: i32) { unsafe { let _ = UnregisterHotKey(None, id); } }
 mod tests {
     use super::*;
     use crate::events::{run, take};
+    use std::sync::{Mutex, MutexGuard};
+
+    /// There is one queue for all events, so tests that read it take turns.
+    fn alone() -> MutexGuard<'static, ()> { static TURN: Mutex<()> = Mutex::new(()); TURN.lock().unwrap_or_else(|e| e.into_inner()) }
 
     #[test]
     fn backspace_arrives_where_nothing_is_typed() {
+        let _turn = alone();
         // Not `start`, which would make another test skip itself.
         attach();
         unsafe { RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(surface), hInstance: GetModuleHandleW(None).unwrap().into(), lpszClassName: CLASS, ..Default::default() }); }
@@ -314,6 +319,7 @@ mod tests {
 
     #[test]
     fn letting_go_of_alt_is_reported_by_panels_only() {
+        let _turn = alone();
         attach();
         unsafe { RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(surface), hInstance: GetModuleHandleW(None).unwrap().into(), lpszClassName: CLASS, ..Default::default() }); }
         for (kind, told) in [(Kind::Popup, 2), (Kind::Window, 0)] {
