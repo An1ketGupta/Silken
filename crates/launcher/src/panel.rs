@@ -35,11 +35,14 @@ fn heading(h: &Hit) -> &'static str {
     match h.open { Open::Copy(_) => "Calculator", Open::App(_) => "Apps", Open::Page(_) => "Settings", Open::File { .. } => "Files", Open::Web(_) => "Web" }
 }
 
+/// The name of the group while nothing is typed yet.
+const RECENT: &str = "Recently opened";
+
 /// The top and height of each row, whether it starts a group, and the height of it all. At 100% scaling.
-fn layout(hits: &[Hit]) -> (Vec<(f32, f32, bool)>, f32) {
+fn layout(hits: &[Hit], recent: bool) -> (Vec<(f32, f32, bool)>, f32) {
     let (mut at, mut last, mut rows) = (FIELD, "", vec![]);
     for h in hits {
-        let (group, high) = (heading(h), if matches!(h.open, Open::Copy(_)) { SUM } else { ROW });
+        let (group, high) = (if recent { RECENT } else { heading(h) }, if matches!(h.open, Open::Copy(_)) { SUM } else { ROW });
         let new = group != last;
         if new { at += HEAD }
         rows.push((at, high, new));
@@ -100,7 +103,7 @@ impl Panel {
         for v in [&glow, &list, &field, &caret] { top.InsertAtTop(v)? }
         top.InsertAtTop(&icons)?;
         let mut p = Self { access, scene, surface, monitor, glass, field, caret, list, glow, icons, pictures: HashMap::new(), clock: 0, shift: 0., height: FIELD, window: 0, text: t.size.input, shown: false, rows: vec![], blinks: t.animate };
-        p.draw(g, t, &Line::default(), &[], None, false)?;
+        p.draw(g, t, &Line::default(), &[], false, None, false)?;
         Ok(p)
     }
     pub fn id(&self) -> WinId { self.surface.id() }
@@ -111,7 +114,7 @@ impl Panel {
         self.shown = true;
         blink(&g.comp, &self.caret.cast()?, self.blinks)?;
         self.surface.show(true);
-        self.surface.activate();
+        self.surface.take_over();
         Ok(())
     }
     pub fn hide(&mut self) -> Result<()> {
@@ -122,12 +125,13 @@ impl Panel {
 
     /// Space below the search line's usual place.
     fn room(&self) -> f32 { self.monitor.rect.height() as f32 / self.monitor.scale * 0.8 - 2. * PAD }
-    pub fn fits(&self, hits: &[Hit]) -> bool { layout(hits).1 <= self.room() }
+    pub fn fits(&self, hits: &[Hit], recent: bool) -> bool { layout(hits, recent).1 <= self.room() }
 
+    #[allow(clippy::too_many_arguments)]
     /// Draws it all. True if the window should get smaller, with [`Panel::settle`], once the glass has.
-    pub fn draw(&mut self, g: &Gfx, t: &Theme, line: &Line, hits: &[Hit], chosen: Option<usize>, moved: bool) -> Result<bool> {
+    pub fn draw(&mut self, g: &Gfx, t: &Theme, line: &Line, hits: &[Hit], recent: bool, chosen: Option<usize>, moved: bool) -> Result<bool> {
         let s = self.monitor.scale;
-        let (rows, height) = layout(hits);
+        let (rows, height) = layout(hits, recent);
         (self.rows, self.height) = (rows, height);
         let (w, h) = ((WIDTH * s).round(), (height * s).round());
         let r = self.monitor.rect;
@@ -142,9 +146,9 @@ impl Panel {
         self.glass.root.SetOffset(v3(e, e))?;
         resize(&g.comp, &self.glass.root.cast()?, w, h, t.time.open, smooth)?;
         self.draw_field(g, t, line, w)?;
-        self.draw_list(g, t, hits, chosen, w, h)?;
+        self.draw_list(g, t, hits, recent, chosen, w, h)?;
         self.draw_icons(g, hits)?;
-        self.tell(line, hits, chosen, moved);
+        self.tell(line, hits, recent, chosen, moved);
         Ok(later)
     }
     /// Makes the window as high as the glass.
@@ -187,7 +191,8 @@ impl Panel {
         Ok(())
     }
 
-    fn draw_list(&mut self, g: &Gfx, t: &Theme, hits: &[Hit], chosen: Option<usize>, w: f32, h: f32) -> Result<()> {
+    #[allow(clippy::too_many_arguments)]
+    fn draw_list(&mut self, g: &Gfx, t: &Theme, hits: &[Hit], recent: bool, chosen: Option<usize>, w: f32, h: f32) -> Result<()> {
         let s = self.monitor.scale;
         self.list.SetIsVisible(!hits.is_empty())?;
         self.glow.SetIsVisible(chosen.is_some())?;
@@ -199,7 +204,7 @@ impl Panel {
         self.list.SetBrush(&g.draw(w, h - top, |c| {
             for (i, (hit, (y, high, new))) in hits.iter().zip(rows).enumerate() {
                 let (y, high) = (y * s - top, high * s);
-                if *new { c.text(heading(hit), Font::Bold, t.size.small * s, [SIDE * s, y - HEAD * s, w - 40. * s, HEAD * s], Align::Left, t.text2)? }
+                if *new { c.text(if recent { RECENT } else { heading(hit) }, Font::Bold, t.size.small * s, [SIDE * s, y - HEAD * s, w - 40. * s, HEAD * s], Align::Left, t.text2)? }
                 let (main, side) = if chosen == Some(i) { (t.on_pick, t.on_pick2) } else { (t.text, t.text2) };
                 let sum = matches!(hit.open, Open::Copy(_));
                 let icon = match hit.open { Open::Page(_) => "\u{E713}", Open::Web(_) => "\u{E774}", _ => "" };
@@ -280,7 +285,7 @@ impl Panel {
     }
 
     pub fn row_of(id: u64) -> Option<usize> { id.checked_sub(ROWS).map(|i| i as usize) }
-    fn tell(&mut self, line: &Line, hits: &[Hit], chosen: Option<usize>, moved: bool) {
+    fn tell(&mut self, line: &Line, hits: &[Hit], recent: bool, chosen: Option<usize>, moved: bool) {
         let s = self.monitor.scale;
         let area = |y: f32, h: f32| Rect::new((EDGE * s) as i32, ((EDGE + y) * s) as i32, ((EDGE + WIDTH) * s) as i32, ((EDGE + y + h) * s) as i32);
         let hint = State::Text { line: line.clone(), hint: HINT.into() };
@@ -289,8 +294,8 @@ impl Panel {
             // While typing, the first result is read out without moving the reader's focus.
             let first = &hits[0];
             let n = hits.len();
-            c.push(Control::new(NEWS_ID, format!("{}, {}. {n} result{}", first.name, first.detail, if n == 1 { "" } else { "s" }), Role::Label, area(FIELD, 1.)).state(State::Live));
-            c.push(Control::new(LIST_ID, "Results", Role::ListBox, area(FIELD, self.height - FIELD)));
+            c.push(Control::new(NEWS_ID, if recent { format!("{n} opened lately") } else { format!("{}, {}. {n} result{}", first.name, first.detail, if n == 1 { "" } else { "s" }) }, Role::Label, area(FIELD, 1.)).state(State::Live));
+            c.push(Control::new(LIST_ID, if recent { RECENT } else { "Results" }, Role::ListBox, area(FIELD, self.height - FIELD)));
             for (i, (h, r)) in hits.iter().zip(&self.rows).enumerate() {
                 c.push(Control::new(ROWS + i as u64, format!("{}, {}", h.name, h.detail), Role::ListBoxOption, area(r.0, r.1)).state(State::Chosen(chosen == Some(i))).inside(LIST_ID));
             }
@@ -306,9 +311,10 @@ mod tests {
     fn groups_get_one_heading_each() {
         let hit = |open| Hit { open, name: String::new(), detail: String::new() };
         let app = || hit(Open::App(App::new("a", None, None)));
-        assert_eq!(layout(&[]), (vec![], FIELD));
-        let (rows, all) = layout(&[hit(Open::Copy(String::new())), app(), app(), hit(Open::Web(String::new()))]);
+        assert_eq!(layout(&[], true), (vec![], FIELD));
+        let (rows, all) = layout(&[hit(Open::Copy(String::new())), app(), app(), hit(Open::Web(String::new()))], false);
         assert_eq!(rows.iter().map(|r| r.2).collect::<Vec<_>>(), [true, true, false, true]);
+        assert_eq!(layout(&[app(), hit(Open::Page("")), app()], true).0.iter().map(|r| r.2).collect::<Vec<_>>(), [true, false, false], "what was opened lately is one group");
         assert_eq!(all, FIELD + 3. * HEAD + SUM + 3. * ROW + PAD);
     }
 }

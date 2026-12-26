@@ -1,6 +1,7 @@
 use crate::look::{Look, Mix, Radius, Shade, Size, Springs, TIDE, Time};
 use platform::gfx::Rgba;
 use platform::theme::{Rgb, System};
+use shell_core::pixels::Dress;
 use shell_core::settings::{Mode, Settings, WALL_ACCENT, WINDOWS_ACCENT, parse_color};
 use shell_core::tint::{alike, lean};
 
@@ -91,6 +92,11 @@ impl Mix {
 }
 
 impl Theme {
+    /// What goes around app icons, with or without the shared tile.
+    pub fn dress(&self, tiles: bool) -> Dress {
+        let c = |v: Rgba| [0, 1, 2].map(|i| (v[i] * 255.).round() as u8);
+        Dress { tile: (tiles && !self.contrast).then(|| self.tile.map(c)), shadow: if self.contrast { 0. } else { 0.3 } }
+    }
     pub fn new(sys: &System, set: &Settings) -> Self { Self::of(&TIDE, sys, set) }
 
     pub fn of(look: &Look, sys: &System, set: &Settings) -> Self {

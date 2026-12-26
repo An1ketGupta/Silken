@@ -80,6 +80,16 @@ pub enum Event {
     Startup(crate::startup::Startup),
     /// Answers for the launcher.
     Apps(Vec<App>),
+    /// Windows' own Start came up or went away.
+    WindowsStart(bool),
+    /// Files that Windows notes as opened lately, the latest first.
+    Recent(Vec<shell_core::start::File>),
+    /// These files are gone.
+    Missing(Vec<String>),
+    /// The user's name.
+    Person(String),
+    /// An app to pin to the dock, with everything the dock needs to recognise its windows.
+    PinToDock(App),
     Found { query: String, files: Vec<Found> },
     Picture { key: String, size: u32, pixels: Vec<u8> },
     /// The networks or devices around us. Only sent while someone holds a [`crate::nearby::Nearby`].

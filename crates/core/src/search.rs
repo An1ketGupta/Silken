@@ -1,5 +1,5 @@
 //! What the launcher finds, and in which order.
-use crate::{apps::App, calc, pages::PAGES};
+use crate::{apps::App, calc, calendar::long_ago, pages::PAGES};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -15,10 +15,14 @@ pub enum Open {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit { pub open: Open, pub name: String, pub detail: String }
 
-impl Hit {
+/// The day a time is in, counted as the file index does.
+fn day(at: u64) -> u32 { (at / 86400) as u32 + 25569 }
+
+impl Hit { pub fn id(&self) -> String { self.open.id() } }
+impl Open {
     /// Stays the same while the list around it changes.
     pub fn id(&self) -> String {
-        match &self.open {
+        match self {
             Open::Copy(_) => "calc".into(),
             Open::App(a) => format!("app:{}", a.key),
             Open::Page(p) => (*p).into(),
@@ -36,9 +40,17 @@ pub struct Found { pub path: String, pub name: String, pub folder: bool, pub age
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct History { used: BTreeMap<String, Use> }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-struct Use { score: f32, day: u32 }
+struct Use {
+    score: f32,
+    day: u32,
+    /// When it was opened last, in seconds since 1970. 0 if an earlier version noted it.
+    at: u64,
+    /// A file's path as it is written, because the name it is kept under is in lower case.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    path: String,
+}
 
 /// Days after which an old visit counts half.
 const HALF: f32 = 30.;
@@ -48,14 +60,35 @@ impl History {
     fn now(&self, id: &str, day: u32) -> f32 {
         self.used.get(id).filter(|u| u.score.is_finite()).map_or(0., |u| u.score * 0.5f32.powf(day.saturating_sub(u.day) as f32 / HALF))
     }
-    pub fn note(&mut self, id: &str, day: u32) {
-        let score = self.now(id, day) + 1.;
-        self.used.insert(id.into(), Use { score, day });
+    /// Notes that something was opened, at a time in seconds since 1970. Searches and answers aren't kept.
+    pub fn note(&mut self, open: &Open, at: u64) {
+        let path = match open { Open::App(_) | Open::Page(_) => String::new(), Open::File { path, .. } => path.clone(), Open::Copy(_) | Open::Web(_) => return };
+        let (id, day) = (open.id(), day(at));
+        let score = self.now(&id, day) + 1.;
+        self.used.insert(id, Use { score, day, at, path });
         while self.used.len() > MOST {
             let least = self.used.keys().min_by(|a, b| self.now(a, day).total_cmp(&self.now(b, day))).unwrap().clone();
             self.used.remove(&least);
         }
     }
+    /// Forgets one thing, by the id of its [`Hit`].
+    pub fn remove(&mut self, id: &str) -> bool { self.used.remove(id).is_some() }
+    /// Forgets files that are gone.
+    pub fn drop_files(&mut self, gone: &[String]) -> bool { let n = self.used.len(); self.used.retain(|_, u| u.path.is_empty() || !gone.contains(&u.path)); self.used.len() != n }
+
+    /// What was opened last, the latest first, with how long ago that was.
+    pub fn recent(&self, apps: &[App], now: u64, most: usize) -> Vec<Hit> {
+        let mut all: Vec<(&String, &Use)> = self.used.iter().filter(|u| u.1.at > 0).collect();
+        all.sort_by_key(|u| std::cmp::Reverse(u.1.at));
+        all.into_iter().filter_map(|(id, u)| {
+            let (name, open) = if !u.path.is_empty() { (u.path.rsplit('\\').next()?.to_string(), Open::File { path: u.path.clone(), folder: false }) }
+                else if let Some(key) = id.strip_prefix("app:") { let a = apps.iter().find(|a| a.key == key)?; (a.name.clone(), Open::App(a.clone())) }
+                else { let p = PAGES.iter().find(|p| p.address == id)?; (p.name.to_string(), Open::Page(p.address)) };
+            Some(Hit { open, name, detail: long_ago(now as i64 - u.at as i64) })
+        }).take(most).collect()
+    }
+    /// The files among them.
+    pub fn files(&self) -> Vec<String> { self.used.values().filter(|u| u.at > 0 && !u.path.is_empty()).map(|u| u.path.clone()).collect() }
     /// Enough to lift a favourite over a slightly better match, but not over an exact name.
     fn bonus(&self, id: &str, day: u32) -> f32 { (12. * self.now(id, day).ln_1p()).min(30.) }
 }
@@ -66,7 +99,7 @@ pub fn encode(s: &str) -> String {
 }
 
 /// Lower case, with common accents removed, so "cafe" finds "Café".
-fn fold(s: &str) -> String {
+pub(crate) fn fold(s: &str) -> String {
     s.chars().flat_map(char::to_lowercase).map(|c| match c {
         'à'..='å' => 'a', 'ç' => 'c', 'è'..='ë' => 'e', 'ì'..='ï' => 'i', 'ñ' => 'n', 'ò'..='ö' | 'ø' => 'o', 'ù'..='ü' => 'u', 'ý' | 'ÿ' => 'y', _ => c,
     }).collect()
@@ -190,9 +223,33 @@ mod tests {
     fn apps() -> Vec<App> {
         ["Google Chrome", "Visual Studio Code", "Notepad", "Notepad++", "Paint", "OneNote", "Calculator", "Word", "WordPad", "Café Player", "Settings", "Windows Terminal"].iter().map(|n| App::new(n, Some(n), None)).collect()
     }
-    fn names(q: &str, h: &History) -> Vec<String> { instant(q, &apps(), h, 100).into_iter().filter(|x| matches!(x.open, Open::App(_))).map(|x| x.name).collect() }
+    fn names(q: &str, h: &History) -> Vec<String> { instant(q, &apps(), h, 40_100).into_iter().filter(|x| matches!(x.open, Open::App(_))).map(|x| x.name).collect() }
     fn first(q: &str) -> String { names(q, &History::default()).first().cloned().unwrap_or_default() }
 
+    /// A time on a day.
+    fn on(day: u32) -> u64 { (day as u64 + 40_000 - 25569) * 86400 + 60 }
+
+    #[test]
+    fn what_was_opened_last_comes_first() {
+        let mut h: History = toml::from_str("[used.\"app:paint\"]\nscore = 3.0\nday = 7").unwrap();
+        let file = Open::File { path: "C:\\Work\\Plan.docx".into(), folder: false };
+        let app = |n: &str| Open::App(App::new(n, Some(n), None));
+        h.note(&app("Word"), 1000);
+        h.note(&file, 2000);
+        h.note(&Open::Page("ms-settings:display"), 3000);
+        h.note(&app("Gone since"), 4000);
+        h.note(&app("Word"), 5000);
+        for o in [Open::Web("secret".into()), Open::Copy("42".into())] { h.note(&o, 6000) }
+        let names = |h: &History| h.recent(&apps(), 5000 + 7200, 9).into_iter().map(|x| (x.name, x.detail)).collect::<Vec<_>>();
+        let said = names(&h);
+        assert_eq!(said.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["Word", "Display", "Plan.docx"], "old notes have no time, and a removed app isn't offered");
+        assert_eq!(said[0].1, "2 hours ago");
+        assert_eq!(h.recent(&apps(), 9000, 1).len(), 1);
+        assert!(!toml::to_string(&h).unwrap().contains("secret"));
+        assert_eq!(h.files(), ["C:\\Work\\Plan.docx"]);
+        assert!(h.drop_files(&h.files()) && !h.drop_files(&["C:\\Work\\Plan.docx".into()]) && h.remove("app:word"));
+        assert_eq!(names(&h).len(), 1);
+    }
     #[test]
     fn finds_apps_the_way_people_type() {
         for (q, a) in [
@@ -210,16 +267,16 @@ mod tests {
     #[test]
     fn favourites_rise_but_exact_names_win() {
         let mut h = History::default();
-        for _ in 0..5 { h.note("app:notepad++", 100) }
+        for _ in 0..5 { h.note(&Open::App(App::new("Notepad++", None, None)), on(100)) }
         assert_eq!(names("note", &h)[0], "Notepad++");
         assert_eq!(names("notepad", &h)[0], "Notepad");
-        assert!(h.now("app:notepad++", 160) < h.now("app:notepad++", 100) / 3.);
+        assert!(h.now("app:notepad++", 40_160) < h.now("app:notepad++", 40_100) / 3.);
     }
     #[test]
     fn history_stays_small_and_survives_saving() {
         let mut h = History::default();
-        for i in 0..400 { h.note(&format!("file:c:\\a \"b\"\\{i}.txt"), i) }
-        assert!(h.used.len() == MOST && h.now("file:c:\\a \"b\"\\399.txt", 399) == 1.);
+        for i in 0..400 { h.note(&Open::File { path: format!("C:\\a \"b\"\\{i}.txt"), folder: false }, on(i)) }
+        assert!(h.used.len() == MOST && h.now("file:c:\\a \"b\"\\399.txt", 40_399) == 1.);
         assert_eq!(toml::from_str::<History>(&toml::to_string(&h).unwrap()).unwrap(), h);
     }
     #[test]

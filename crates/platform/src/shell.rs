@@ -8,7 +8,8 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::UI::{Accessibility::*, HiDpi::*, Shell::*, WindowsAndMessaging::*};
-use windows::core::{BOOL, w};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::core::{BOOL, implement, w};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Monitor { pub rect: Rect, /** Without the taskbar, unless it hides itself. Space that we reserve still counts as free. */ pub free: Rect, pub work: Rect, pub scale: f32, pub primary: bool }
@@ -69,6 +70,56 @@ pub fn here() -> (i32, i32) {
     }
 }
 
+/// Tells when Windows' own Start comes up, as [`Event::WindowsStart`], through the interface Windows has for that.
+pub struct StartWatch { of: IAppVisibility, cookie: u32 }
+#[implement(IAppVisibilityEvents)]
+struct Seen;
+impl IAppVisibilityEvents_Impl for Seen_Impl {
+    fn AppVisibilityOnMonitorChanged(&self, _: HMONITOR, _: MONITOR_APP_VISIBILITY, _: MONITOR_APP_VISIBILITY) -> windows::core::Result<()> { Ok(()) }
+    fn LauncherVisibilityChange(&self, visible: BOOL) -> windows::core::Result<()> { post(Event::WindowsStart(visible.as_bool())); Ok(()) }
+}
+impl StartWatch {
+    pub fn new() -> windows::core::Result<Self> {
+        unsafe {
+            let of: IAppVisibility = CoCreateInstance(&AppVisibility, None, CLSCTX_INPROC_SERVER)?;
+            let cookie = of.Advise(&IAppVisibilityEvents::from(Seen))?;
+            Ok(Self { of, cookie })
+        }
+    }
+    pub fn visible(&self) -> bool { unsafe { self.of.IsLauncherVisible() }.is_ok_and(|v| v.as_bool()) }
+}
+impl Drop for StartWatch { fn drop(&mut self) { unsafe { let _ = self.of.Unadvise(self.cookie); } } }
+
+/// What of Windows' own can be in front.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Native { Start, Search, Taskbar }
+
+/// Whether the Start menu, Windows Search or the taskbar has the keyboard. Windows 11 gives it to Search for both of the
+/// first two, so only [`StartWatch`] tells them apart. The names aren't documented.
+/// If they change, this says no, and Windows' own just stays.
+pub fn native() -> Option<Native> {
+    let h = unsafe { GetForegroundWindow() };
+    if h.is_invalid() { return None }
+    match crate::apps::class(h).as_str() {
+        "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" => Some(Native::Taskbar),
+        "Windows.UI.Core.CoreWindow" => match crate::apps::program_of(h).as_str() { "startmenuexperiencehost.exe" => Some(Native::Start), "searchhost.exe" | "searchapp.exe" => Some(Native::Search), _ => None },
+        _ => None,
+    }
+}
+/// Closes Windows' own Start or Search the way the user would, with a key, but only if one of them really has the keyboard.
+/// Start takes 16 ms to go with Ctrl+Esc, and 200 with Esc. As that key also opens it, `start` must be certain.
+/// While they are open, Windows lets no other program come to the front.
+pub fn dismiss(start: bool) -> bool { let there = matches!(native(), Some(Native::Start | Native::Search)); if there { crate::window::close_panel(start) } there }
+/// Gives the keyboard to an app, or to the desktop if there is none, so that what Windows opened goes away.
+/// `ours` is any of our windows.
+pub fn give_to(h: shell_core::apps::Handle, ours: WinId) {
+    let app = HWND(h as _);
+    unsafe {
+        let there = h != 0 && IsWindow(Some(app)).as_bool() && IsWindowVisible(app).as_bool() && !IsIconic(app).as_bool();
+        crate::window::to_front(if there { GetLastActivePopup(app) } else { GetShellWindow() }, HWND(ours as _));
+    }
+}
+
 pub mod taskbar {
     use super::*;
     pub fn auto_hides() -> bool {
@@ -97,6 +148,8 @@ pub mod taskbar {
             here.then_some((r.bottom - b.top, b.bottom - b.top))
         })
     }
+    /// Brings the hidden taskbar up, and gives it the keyboard. It hides again once another window is used.
+    pub fn reveal(ours: WinId) { if let Ok(h) = unsafe { FindWindowW(w!("Shell_TrayWnd"), None) } { crate::window::to_front(h, HWND(ours as _)); } }
     pub fn set_auto_hide(on: bool) {
         if on == auto_hides() { return }
         let mut d = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, lParam: LPARAM(if on { ABS_AUTOHIDE } else { ABS_ALWAYSONTOP } as isize), ..Default::default() };
@@ -105,7 +158,7 @@ pub mod taskbar {
 }
 
 /// Invisible strips over the screen edge where a hidden taskbar waits for the pointer, so it doesn't slide in.
-/// The taskbar itself isn't touched: the Windows key still shows it, and it is as before once these are dropped.
+/// The taskbar itself isn't touched, and is as before once these are dropped.
 #[derive(Default)]
 pub struct Guard(Vec<(Surface, Rect)>);
 impl Guard {

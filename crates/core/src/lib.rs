@@ -20,6 +20,7 @@ pub mod runs;
 pub mod search;
 pub mod settings;
 pub mod shortcut;
+pub mod start;
 pub mod store;
 pub mod tint;
 pub mod track;

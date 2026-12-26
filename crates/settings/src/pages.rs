@@ -16,7 +16,7 @@ pub const STEPS: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
-    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, Wallpaper, AllMonitors, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
+    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, Wallpaper, AllMonitors, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
     Files, Engine(Engine), Record, Forget, Startup, StartupApps, TaskbarPage, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
     CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens the source code. */ Source, /** Opens a page of the website. */ Site(&'static str),
 }
@@ -77,6 +77,7 @@ impl Facts<'_> {
         vec![
             switch("Dock", "Your apps, at an edge of the screen", self.set.dock.enabled, Act::Dock),
             switch("Top bar", "The app in front, what's playing, and status", self.set.bar.enabled, Act::Bar),
+            switch("Start", if self.set.hide_taskbar { "All your apps. Open it with its button in the dock or with the Windows key" } else { "All your apps. Open it with its button in the dock" }, self.set.start.enabled, Act::StartPanel),
             switch("Launcher", "Search for apps and files, and calculate", self.set.launcher.enabled, Act::Launcher),
             switch("Control Center", "Wi-Fi, Bluetooth, sound, music and the calendar", self.set.control_center.enabled, Act::ControlCenter),
             switch("Window overview", &format!("All open windows at once. Press Ctrl+Alt+W{}", self.known.above_tab.map_or(String::new(), |k| format!(", or hold Alt and press {k}, the key above Tab"))), self.set.overview.enabled, Act::Overview),
@@ -113,7 +114,7 @@ impl Facts<'_> {
                 }
                 v.extend(self.pieces());
                 let blocked = self.known.aside && !s.hide_taskbar;
-                let help = if self.known.aside { ASIDE } else { "The Windows key still shows it. Exiting puts it back the way it was" };
+                let help = if self.known.aside { ASIDE } else { "\"Show Windows taskbar\", in the menu of the Start button or of the top bar, brings it up. Exiting puts it back the way it was" };
                 v.push(Item::Switch { label: "Hide the Windows taskbar", help: help.into(), on: s.hide_taskbar, disabled: blocked, act: Act::Taskbar(!s.hide_taskbar) });
                 v.push(self.startup());
                 let mut b = vec![("Startup apps in Windows", Act::StartupApps)];
@@ -146,8 +147,10 @@ impl Facts<'_> {
                 v.push(Item::Title("Launcher"));
                 v.extend(self.shortcut());
                 v.push(switch("Find files", "Uses the Windows search index on this PC", s.launcher.files, Act::Files));
+                v.push(switch("Show what you opened lately", "Before you type anything. Press Delete to take something off the list", s.launcher.recent, Act::Recent));
+                if s.start.enabled { v.push(switch("Recent files in Start", "The ones Windows remembers. They stay on this PC", s.start.files, Act::StartFiles)) }
                 v.push(choice("Search the web with", s.launcher.engine, vec![("Google", Engine::Google, Act::Engine(Engine::Google)), ("Bing", Engine::Bing, Act::Engine(Engine::Bing)), ("DuckDuckGo", Engine::DuckDuckGo, Act::Engine(Engine::DuckDuckGo))]));
-                v.push(Item::Text("Nothing you type is sent anywhere until you choose a web search. The launcher remembers what you open, only on this PC, to put favourites first.".into()));
+                v.push(Item::Text("Nothing you type is sent anywhere until you choose a web search. The launcher remembers what you open, only on this PC, to list it and to put favourites first.".into()));
                 v.push(Item::Buttons(vec![("Clear what it remembers", Act::Forget)]));
             }
             Page::Appearance => {
@@ -190,7 +193,7 @@ impl Facts<'_> {
             2 => { let mut v = vec![Item::Title("What would you like to use?")]; v.extend(self.pieces()); v }
             3 => vec![
                 Item::Title("Hide the Windows taskbar?"),
-                Item::Text("It is set to auto-hide and no longer slides in at the screen edge. Press the Windows key to see it. Exiting puts it back the way it was.".into()),
+                Item::Text(format!("It no longer slides in at the screen edge.{} To see the taskbar, choose \"Show Windows taskbar\" in the menu of the Start button or of the top bar. Exiting puts it back the way it was.", if self.set.start.enabled { " The Windows key opens our Start instead of Windows' own." } else { "" })),
                 choice("Taskbar", self.set.hide_taskbar, vec![("Yes, hide it", true, Act::Taskbar(true)), ("Keep it visible", false, Act::Taskbar(false))]),
             ],
             4 => { let mut v = vec![Item::Title("Open the launcher with a shortcut"), Item::Text("Choose the box, then press the keys you want.".into())]; v.extend(self.shortcut()); v }
@@ -209,6 +212,9 @@ pub fn apply(s: &mut Settings, a: Act) -> bool {
         Act::Launcher => s.launcher.enabled ^= true,
         Act::ControlCenter => s.control_center.enabled ^= true,
         Act::Notifications => s.control_center.notifications ^= true,
+        Act::StartPanel => s.start.enabled ^= true,
+        Act::StartFiles => s.start.files ^= true,
+        Act::Recent => s.launcher.recent ^= true,
         Act::Overview => s.overview.enabled ^= true,
         Act::Edge(e) => s.dock.edge = e,
         Act::Size(n) => s.dock.size = n,

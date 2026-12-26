@@ -39,6 +39,7 @@ pub enum Card { ControlCenter, Music, Today }
 pub enum Request {
     Settings(Settings),
     OpenSettings,
+    ShowTaskbar,
     OpenLauncher,
     OpenOverview,
     /// Open the Control Center or another card, or close it if it is open. `back` is the app that gets the keyboard afterwards.
@@ -51,7 +52,7 @@ pub enum Request {
 pub const BELOW: f32 = 2. * MARGIN + HEIGHT;
 
 #[derive(Clone)]
-enum Act { Search, Overview, Settings, Dock, AllMonitors, NowPlaying, WindowsSettings, Ask(Power), Do(Power), Exit, Nothing }
+enum Act { Search, Overview, Settings, Dock, AllMonitors, NowPlaying, WindowsSettings, Taskbar, Ask(Power), Do(Power), Exit, Nothing }
 
 struct Button { part: Part, label: String, left: f32, right: f32, /** Only text. */ quiet: bool }
 
@@ -254,7 +255,12 @@ impl Bar {
         if self.set.launcher.enabled { rows.insert(0, Row::new("Search", Act::Search)) }
         rows.extend([Row::check("Show dock", self.set.dock.enabled, Act::Dock), Row::check("Show what's playing", b.now_playing, Act::NowPlaying), Row::check("Show bar on all monitors", b.all_monitors, Act::AllMonitors)]);
         rows.extend([
-            Row::Line, Row::new("Windows Settings", Act::WindowsSettings), Row::Line,
+            Row::Line, Row::new("Windows Settings", Act::WindowsSettings),
+        ]);
+        // For the few icons there that have no other home.
+        if self.set.hide_taskbar { rows.push(Row::new("Show Windows taskbar", Act::Taskbar)) }
+        rows.extend([
+            Row::Line,
             Row::new("Lock", Act::Do(Power::Lock)), Row::new("Sleep", Act::Do(Power::Sleep)), Row::new("Restart...", Act::Ask(Power::Restart)), Row::new("Shut down...", Act::Ask(Power::ShutDown)),
             Row::Line, Row::new("Exit", Act::Exit),
         ]);
@@ -281,6 +287,7 @@ impl Bar {
             Act::Dock => s.dock.enabled ^= true,
             Act::AllMonitors => s.bar.all_monitors ^= true,
             Act::NowPlaying => s.bar.now_playing ^= true,
+            Act::Taskbar => { self.out.push(Request::ShowTaskbar); return Ok(()) }
             Act::WindowsSettings => { self.worker.send(Job::Open("ms-settings:".into())); return Ok(()) }
             Act::Ask(p) => {
                 let (now, title) = if p == Power::Restart { ("Restart now", "Restart this PC?") } else { ("Shut down now", "Shut down this PC?") };

@@ -263,6 +263,8 @@ impl Surface {
             if IsIconic(self.h).as_bool() { let _ = ShowWindow(self.h, SW_RESTORE); }
             let ok = SetForegroundWindow(self.h).as_bool(); let _ = SetFocus(Some(self.h)); ok }
     }
+    /// Like [`Self::activate`], also while something of Windows' own that the user has just opened is in front.
+    pub fn take_over(&self) -> bool { self.activate(); to_front(self.h, self.h) && { unsafe { let _ = SetFocus(Some(self.h)); } true } }
     /// Limits where the window exists, in client pixels.
     pub fn region(&self, parts: &[Rect]) {
         unsafe {
@@ -278,6 +280,48 @@ impl Surface {
     }
 }
 impl Drop for Surface { fn drop(&mut self) { unsafe { let _ = DestroyWindow(self.h); } } }
+
+/// When [`to_front`] last pressed its key, as Windows counts time. Tests need it to tell that from a person.
+static PRESSED: AtomicU32 = AtomicU32::new(0);
+pub fn last_pressed() -> u32 { PRESSED.load(Ordering::Relaxed) }
+
+fn press(keys: &[(VIRTUAL_KEY, bool)]) {
+    let all: Vec<INPUT> = keys.iter().map(|(k, up)| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: *k, dwFlags: if *up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } }).collect();
+    unsafe { SendInput(&all, size_of::<INPUT>() as i32); }
+    PRESSED.store(unsafe { windows::Win32::System::SystemInformation::GetTickCount() }, Ordering::Relaxed);
+}
+/// Closes Windows' Start with Ctrl+Esc, the same as its own key, or Search with Esc. Keys that are still held from a shortcut would change its meaning, so they are let go first.
+pub(crate) fn close_panel(start: bool) {
+    let held = [VK_LWIN, VK_RWIN, VK_CONTROL, VK_SHIFT].into_iter().filter(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0).map(|k| (k, true));
+    let keys: &[_] = if start { &[(VK_CONTROL, false), (VK_ESCAPE, false), (VK_ESCAPE, true), (VK_CONTROL, true)] } else { &[(VK_ESCAPE, false), (VK_ESCAPE, true)] };
+    press(&held.chain(keys.iter().copied()).collect::<Vec<_>>());
+}
+
+/// Brings a window to the front, and says whether it is there. `ours` is one of our windows.
+/// Windows allows that to a program whose shortcut was just pressed. So if it refuses, we take a shortcut on a key
+/// that no keyboard has for a moment, and press it. No other app sees that key. While Windows' Start is open, not even that works.
+pub(crate) fn to_front(h: HWND, ours: HWND) -> bool {
+    /// Not assigned to any key.
+    const KEY: u16 = 0xE8;
+    const ID: i32 = 9000;
+    let there = || unsafe { SetForegroundWindow(h).as_bool() && GetForegroundWindow() == h };
+    if there() { return true }
+    // The user may still hold a key of the shortcut that opened Windows' own.
+    let held = [HOT_KEY_MODIFIERS(0), MOD_WIN, MOD_CONTROL, MOD_ALT, MOD_WIN | MOD_SHIFT];
+    unsafe {
+        for (i, m) in held.iter().enumerate() { let _ = RegisterHotKey(Some(ours), ID + i as i32, *m | MOD_NOREPEAT, KEY as u32); }
+        press(&[(VIRTUAL_KEY(KEY), false), (VIRTUAL_KEY(KEY), true)]);
+        // It arrives within a few milliseconds, or not at all.
+        let mut m = MSG::default();
+        for _ in 0..40 {
+            if PeekMessageW(&mut m, Some(ours), WM_HOTKEY, WM_HOTKEY, PM_REMOVE).as_bool() { break }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let done = there();
+        for i in 0..held.len() { let _ = UnregisterHotKey(Some(ours), ID + i as i32); }
+        done
+    }
+}
 
 /// Fires once as [`Event::Timer`]. Starting it again resets it.
 pub fn timer(s: WinId, id: usize, ms: u32) { unsafe { SetTimer(Some(HWND(s as _)), id, ms, None); } }

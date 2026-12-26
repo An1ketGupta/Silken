@@ -50,6 +50,12 @@ try {
   Check 'and closes the launcher' (Wait-For { -not (Is-Open) })
   Get-Process charmap -ErrorAction SilentlyContinue | Where-Object Id -notin $mine | Stop-Process; Start-Sleep -Milliseconds 500
   Check 'remembers it' (Test-Path "$data\history.toml")
+  [void](Open-It); Check 'lists what was opened lately' (Wait-For { (Results).Name -eq 'Character Map, Just now' }) ((Results).Name -join ' / ')
+  Check 'chooses none of it by itself' (-not (Chosen)) (Chosen)
+  Start-Sleep -Milliseconds 300; [Desk]::Shot(560, 180, 800, 300, "$Root\scratch\launcher-recent.png")
+  [Desk]::Keys(0x28); Check 'Down chooses the first' (Wait-For { (Chosen) -eq 'Character Map, Just now' }) (Chosen)
+  [Desk]::Keys(0x2E); Check 'Delete takes it off the list' (Wait-For { (Results).Count -eq 0 })
+  [Desk]::Keys(0x1B); [void](Wait-For { -not (Is-Open) })
 
   # Right after a window closes there may be none in front for a moment.
   [void](Wait-For { [Desk]::GetForegroundWindow() -ne 0 -and [Desk]::Front() -ne 'Launcher' }); $front = [Desk]::GetForegroundWindow(); $fp = [Desk]::FrontPid()
