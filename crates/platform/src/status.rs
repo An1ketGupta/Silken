@@ -39,7 +39,7 @@ pub struct Media {
     pub title: String, pub artist: String, pub playing: bool, pub cover: Option<Arc<Cover>>,
     /// Whether the player can skip.
     pub previous: bool, pub next: bool,
-    /// Where the track is. Only while the music card is open, and only if the player says so.
+    /// Where the track is. Only while the music card or the notch is open, and only if the player says so.
     pub time: Option<Time>,
     /// Whether the position can be changed.
     pub seek: bool,
@@ -51,16 +51,22 @@ pub struct Media {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Want { #[default] Nothing, Panel, Music, Sound, Devices }
 
+/// Who needs the radios and the brightness. They are watched while anyone does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Who { Panel, Notch }
+
 /// Radios and brightness are None when this PC lacks them, or while [`Watch::controls`] is off.
 /// The lists are empty unless a panel shows them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Status { pub network: Network, pub battery: Option<Battery>, pub volume: Option<Volume>, pub media: Option<Media>, pub wifi: Option<Radio>, pub bluetooth: Option<Radio>, pub brightness: Option<u8>, pub playing: Vec<Playing>, pub outputs: Vec<Output>, pub devices: Vec<Device> }
+pub struct Status { pub network: Network, pub battery: Option<Battery>, pub volume: Option<Volume>, pub media: Option<Media>, pub wifi: Option<Radio>, pub bluetooth: Option<Radio>, pub brightness: Option<u8>, pub playing: Vec<Playing>, pub outputs: Vec<Output>, pub devices: Vec<Device>, /** The headphones that play sound now, if any do. */ pub headphones: Option<String> }
 
 enum Ask {
     Refresh, Resend, NewDevice, NewSession, Track, TogglePlay, Skip(bool), Media(bool),
     Volume(u8), Mute,
     /// Watch radios and brightness.
-    Controls(bool),
+    Controls(Who, bool),
+    /// Whether there is a notch, and whether it is open. Then it shows the track like the music card.
+    Notch(Option<bool>),
     /// What the open panel shows.
     Open(Want),
     /// Another output was plugged in or removed.
@@ -239,7 +245,9 @@ impl Watch {
             let mut speaker = devices.as_ref().and_then(|d| Speaker::new(d, &own).ok());
             let mut player: Option<Player> = None;
             // What's playing is wanted by the bar, and by any open panel.
-            let (mut last, mut bar, mut want) = (None, false, Want::Nothing);
+            let (mut last, mut bar, mut want, mut notch) = (None, false, Want::Nothing, None);
+            let mut needed = [false; 2];
+            let mut headphones = devices.as_ref().and_then(sound::headphones);
             let (mut mixer, mut outputs): (Option<Mixer>, Vec<Output>) = (None, vec![]);
             // Paired devices: who tells us about changes, what was found, whether a search runs and whether to start another after it.
             let (mut pairs, mut found, mut searching, mut again): (Option<Paired>, Vec<Device>, _, _) = (None, vec![], false, false);
@@ -255,7 +263,7 @@ impl Watch {
             const QUIET: Duration = Duration::from_millis(300);
             let mut check: Option<(Instant, u8, u8)> = None;
             loop {
-                let now = Status { network: network(), battery: battery(), volume: speaker.as_ref().and_then(|s| s.read()), media: player.as_ref().and_then(|p| p.read()), wifi: radios.as_ref().and_then(|r| r.read(Air::Wifi)), bluetooth: radios.as_ref().and_then(|r| r.read(Air::Bluetooth)), brightness, playing: mixer.as_ref().map_or(vec![], |m| m.read()), outputs: outputs.clone(), devices: found.clone() };
+                let now = Status { network: network(), battery: battery(), volume: speaker.as_ref().and_then(|s| s.read()), media: player.as_ref().and_then(|p| p.read()), wifi: radios.as_ref().and_then(|r| r.read(Air::Wifi)), bluetooth: radios.as_ref().and_then(|r| r.read(Air::Bluetooth)), brightness, playing: mixer.as_ref().map_or(vec![], |m| m.read()), outputs: outputs.clone(), devices: found.clone(), headphones: headphones.clone() };
                 if last.as_ref() != Some(&now) { post(Event::Status(now.clone())); last = Some(now) }
                 let first = if let Some((at, want, tries)) = check {
                     match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
@@ -276,7 +284,7 @@ impl Watch {
                         Err(RecvTimeoutError::Timeout) => {
                             looks += 1;
                             if let Some(p) = &player { p.look_again() }
-                            if player.is_none() && (bar || want != Want::Nothing) { player = manager.as_ref().and_then(|m| Player::new(m, &own).ok()) }
+                            if player.is_none() && (bar || notch.is_some() || want != Want::Nothing) { player = manager.as_ref().and_then(|m| Player::new(m, &own).ok()) }
                             continue;
                         }
                         Err(_) => break,
@@ -290,10 +298,10 @@ impl Watch {
                         Ask::Refresh => {}
                         Ask::Track => { looks = 0; if let Some(p) = &player { p.look_again() } }
                         Ask::Resend => last = None,
-                        Ask::Media(_) | Ask::Open(_) => {
-                            let had = bar || want != Want::Nothing;
-                            match a { Ask::Media(on) => bar = on, Ask::Open(w) => want = w, _ => {} }
-                            let on = bar || want != Want::Nothing;
+                        Ask::Media(_) | Ask::Open(_) | Ask::Notch(_) => {
+                            let had = bar || notch.is_some() || want != Want::Nothing;
+                            match a { Ask::Media(on) => bar = on, Ask::Open(w) => want = w, Ask::Notch(n) => notch = n, _ => {} }
+                            let on = bar || notch.is_some() || want != Want::Nothing;
                             if on != had {
                                 if on && manager.is_none() { manager = connect() }
                                 player = manager.as_ref().filter(|_| on).and_then(|m| Player::new(m, &own).ok());
@@ -314,7 +322,9 @@ impl Watch {
                                 if !near { found.clear() }
                             }
                         }
-                        Ask::Controls(on) => {
+                        Ask::Controls(who, on) => {
+                            needed[who as usize] = on;
+                            let on = needed.contains(&true);
                             if on == radios.is_some() { continue }
                             radios = on.then(|| Radios::new(tell(|| Ask::Refresh), tell(|| Ask::NewRadios)));
                             let t = own.clone();
@@ -330,6 +340,7 @@ impl Watch {
                         Ask::Mute => if let Some(s) = &speaker { s.toggle_mute() },
                         Ask::Skip(next) => if let Some(p) = &player { let _ = if next { p.session.TrySkipNextAsync() } else { p.session.TrySkipPreviousAsync() }; },
                         Ask::NewDevice => {
+                            headphones = devices.as_ref().and_then(sound::headphones);
                             speaker = devices.as_ref().and_then(|d| Speaker::new(d, &own).ok());
                             if want == Want::Sound { mixer = devices.as_ref().and_then(|d| Mixer::new(d, sounds.clone()).ok()); outputs = devices.as_ref().map_or(vec![], sound::outputs) }
                         }
@@ -344,11 +355,11 @@ impl Watch {
                         Ask::Seek(ms) => if let Some(p) = &player { p.seek(ms) },
                         Ask::Shuffle(on) => if let Some(p) = &player { let _ = p.session.TryChangeShuffleActiveAsync(on); },
                         Ask::Repeat(r) => if let Some(p) = &player { let _ = p.session.TryChangeAutoRepeatModeAsync(match r { Repeat::Off => MediaPlaybackAutoRepeatMode::None, Repeat::All => MediaPlaybackAutoRepeatMode::List, Repeat::One => MediaPlaybackAutoRepeatMode::Track }); },
-                        Ask::NewSession => { player = manager.as_ref().filter(|_| bar || want != Want::Nothing).and_then(|m| Player::new(m, &own).ok()); looks = 0 }
+                        Ask::NewSession => { player = manager.as_ref().filter(|_| bar || notch.is_some() || want != Want::Nothing).and_then(|m| Player::new(m, &own).ok()); looks = 0 }
                         Ask::TogglePlay => if let Some(p) = &player { let _ = p.session.TryTogglePlayPauseAsync(); },
                     }
                 }
-                if let Some(p) = &player { p.for_card(want == Want::Music, &own) }
+                if let Some(p) = &player { p.for_card(want == Want::Music || notch == Some(true), &own) }
                 // Changing the screen is slow, so while a slider moves only its latest position counts.
                 if let (Some(p), Some(s)) = (dim, &screen) { check = s.set(p).ok().map(|p| (Instant::now() + QUIET, p, 2)) }
             }
@@ -361,7 +372,9 @@ impl Watch {
     pub fn show_media(&self, on: bool) { let _ = self.0.send(Ask::Media(on)); }
     pub fn refresh(&self) { let _ = self.0.send(Ask::Refresh); }
     /// Starts or stops watching radios and brightness.
-    pub fn controls(&self, on: bool) { let _ = self.0.send(Ask::Controls(on)); }
+    pub fn controls(&self, who: Who, on: bool) { let _ = self.0.send(Ask::Controls(who, on)); }
+    /// Say whether there is a notch, and whether it is open.
+    pub fn notch(&self, open: Option<bool>) { let _ = self.0.send(Ask::Notch(open)); }
     /// Say what the open panel shows.
     pub fn open(&self, what: Want) { let _ = self.0.send(Ask::Open(what)); }
     /// `key` is the app's.
@@ -398,7 +411,7 @@ mod tests {
     #[ignore = "changes the volume and brightness by 1% for a moment"]
     fn live_state_follows_changes() {
         let w = Watch::start();
-        w.controls(true);
+        w.controls(Who::Panel, true);
         let (s, t) = wait("radios", |s| s.wifi.is_some() || s.bluetooth.is_some() || s.brightness.is_some());
         println!("wifi {:?}, bluetooth {:?}, brightness {:?}, volume {:?}, after {t:?}", s.wifi, s.bluetooth, s.brightness, s.volume);
         let beside = |v: u8| if v == 0 { 1 } else { v - 1 };
@@ -426,7 +439,7 @@ mod tests {
             w.set_volume(v.percent);
             wait("volume back", |s| s.volume == Some(v));
         }
-        w.controls(false);
+        w.controls(Who::Panel, false);
         wait("stopped watching", |s| s.wifi.is_none() && s.bluetooth.is_none() && s.brightness.is_none());
     }
 

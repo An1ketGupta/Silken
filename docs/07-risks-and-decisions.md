@@ -144,5 +144,18 @@ Questions 2 and 4 were about selling and are gone.
 | 2026-12-26 | The Start button has our own sign, not the Windows logo | It is Microsoft's trademark | Proposed |
 | 2026-12-26 | Store when something was opened, and the file's path as written | The list needs both. It stays on this PC, can be cleared, and the privacy page says so | Proposed |
 | 2026-12-26 | Leave the lock screen, the volume pop-up, Alt+Tab and Windows' own notifications as they are | We know of no supported way to replace them | Proposed |
+| 2026-12-26 | A notch in the middle of the top edge, in five stages | You asked for it and approved the stages | Agreed, look waiting for approval |
+| 2026-12-26 | On the main monitor the notch takes the place of what's playing on the bar | Both would show the same, in the same place | Agreed |
+| 2026-12-26 | Without the top bar, only a thin line of the closed notch stays | Nothing reserves space then, and it would lie on browser tabs and title bars | Proposed |
+| 2026-12-26 | The bars beside the track don't move | You saw them move in the video. While anything moves, Windows draws the whole screen 60 times a second, for hours of music | Agreed |
+| 2026-12-26 | No processor and memory meters, song lyrics or volume pop-up in the notch | Meters need polling, lyrics need an internet service, and Windows' own volume pop-up can't be replaced in a supported way | Agreed |
+| 2026-12-26 | `Ctrl+Alt+N` opens the notch | Like our other fixed shortcuts. It blocks "ń" on a Polish keyboard, which adds to the open question about changeable shortcuts | Proposed |
+| 2026-12-26 | The notch keeps files at hand, but doesn't make PDFs or convert, resize or shrink pictures | You asked to leave out PDFs and conversion. Resizing and shrinking are the same kind of tool, so they are left out too | Agreed, resizing and shrinking proposed |
+| 2026-12-26 | Screenshots are noticed in their folder, not on the clipboard | The clipboard also holds private things, and a picture from it would have to be saved a second time | Proposed |
+| 2026-12-26 | Files are never moved, and the list is gone after exiting | Nothing can get lost, and nothing about the user's files is stored | Proposed |
+| 2026-12-26 | Copied texts are kept only if the user turns it on, only in memory, and without what apps mark as private | The clipboard often holds passwords. The marks are the ones that Windows' own history and other clipboard apps respect | Agreed |
+| 2026-12-26 | Pinned texts are gone after exiting, too | Storing them would put copied text on the disk | Proposed |
+| 2026-12-26 | Choosing a copied text puts it on the clipboard, and the user pastes it | Pasting for them means sending keys to another app, which may be the wrong one by then | Proposed |
+| 2026-12-26 | A timer for the focus timer and the stopwatch, once a minute on the closed notch and once a second on their page and in the last minute | The time would stand still otherwise. It runs only while one of them does | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

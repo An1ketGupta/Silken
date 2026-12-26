@@ -36,7 +36,7 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 | `platform` | Windows API wrappers | The only crate allowed to use `unsafe` |
 | `core` | App state, window grouping, search ranking, settings | No Windows calls, so it can be fully unit-tested |
 | `ui` | Layout, drawing, input, animation, accessibility | Knows nothing about docks or launchers |
-| `dock`, `bar`, `launcher`, `start`, `control-center`, `overview`, `settings` | One feature each | Don't depend on each other |
+| `dock`, `bar`, `notch`, `launcher`, `start`, `control-center`, `overview`, `settings` | One feature each | Don't depend on each other |
 | `app` | Starts and stops the enabled features | Contains no feature logic |
 
 `preview` is added in M12 in the same way.
@@ -64,6 +64,12 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 
 Magnified icons need empty space above the dock, and that space must not swallow clicks meant for other apps. We use two windows: a larger **picture window** that ignores all input, and an invisible **input window** that covers only the dock and the icon under the pointer.
 
+The notch does the same. Its picture window always has the size of the open notch, so nothing has to be resized while the shape springs from one size to another, and its input window has the size of the shape. The bar's window reaches across the whole screen, so the notch comes to the front whenever the bar may have.
+
+### Dragging files out of the notch
+
+While something is dragged, Windows runs a message loop of its own inside `SHDoDragDrop`. If a handler called it, no event would be delivered until the drag ends, and the dock couldn't take the file. So `platform::run` starts the drag after the handler has returned, and sends its wake-up to a window instead of the thread. That window delivers the events as they come.
+
 ## Windows features we rely on
 
 | Need | API | Notes |
@@ -85,6 +91,13 @@ Magnified icons need empty space above the dock, and that space must not swallow
 | Network status | Network List Manager | Sends change events |
 | Now playing | `GlobalSystemMediaTransportControlsSessionManager` | Check the package capability |
 | Wi-Fi and Bluetooth switches | `Windows.Devices.Radios` | Sends change events. Needs the `radios` package capability |
+| Headphones that take over the sound | `IMMNotificationClient` | Also works for headphones with a cable. Windows only says it for the output in use |
+| New screenshots | `FindFirstChangeNotification` on the folder for screenshots | Works for Win+PrtScn, and for the Snipping Tool while it saves by itself, as it does by default. Nothing is read from the clipboard |
+| Dragging files in and out | `RegisterDragDrop`, `SHDoDragDrop` | Files only. A picture dragged from a web page often isn't a file |
+| Copied texts | `AddClipboardFormatListener` | Only while the user wants it. A thread of its own reads them, because the app that copied may be slow to answer. Texts with `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore` or a 0 in `CanIncludeInClipboardHistory` aren't read at all |
+| Focus timer and stopwatch | `GetTickCount64` | Also counts while the PC sleeps, and changing the clock doesn't matter |
+| Pictures of files | `IShellItemImageFactory` | On the finder's thread |
+| Keeping the notch out of shared screens | `SetWindowDisplayAffinity` | Also keeps it out of screenshots |
 | Volume of each app | Core Audio sessions | Sends change events. Watched only while the Sound page is open |
 | Sound devices | Core Audio endpoints | Can be listed and watched, but there is no supported way to switch between them |
 | Battery and state of paired Bluetooth devices | `DeviceInformation` with the filters that `BluetoothDevice` and `BluetoothLEDevice` make | 0.1 s. A filter of our own that asks for both kinds at once searches the air for 30 s |
@@ -193,7 +206,7 @@ Measured on a PC with 8 GB of memory and integrated graphics, using a release bu
 
 How we meet them:
 
-- React to events. The only regular timer is the clock, once a minute. While the music card is open and something plays, one more moves the time each second.
+- React to events. The only regular timer is the clock, once a minute. While the music card is open and something plays, one more moves the time each second. The notch has the same for its first page, and one for its focus timer and stopwatch: it fires when a time that can be seen changes, and otherwise only at the end.
 - Decode icons at the size shown, in a cache with a fixed limit.
 - Load Settings and other panels on demand, and free them after closing.
 - Stop all drawing while hidden or behind a fullscreen app. The clock stops while the screens are off, which also covers a locked PC.

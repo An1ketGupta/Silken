@@ -1,0 +1,89 @@
+use super::*;
+use content::tests::laptop;
+use platform::theme::System;
+use shell_core::settings::Settings;
+
+/// A notch in a window that is never shown.
+fn stage(g: &Gfx, set: &Set, bar: bool) -> (Stage, Looks) {
+    let sys = System { dark: true, accent: [0, 120, 212], transparency: true, animations: true, energy_saver: false, contrast: None, wall: None };
+    let l = Looks { theme: Theme::black(&sys, &Settings::default()), set: set.clone(), dark: true, bar, monitor: platform::shell::monitors()[0] };
+    (Stage::new(g, &l).unwrap(), l)
+}
+fn page(g: &Gfx, s: &Status, shown: Shown) -> Page {
+    match shown { Shown::Closed => content::closed(g, 13., s, 2, &None, 600., false), Shown::News => content::news(g, 13., &News::Shot, None), Shown::Home => Facts { status: s, held: None, now: 0, dark: true }.home(),
+        Shown::Files => {
+            let (mut shelf, mut thumbs) = (Shelf::default(), Thumbs::new());
+            shelf.add(&[r"C:\a\one.png".into(), format!(r"C:\a\{}.txt", s.media.as_ref().map_or("", |m| &m.title))]);
+            thumbs.insert(r"C:\a\one.png".into(), Arc::new(Thumb { size: (60, 40), pixels: vec![200; 60 * 40 * 4] }));
+            Waiting { shelf: &shelf, thumbs: &thumbs, first: 0, over: false, shots: true }.page()
+        }
+        Shown::Clips => {
+            let (mut clips, line) = (Clips::default(), Line::new("t"));
+            for t in ["Text one", "Text two", s.media.as_ref().map_or("None t", |m| &m.title)] { clips.add(t.into(), 0) }
+            Copied { clips: &clips, found: &clips.find("t"), first: 0, line: &line, typing: true, on: true, now: 0 }.page()
+        }
+        Shown::Timer => { let mut t = Times::default(); t.focus.toggle(0); Clocks { times: &t, now: s.media.as_ref().map_or(0, |m| m.title.len() as i64 * 1000) }.page() }
+    }
+}
+
+/// Windows refuses formulas it doesn't know, and nobody would notice at once.
+#[test]
+fn windows_accepts_the_shape_and_words_fit() {
+    let Some(_session) = platform::window::start().unwrap() else { println!("skipped: another copy is running"); return };
+    let g = Gfx::new().unwrap();
+    // Only one test in a program can have the UI thread.
+    content::tests::the_closed_notch_keeps_to_its_room(&g);
+    for floating in [false, true] {
+        let (mut st, l) = stage(&g, &Set { floating, ..Default::default() }, true);
+        for shown in [Shown::Closed, Shown::Home, Shown::Files, Shown::Clips, Shown::Closed, Shown::News, Shown::Files, Shown::Timer, Shown::Home] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
+        // Drawing it again leaves the overview and our panels in front.
+        let above = Surface::new(Kind::Panel, "Above").unwrap();
+        above.raise();
+        assert!(above.in_front_of(&st.input));
+        for shown in [Shown::Closed, Shown::Timer, Shown::Home] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
+        assert!(above.in_front_of(&st.input) && !st.input.in_front_of(&above));
+        // The page sits in the middle of the input window, which begins at the edge of the screen.
+        assert_eq!((st.at.0, st.at.1 > 0.), (0., floating));
+        // With no button down nothing is dropped anywhere, and events go on.
+        files::drag(st.input.id(), vec![std::env::current_exe().unwrap().to_string_lossy().into()]);
+        let mut ended = None;
+        platform::run(|e| { if let Event::Dragged { dropped, .. } = e { ended = Some(dropped) } ended.is_none() });
+        assert_eq!(ended, Some(false));
+        assert!(st.picture.private(true) && st.picture.private(false), "Windows can't leave it out of captures");
+    }
+}
+
+/// Opens and closes a hidden notch again and again. cargo test --profile fast -p notch leaks -- --ignored --nocapture
+#[test]
+#[ignore = "takes about half a minute, and no copy of the app may run"]
+fn leaks_nothing() {
+    let session = platform::window::start().unwrap().expect("another copy is running");
+    let (g, control) = (Gfx::new().unwrap(), session.id());
+    let settle = |ms: u32| { timer(control, 99, ms); platform::run(|e| !matches!(e, Event::Timer(99))) };
+    let memory = || -> i64 {
+        let ask = format!("(Get-Process -Id {}).PrivateMemorySize64 / 1KB", std::process::id());
+        let out = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &ask]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().parse::<f64>().unwrap() as i64
+    };
+    let (mut st, l) = stage(&g, &Set::default(), true);
+    let mut at = vec![];
+    for round in 0..14 {
+        for n in 0..60 {
+            let mut s = laptop();
+            // Another track each time, and now and then none.
+            if let Some(m) = &mut s.media { m.title = format!("Track {round} {n}") }
+            if n % 5 == 0 { s.media = None }
+            for shown in [Shown::Closed, Shown::News, Shown::Home, Shown::Files, Shown::Clips, Shown::Timer] { st.show(&g, &l.theme, &l.set, shown, page(&g, &s, shown)).unwrap(); settle(6) }
+            if n % 10 == 0 { st = stage(&g, &Set::default(), true).0 }
+        }
+        settle(500);
+        at.push(memory());
+    }
+    let late = &at[3..];
+    let (n, mean) = (late.len() as f32, late.iter().sum::<i64>() as f32 / late.len() as f32);
+    let (mut up, mut wide) = (0., 0.);
+    for (i, kb) in late.iter().enumerate() { let x = i as f32 - (n - 1.) / 2.; up += x * (*kb as f32 - mean); wide += x * x }
+    let each = up / wide / 60.;
+    println!("{each:.1} KB for each time it opened, at the end ({at:?} KB)");
+    assert!(each < 20., "something leaves {each} KB behind each time");
+}

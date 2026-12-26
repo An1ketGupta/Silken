@@ -1,11 +1,10 @@
 //! How each thing on a panel looks.
 use crate::content::{End, HANDLE, Item, Kind, Look, NUMBER, Pic};
 use platform::comp::CompositionBrush;
-use platform::gfx::{Align, Canvas, Font, Gfx, Rgba};
-use platform::status::Cover;
+use platform::gfx::{Align, Canvas, Font, Gfx};
 use platform::{Interface, Result};
 use shell_core::edit::Line;
-use ui::{Theme, paint::{outline, soft}, theme::blend};
+use ui::{Theme, paint::{cover, faint, outline, slider, soft}, theme::blend};
 
 /// Corners of the square switches.
 pub const TILE_ROUND: f32 = 20.;
@@ -15,29 +14,12 @@ pub const INSET: f32 = 12.;
 /// How far long text in a field moves to the left, so its cursor can be seen.
 pub fn shift(g: &Gfx, t: &Theme, l: &Line, wide: f32, s: f32) -> f32 { (g.text_at(l.text(), Font::Text, t.size.body * s, l.cursor()) - (wide - 2. * INSET) * s).max(0.) }
 
-fn faint(c: Rgba, by: f32) -> Rgba { [c[0], c[1], c[2], c[3] * by] }
-
 /// The theme with the colours of a cover. High contrast keeps its own.
 pub fn toned(t: &Theme, tone: Option<[[u8; 3]; 2]>) -> Option<Theme> {
     let [paper, ink] = tone.filter(|_| !t.contrast)?.map(|c| { let [r, g, b] = c.map(|v| v as f32 / 255.); [r, g, b, 1.] });
     Some(Theme { text: ink, text2: blend(ink, 0.75, paper), accent: ink, on_accent: paper, solid: paper, card: paper, fill: faint(ink, 0.13), press: faint(ink, 0.22), line: faint(ink, 0.2), ..t.clone() })
 }
 
-/// A thin track with a round handle.
-fn slider(c: &Canvas, t: &Theme, [x, y, w, h]: [f32; 4], part: f32, (thick, d): (f32, f32), ink: Rgba, s: f32) -> Result<()> {
-    let (thick, d, mid) = ((thick * s).round(), d * s, y + h / 2.);
-    let top = (mid - thick / 2.).round();
-    let at = x + w * part.clamp(0., 1.);
-    soft(c, t, [x, top, w, thick], thick / 2., t.fill, s)?;
-    if at > x { c.fill([x, top, at - x, thick], thick / 2., ink)? }
-    c.fill([at - d / 2., top + thick / 2. - d / 2., d, d], d / 2., ink)
-}
-fn cover(c: &Canvas, t: &Theme, p: &Option<std::sync::Arc<Cover>>, [x, y, w, h]: [f32; 4], r: f32, s: f32) -> Result<()> {
-    match p {
-        Some(p) => c.picture(&p.pixels, p.size, [x, y, w], r),
-        None => { soft(c, t, [x, y, w, h], r, t.fill, s)?; c.text("\u{E8D6}", Font::Icon, w * 0.36, [x, y, w, h], Align::Center, t.text2) }
-    }
-}
 
 pub fn item(g: &Gfx, theme: &Theme, i: &Item, s: f32) -> Result<CompositionBrush> {
     let own = toned(theme, i.tone);
@@ -220,6 +202,7 @@ fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use platform::status::Cover;
     use platform::theme::System;
     use shell_core::settings::Settings;
     use ui::theme::contrast;

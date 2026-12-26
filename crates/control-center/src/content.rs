@@ -546,7 +546,7 @@ pub(crate) mod tests {
             media: Some(Media { title: "Low Water".into(), artist: "The Tidelines".into(), playing: true, next: true, time: Some(Time { at: 76_000, length: 213_000, seen: NOW, rate: 1000 }), seek: true, shuffle: Some(false), repeat: Some(Repeat::All), ..Default::default() }),
             playing: vec![app("Tidelines", 80), app("Chat", 42)],
             outputs: vec![Output { name: "Speakers".into(), kind: sound::Kind::Speakers, current: true }, Output { name: "Headphones".into(), kind: sound::Kind::Headphones, current: false }],
-            devices: vec![device("Headphones", Sort::Audio, true, Some(72)), device("Mouse", Sort::Mouse, true, Some(91)), device("Old phone", Sort::Phone, false, None)],
+            devices: vec![device("Headphones", Sort::Audio, true, Some(72)), device("Mouse", Sort::Mouse, true, Some(91)), device("Old phone", Sort::Phone, false, None)], headphones: None,
         }
     }
     pub fn notes(n: u32) -> Notes {

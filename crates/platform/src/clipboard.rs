@@ -1,4 +1,7 @@
-//! Plain text on the clipboard.
+//! Plain text on the clipboard, and what is copied while the user wants it kept.
+use crate::events::{Event, post};
+use std::sync::{Mutex, mpsc::{Sender, channel}};
+use std::time::Duration;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::System::{DataExchange::*, Memory::*, Ole::CF_UNICODETEXT};
 use windows::core::w;
@@ -6,8 +9,9 @@ use windows::core::w;
 struct Open;
 impl Open {
     /// Another app may be using the clipboard for a moment.
-    fn new() -> Option<Self> {
-        (0..5).find_map(|i| { if i > 0 { std::thread::sleep(std::time::Duration::from_millis(5)) } unsafe { OpenClipboard(None) }.ok().map(|_| Self) })
+    fn new() -> Option<Self> { Self::patient(5, 5) }
+    fn patient(times: u32, ms: u64) -> Option<Self> {
+        (0..times).find_map(|i| { if i > 0 { std::thread::sleep(Duration::from_millis(ms)) } unsafe { OpenClipboard(None) }.ok().map(|_| Self) })
     }
 }
 impl Drop for Open { fn drop(&mut self) { unsafe { let _ = CloseClipboard(); } } }
@@ -38,12 +42,134 @@ fn put(s: &str, secret: bool) -> bool {
 
 pub fn paste() -> Option<String> {
     let _open = Open::new()?;
+    text(usize::MAX)
+}
+/// The clipboard has to be open. None if it is longer than `most` letters.
+fn text(most: usize) -> Option<String> {
     unsafe {
         let m = HGLOBAL(GetClipboardData(CF_UNICODETEXT.0 as u32).ok()?.0);
         let p = GlobalLock(m) as *const u16;
         if p.is_null() { return None }
-        let s = crate::text(std::slice::from_raw_parts(p, GlobalSize(m) / 2));
+        let n = GlobalSize(m) / 2;
+        let s = (n <= most).then(|| crate::text(std::slice::from_raw_parts(p, n)));
         let _ = GlobalUnlock(m);
-        Some(s)
+        s
+    }
+}
+
+/// Sends [`Event::Copied`] for as long as someone holds it. Only one can be held at a time.
+pub struct Copies(());
+/// Wakes the thread that reads. The app that copied may take its time to hand the text over, so our UI thread can't wait for it.
+static READER: Mutex<Option<Sender<()>>> = Mutex::new(None);
+
+impl Copies {
+    pub fn watch() -> Option<Self> {
+        let (tx, rx) = channel();
+        std::thread::Builder::new().name("copies".into()).spawn(move || while rx.recv().is_ok() {
+            // Whoever copied may not be done yet, and some apps copy several times in a row.
+            std::thread::sleep(Duration::from_millis(60));
+            while rx.try_recv().is_ok() {}
+            if let Some(s) = copied() && READER.lock().unwrap().is_some() { post(Event::Copied(s)) }
+        }).ok()?;
+        *READER.lock().unwrap() = Some(tx);
+        let me = Self(());
+        unsafe { AddClipboardFormatListener(crate::window::control_window()) }.ok().map(|_| me)
+    }
+}
+impl Drop for Copies {
+    fn drop(&mut self) {
+        unsafe { let _ = RemoveClipboardFormatListener(crate::window::control_window()); }
+        // The thread ends with this.
+        *READER.lock().unwrap() = None;
+    }
+}
+/// Something was copied. What it is, nobody has looked at yet.
+pub(crate) fn changed() { if let Some(r) = &*READER.lock().unwrap() { let _ = r.send(()); } }
+
+/// The text that was just copied, unless its app asks others to leave it alone. Then not even the text is read.
+fn copied() -> Option<String> {
+    let _open = Open::patient(20, 15)?;
+    let has = |name| unsafe { let f = RegisterClipboardFormatW(name); IsClipboardFormatAvailable(f).is_ok().then_some(f) };
+    let skip = has(w!("ExcludeClipboardContentFromMonitorProcessing")).or(has(w!("Clipboard Viewer Ignore"))).is_some();
+    // Says something that can't be read? Then it is taken for a no.
+    let can = has(w!("CanIncludeInClipboardHistory")).map(|f| unsafe {
+        let Ok(d) = GetClipboardData(f) else { return 0 };
+        let m = HGLOBAL(d.0);
+        let p = GlobalLock(m) as *const u32;
+        let n = if p.is_null() || GlobalSize(m) < 4 { 0 } else { p.read_unaligned() };
+        let _ = GlobalUnlock(m);
+        n
+    });
+    if shell_core::clips::is_private(skip, can) { return None }
+    text(shell_core::clips::LONGEST)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::StationsAndDesktops::*;
+    use windows::core::PCWSTR;
+
+    const CHILD: &str = "SHELL_CLIPBOARD_TEST";
+
+    /// The clipboard belongs to the user, so this runs in a process of its own, in a hidden window station that has another one.
+    #[test]
+    fn notices_copies_but_not_private_ones() {
+        if std::env::var_os(CHILD).is_none() {
+            let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "clipboard::tests::notices_copies_but_not_private_ones", "--nocapture", "--test-threads=1"]).env(CHILD, "1").env("SHELL_COPY", format!("clip{}", std::process::id())).output().unwrap();
+            assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            assert!(String::from_utf8_lossy(&out.stdout).contains("all of it ran"));
+            return;
+        }
+        unsafe {
+            let station = CreateWindowStationW(PCWSTR::null(), 0, 0x37F, None).unwrap();
+            SetProcessWindowStation(station).unwrap();
+            // The user's is always called WinSta0. This has to be certain before anything is written.
+            let mut name = [0u16; 128];
+            GetUserObjectInformationW(HANDLE(GetProcessWindowStation().unwrap().0), UOI_NAME, Some(name.as_mut_ptr() as _), 256, None).unwrap();
+            let name = crate::text(&name);
+            assert!(!name.is_empty() && !name.eq_ignore_ascii_case("WinSta0"), "this has to be another clipboard");
+            let desk = CreateDesktopW(w!("test"), None, None, Default::default(), 0x1FF, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
+        // Windows may keep the station from an earlier run, and what was copied there.
+        { let _open = Open::new().unwrap(); unsafe { EmptyClipboard() }.unwrap(); }
+        assert_eq!(paste(), None);
+        let session = crate::window::start().unwrap().unwrap();
+        let next = || {
+            crate::window::timer(session.id(), 99, 700);
+            let mut got = None;
+            crate::run(|e| match e { Event::Copied(s) => { got = Some(s); false } Event::Timer(99) => false, _ => true });
+            got
+        };
+        let put_with = |s: &str, name: PCWSTR, n: u32| unsafe {
+            let _open = Open::new().unwrap();
+            EmptyClipboard().unwrap();
+            for (f, bytes) in [(RegisterClipboardFormatW(name), n.to_le_bytes().to_vec()), (CF_UNICODETEXT.0 as u32, crate::wide(s).iter().flat_map(|c| c.to_le_bytes()).collect())] {
+                let m = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).unwrap();
+                (GlobalLock(m) as *mut u8).copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
+                let _ = GlobalUnlock(m);
+                SetClipboardData(f, Some(HANDLE(m.0))).unwrap();
+            }
+        };
+        copy("before");
+        let watch = Copies::watch().unwrap();
+        assert_eq!(next(), None, "only what is copied from now on");
+        copy("Größe 👍");
+        assert_eq!(next().as_deref(), Some("Größe 👍"));
+        copy_secret("123456");
+        assert_eq!(next(), None);
+        put_with("password", w!("ExcludeClipboardContentFromMonitorProcessing"), 1);
+        assert_eq!(next(), None);
+        put_with("password", w!("Clipboard Viewer Ignore"), 1);
+        assert_eq!(next(), None);
+        put_with("fine", w!("CanIncludeInClipboardHistory"), 1);
+        assert_eq!(next().as_deref(), Some("fine"));
+        copy(&"x".repeat(shell_core::clips::LONGEST + 1));
+        assert_eq!(next(), None);
+        drop(watch);
+        copy("after");
+        assert_eq!(next(), None);
+        println!("all of it ran");
     }
 }

@@ -43,6 +43,7 @@ dependencies = [
  "control-center",
  "dock",
  "launcher",
+ "notch",
  "overview",
  "platform",
  "serde",
@@ -114,6 +115,15 @@ dependencies = [
 
 [[package]]
 name = "launcher"
+version = "0.1.0"
+dependencies = [
+ "platform",
+ "shell-core",
+ "ui",
+]
+
+[[package]]
+name = "notch"
 version = "0.1.0"
 dependencies = [
  "platform",

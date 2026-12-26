@@ -30,16 +30,7 @@ impl Glass {
         let root = c.CreateContainerVisual()?;
         let me: CompositionObject = root.cast()?;
 
-        // Shadow and border: one small picture whose middle is stretched, and which is empty there.
-        let m = (room * scale).ceil();
-        let inset = m + (radius + if room > LOW { 6. * scale } else { 0. }).ceil();
-        let side = (inset * 2.) as u32 + 4;
-        let img = g.image(side, &frame(side, m, radius, scale, t, casts))?;
-        img.SetStretch(CompositionStretch::Fill)?;
-        let nine = c.CreateNineGridBrush()?;
-        nine.SetSource(&img)?;
-        nine.SetInsets(inset)?;
-        nine.SetIsCenterHollow(true)?;
+        let (nine, m) = frame_brush(g, t, radius, scale, room, casts)?;
         let around = c.CreateSpriteVisual()?;
         around.SetBrush(&nine)?;
         around.SetOffset(v3(-m, -m))?;
@@ -57,6 +48,23 @@ impl Glass {
         self.root.SetOffset(v3(x, y))?;
         self.root.SetSize(v2(w, h))
     }
+}
+
+/// The high shadow and the border of a panel for something that isn't glass, and how far the picture reaches past it.
+pub fn around(g: &Gfx, t: &Theme, radius: f32, scale: f32) -> Result<(CompositionNineGridBrush, f32)> { frame_brush(g, t, radius, scale, ROOM, &HIGH_CASTS) }
+
+/// Shadow and border: one small picture whose middle is stretched, and which is empty there.
+fn frame_brush(g: &Gfx, t: &Theme, radius: f32, scale: f32, room: f32, casts: &[Cast]) -> Result<(CompositionNineGridBrush, f32)> {
+    let m = (room * scale).ceil();
+    let inset = m + (radius + if room > LOW { 6. * scale } else { 0. }).ceil();
+    let side = (inset * 2.) as u32 + 4;
+    let img = g.image(side, &frame(side, m, radius, scale, t, casts))?;
+    img.SetStretch(CompositionStretch::Fill)?;
+    let nine = g.comp.CreateNineGridBrush()?;
+    nine.SetSource(&img)?;
+    nine.SetInsets(inset)?;
+    nine.SetIsCenterHollow(true)?;
+    Ok((nine, m))
 }
 
 /// Cuts off everything outside a rounded rectangle as large as `of`, also while that changes size.

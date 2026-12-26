@@ -18,6 +18,7 @@ bar.workspace = true
 control-center.workspace = true
 overview.workspace = true
 launcher.workspace = true
+notch.workspace = true
 start.workspace = true
 settings.workspace = true
 serde.workspace = true

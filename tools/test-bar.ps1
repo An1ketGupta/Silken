@@ -11,6 +11,8 @@ function Go($x, $y) { [Desk]::Glide($at[0], $at[1], $x, $y, 12); $script:at = @(
 function Click-On($c) { Go $c.X $c.Y; [Desk]::Click($false); Start-Sleep -Milliseconds 350 }
 function Open-Window($a) { Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\window.ps1`" $a" -PassThru }
 $work0 = [Desk]::Work(); $mine = @()
+# With the notch, the bar on this screen doesn't show what's playing.
+New-Item -ItemType Directory $data | Out-Null; [IO.File]::WriteAllText("$data\settings.toml", "[notch]`nenabled = false`n")
 Start-Shell $data
 try {
   Check 'bar and dock both reserve space' (Wait-For { $w = [Desk]::Work() -split ','; [int]$w[1] -gt 0 -and [int]$w[3] -lt 1080 }) ([Desk]::Work())

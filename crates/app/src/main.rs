@@ -16,6 +16,7 @@ use bar::Bar;
 use control_center::{ControlCenter, Place, View};
 use dock::Dock;
 use launcher::Launcher;
+use notch::Notch;
 use overview::Overview;
 use platform::finder::Finder;
 use platform::shell::{Guard, Monitor, Native, StartWatch, Watcher, give_to, here, native, taskbar};
@@ -32,7 +33,7 @@ use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc, sync::atomic::{AtomicBoo
 use ui::Theme;
 
 /// These work with Ctrl+Alt.
-const FIXED: [(i32, char); 4] = [(dock::HOTKEY, 'D'), (bar::HOTKEY, 'B'), (control_center::HOTKEY, 'C'), (overview::HOTKEY, 'W')];
+const FIXED: [(i32, char); 5] = [(dock::HOTKEY, 'D'), (bar::HOTKEY, 'B'), (control_center::HOTKEY, 'C'), (overview::HOTKEY, 'W'), (notch::HOTKEY, 'N')];
 const TIMER_WINDOWS: usize = 1;
 const TIMER_REBUILD: usize = 2;
 const TIMER_RESERVE: usize = 3;
@@ -156,6 +157,7 @@ struct Shell<'a> {
     panel: Option<ControlCenter>,
     overview: Option<Overview>,
     launcher: Option<Launcher>,
+    notch: Option<Notch>,
     start: Option<start::Start>,
     finder: Finder,
     /// None if this Windows can't tell. Its own Start then stays.
@@ -188,7 +190,7 @@ impl Shell<'_> {
     /// Creates, updates or removes each piece to match the settings.
     fn build(&mut self) -> Result<()> {
         if self.safe {
-            (self.bar, self.dock, self.panel, self.overview, self.launcher, self.start) = (None, None, None, None, None, None);
+            (self.bar, self.dock, self.panel, self.overview, self.launcher, self.notch, self.start) = (None, None, None, None, None, None, None);
             return self.refresh();
         }
         let theme = Theme::new(&self.system, &self.set);
@@ -202,6 +204,14 @@ impl Shell<'_> {
             }
             (_, false) => self.bar = None,
         }
+        // After the bar, because it lies on it.
+        let looks = notch::Looks { theme: Theme::black(&self.system, &self.set), set: self.set.notch.clone(), dark: theme.dark, bar: self.set.bar.enabled, monitor: main };
+        match (&mut self.notch, self.set.notch.enabled) {
+            (Some(n), true) => n.update(looks)?,
+            (None, true) => self.notch = Some(Notch::new(self.g.clone(), self.worker.clone(), self.finder.clone(), self.watch.clone(), self.control, looks)?),
+            (_, false) => self.notch = None,
+        }
+        self.beside()?;
         match (&mut self.dock, self.set.dock.enabled) {
             (Some(d), true) => d.update(theme, self.set.clone(), main)?,
             (None, true) => self.dock = Some(Dock::new(self.g.clone(), self.worker.clone(), self.control, theme, self.set.clone(), main, self.pins.pins.clone())?),
@@ -234,6 +244,8 @@ impl Shell<'_> {
         timer(self.control, TIMER_RESERVE, 30);
         Ok(())
     }
+    /// Keeps the closed notch clear of what the bar says at its sides.
+    fn beside(&mut self) -> Result<()> { match (&self.bar, &mut self.notch) { (Some(b), Some(n)) => n.beside(b.middle()), _ => Ok(()) } }
     /// Shows the latest in the settings window, if it is open.
     fn refresh(&mut self) -> Result<()> {
         let known = self.known();
@@ -411,6 +423,9 @@ impl Shell<'_> {
     fn check(&self, what: &str, r: Result<()>) { if let Err(e) = r { (self.note)(&format!("{what}: {e}")) } }
 }
 
+/// The setting for a dark or light look. Back to what Windows uses means following Windows again.
+fn mode(dark: bool, windows: bool) -> Mode { if dark == windows { Mode::Auto } else if dark { Mode::Dark } else { Mode::Light } }
+
 /// Lets every shortcut go.
 fn release_shortcuts() { for id in FIXED.map(|f| f.0).into_iter().chain([launcher::HOTKEY, overview::NEXT, overview::PREVIOUS]) { drop_hotkey(id) } }
 
@@ -444,7 +459,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     step("settings read");
     let g = Rc::new(Gfx::new()?);
     step("graphics ready");
-    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, start: None, finder: Finder::start(), start_watch: StartWatch::new().ok(), instead: None, win_key: None, recording: false, taskbar_asked: false, window: None, dir: dir.into(), problem: String::new(), guard: Guard::default(), safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), note };
+    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, notch: None, start: None, finder: Finder::start(), start_watch: StartWatch::new().ok(), instead: None, win_key: None, recording: false, taskbar_asked: false, window: None, dir: dir.into(), problem: String::new(), guard: Guard::default(), safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), note };
     s.build()?;
     if s.set.control_center.listens() { s.listen() }
     step("on screen");
@@ -534,8 +549,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             for r in p.requests() {
                 let mut n = s.set.clone();
                 match r {
-                    // Back to what Windows uses means following Windows again.
-                    control_center::Request::Dark(on) => n.mode = if on == s.system.dark { Mode::Auto } else if on { Mode::Dark } else { Mode::Light },
+                    control_center::Request::Dark(on) => n.mode = mode(on, s.system.dark),
                     control_center::Request::Notes => n.control_center.notifications = true,
                 }
                 wanted = Some(n);
@@ -572,6 +586,21 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 }
             }
             s.check("bar", done);
+        }
+        if let Some(n) = &mut s.notch {
+            let done = n.handle(&e);
+            // The keyboard brought the bar to the front.
+            if matches!(e, Event::Hotkey(bar::HOTKEY)) { n.raise() }
+            for r in n.requests() {
+                match r {
+                    notch::Request::OpenSettings => show = true,
+                    notch::Request::KeepCopies => { let mut n = s.set.clone(); n.notch.clips = true; wanted = Some(n) }
+                    notch::Request::Dark(on) => { let mut n = s.set.clone(); n.mode = mode(on, s.system.dark); wanted = Some(n) }
+                }
+            }
+            s.check("notch", done);
+            let r = s.beside();
+            s.check("notch", r);
         }
         if let Some(d) = &mut s.dock {
             let done = d.handle(&e);

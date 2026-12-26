@@ -18,6 +18,7 @@ dock = { path = "crates/dock" }
 bar = { path = "crates/bar" }
 control-center = { path = "crates/control-center" }
 launcher = { path = "crates/launcher" }
+notch = { path = "crates/notch" }
 start = { path = "crates/start" }
 settings = { path = "crates/settings" }
 overview = { path = "crates/overview" }

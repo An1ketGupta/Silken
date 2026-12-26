@@ -19,6 +19,8 @@ function Slider($name, $win) {
 }
 # A page goes by its own name.
 $cc = 'Control Center'; $player = $null
+# With the notch, the bar on this screen doesn't show what's playing.
+[IO.File]::WriteAllText("$data\settings.toml", "[notch]`nenabled = false`n")
 Start-Shell $data
 try {
   $player = Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\media.ps1`" -Seconds 60" -PassThru

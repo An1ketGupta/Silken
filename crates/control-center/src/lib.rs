@@ -15,7 +15,7 @@ use platform::nearby::Nearby;
 use platform::notes::{Listener, Notes};
 use platform::radio::Air;
 use platform::shell::Monitor;
-use platform::status::{Cover, Repeat, Status, Want, Watch};
+use platform::status::{Cover, Repeat, Status, Want, Watch, Who};
 use platform::window::{Keys, Kind, Surface, cancel_timer, timer};
 use platform::worker::{Job, Worker};
 use platform::{Event, Interface, Key, Rect, Result, Value, WinId, With, apps, clipboard, system};
@@ -139,7 +139,7 @@ impl ControlCenter {
             place.back = p.place.back;
             self.close(false)?;
         }
-        self.watch.controls(true);
+        self.watch.controls(Who::Panel, true);
         self.watch.open(place.view.want());
         if place.view == View::Today { self.listener.look() }
         (self.closing, self.month, self.before) = (None, 0, View::Panel);
@@ -305,7 +305,7 @@ impl ControlCenter {
             }
             Event::ClockChanged | Event::Timer(TIMER_SECOND) => return self.refresh(),
             Event::Timer(TIMER_COPIED) => { self.copied = false; return self.refresh() }
-            Event::Timer(TIMER_WARM) => { self.watch.controls(true); return Ok(()) }
+            Event::Timer(TIMER_WARM) => { self.watch.controls(Who::Panel, true); return Ok(()) }
             Event::Timer(TIMER_GONE) => { self.closing = None; return Ok(()) }
             Event::Timer(TIMER_SETTLE) => {
                 if self.panel.as_ref().is_some_and(|p| p.drag.is_some()) { return Ok(()) }
@@ -485,7 +485,7 @@ impl ControlCenter {
 fn radio(s: &Status, air: Air) -> Option<bool> { match air { Air::Wifi => s.wifi, Air::Bluetooth => s.bluetooth }.map(|r| r.on) }
 /// The most height for a panel.
 fn room(p: &Place) -> f32 { p.monitor.free.height() as f32 / p.monitor.scale - p.top - 2. * MARGIN }
-impl Drop for ControlCenter { fn drop(&mut self) { self.watch.open(Want::Nothing); self.watch.controls(false) } }
+impl Drop for ControlCenter { fn drop(&mut self) { self.watch.open(Want::Nothing); self.watch.controls(Who::Panel, false) } }
 
 impl Panel {
     fn new(g: &Gfx, t: &Theme, place: Place) -> Result<Self> {
@@ -607,7 +607,10 @@ impl Panel {
         self.glow.SetIsVisible(item.is_some())?;
         if let Some(i) = item {
             let s = self.place.monitor.scale;
-            let [l, top, w, h] = i.area.map(|n| (n * s).round());
+            // On the play button, which has the colour of the ring, it couldn't be seen.
+            let out = if keyboard && matches!(i.look, Look::Round(_)) { paint::AROUND } else { 0. };
+            let [x, y, w, h] = i.area;
+            let [l, top, w, h] = [x - out, y - out, w + 2. * out, h + 2. * out].map(|n| (n * s).round());
             let r = match i.look {
                 Look::Round(_) | Look::Soft(_) | Look::Icon(_) | Look::Flag(..) | Look::Link { .. } | Look::Under { .. } | Look::Button(..) => w.min(h) / 2.,
                 Look::Tile(..) => draw::TILE_ROUND * s,

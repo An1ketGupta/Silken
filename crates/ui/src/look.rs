@@ -71,6 +71,8 @@ pub struct Springs {
     /// A panel opening and closing.
     pub panel: Spring,
     pub leave: Spring,
+    /// The notch changing its shape. It is the liveliest piece, so it swings a little.
+    pub notch: Spring,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -122,7 +124,7 @@ pub const TIDE: Look = Look {
     time: Time { quick: 80, close: 110, open: 180, travel: 200 },
     springs: Springs {
         place: Spring { period: 48, damping: 0.72 }, follow: Spring { period: 45, damping: 0.85 }, mark: Spring { period: 40, damping: 0.6 },
-        release: Spring { period: 36, damping: 0.45 }, panel: Spring { period: 46, damping: 0.74 }, leave: Spring { period: 40, damping: 1. },
+        release: Spring { period: 36, damping: 0.45 }, panel: Spring { period: 46, damping: 0.74 }, leave: Spring { period: 40, damping: 1. }, notch: Spring { period: 62, damping: 0.72 },
     },
     wall: [include_bytes!("wall/tide-light.jpg"), include_bytes!("wall/tide-dark.jpg")],
     small_wall: [include_bytes!("wall/tide-light-small.jpg"), include_bytes!("wall/tide-dark-small.jpg")],

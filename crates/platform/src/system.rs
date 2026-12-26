@@ -2,7 +2,7 @@
 use windows::Win32::Foundation::{CloseHandle, HANDLE, LUID, SYSTEMTIME};
 use windows::Win32::Globalization::*;
 use windows::Win32::Security::*;
-use windows::Win32::System::{Power::SetSuspendState, Shutdown::*, SystemInformation::GetLocalTime, Threading::*};
+use windows::Win32::System::{Power::SetSuspendState, Shutdown::*, SystemInformation::{GetLocalTime, GetTickCount64}, Threading::*};
 use windows::core::*;
 use shell_core::calendar::Day;
 
@@ -31,6 +31,15 @@ pub fn week() -> (u32, [String; 7]) {
     let ask = |what| { let mut b = [0u16; 80]; unsafe { GetLocaleInfoEx(PCWSTR::null(), what, Some(&mut b)); } crate::text(&b) };
     (ask(LOCALE_IFIRSTDAYOFWEEK).parse().unwrap_or(0), std::array::from_fn(|i| ask(LOCALE_SSHORTESTDAYNAME1 + i as u32)))
 }
+/// Milliseconds since Windows started, also while the PC slept. Setting the clock doesn't change it.
+pub fn ticks() -> i64 { unsafe { GetTickCount64() as i64 } }
+/// The sound that Windows plays for reminders, as chosen in its settings. Silent if the user turned it off there.
+pub fn chime() {
+    use windows::Win32::Media::Audio::*;
+    // Finding and starting it may take a moment.
+    let _ = std::thread::Builder::new().name("chime".into()).spawn(|| unsafe { let _ = PlaySoundW(w!("Notification.Reminder"), None, SND_ALIAS | SND_NODEFAULT | SND_SYSTEM | SND_SYNC); });
+}
+
 /// Milliseconds since 1970, in universal time.
 pub fn now_ms() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64) }
 

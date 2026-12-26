@@ -10,11 +10,11 @@ A desktop layer for Windows 11 in native Rust, free and open source under the MI
 | Quick build for trying things | `cargo build --profile fast` |
 | Run | `target\release\shell-layer.exe` |
 | Stop, and restore the desktop | `target\release\shell-layer.exe --quit` |
-| Desktop tests | `tools\test-dock.ps1`, `test-bar.ps1`, `test-looks.ps1`, `test-safety.ps1`, `test-status.ps1`, `test-extras.ps1`, `test-media.ps1`, `test-launcher.ps1`, `test-startmenu.ps1` (our Start, and the Windows key), `test-settings.ps1`, `test-panel.ps1`, `test-overview.ps1`, `test-wallpaper.ps1` (changes the wallpaper for a few seconds), `test-taskbar.ps1` (moves the Windows taskbar and puts it back), `test-control.ps1` (`-Bluetooth` also switches Bluetooth), `test-cards.ps1` (sends itself a silent notification), `test-edge.ps1` (the hidden taskbar stays away) |
+| Desktop tests | `tools\test-dock.ps1`, `test-bar.ps1`, `test-looks.ps1`, `test-safety.ps1`, `test-notch.ps1`, `test-status.ps1`, `test-extras.ps1`, `test-media.ps1`, `test-launcher.ps1`, `test-startmenu.ps1` (our Start, and the Windows key), `test-settings.ps1`, `test-panel.ps1`, `test-overview.ps1`, `test-wallpaper.ps1` (changes the wallpaper for a few seconds), `test-taskbar.ps1` (moves the Windows taskbar and puts it back), `test-control.ps1` (`-Bluetooth` also switches Bluetooth), `test-cards.ps1` (sends itself a silent notification), `test-edge.ps1` (the hidden taskbar stays away) |
 | Reads the Wi-Fi networks and Bluetooth devices around, prints no names | `cargo test -p platform nearby_live -- --ignored --nocapture` |
 | Radios, brightness and volume without the desktop; moves the last two by 1% and back | `cargo test -p platform live -- --ignored --nocapture` |
 | Tracks, apps' volume, sound devices and Bluetooth without the desktop; plays a silent track | `cargo test -p platform live_lists -- --ignored --nocapture` |
-| Pictures of the bar and every panel in `target\pictures`, without showing a window | `cargo test -p bar -p control-center -p dock -p start pictures -- --ignored` |
+| Pictures of the bar and every panel in `target\pictures`, without showing a window | `cargo test -p bar -p notch -p control-center -p dock -p start pictures -- --ignored` |
 | Crash reports and their page in Settings (about a minute; shows a window and takes the focus, but doesn't use the mouse) | `tools\test-crash.ps1` |
 | Desktop tests from an installed package (needs Developer Mode) | `tools\test-package.ps1` |
 | Package for the Store, or `-Test` for a local one | `tools\package.ps1` |
@@ -22,7 +22,7 @@ A desktop layer for Windows 11 in native Rust, free and open source under the MI
 | What still stands in the way of a release | `tools\check-release.ps1` |
 | Source lines for a crash report | `tools\read-crash.ps1 <report.txt>` |
 | After changing a dependency: the licence list in the app | `tools\make-licences.ps1` |
-| Memory left behind by closed windows (about a minute, up to three for the control center, shows nothing on screen) | `cargo test --profile fast -p settings leaks -- --ignored --nocapture`, or `-p control-center`, or `-p overview` |
+| Memory left behind by closed windows (about a minute, up to three for the control center, shows nothing on screen) | `cargo test --profile fast -p settings leaks -- --ignored --nocapture`, or `-p control-center`, or `-p overview`, or `-p notch` |
 | Cost of idling and hovering | `tools\stress-dock.ps1` |
 | Memory after opening Settings again and again on screen; takes the focus | `tools\leak-settings.ps1` |
 | What the glass costs in graphics and power | `tools\measure-glass.ps1` |
@@ -39,10 +39,10 @@ The desktop tests move the real mouse, so run them one at a time and leave the P
 - The app sends nothing by itself. A web search or an email opens in the user's own program, and only when they choose it.
 - Never copy code from GPL or AGPL projects, or from ones without a licence.
 - What the app stores or sends is promised in `site\privacy.html`. Change both together.
-- `platform` is the only crate that calls Windows or uses `unsafe`. `core` holds rules that can be unit-tested. `dock`, `bar`, `launcher`, `start`, `control-center`, `overview` and `settings` don't depend on each other.
+- `platform` is the only crate that calls Windows or uses `unsafe`. `core` holds rules that can be unit-tested. `dock`, `bar`, `notch`, `launcher`, `start`, `control-center`, `overview` and `settings` don't depend on each other.
 - Supported Windows APIs only. No code injection, keyboard hooks or forced hiding of the taskbar.
 - Every callback posts an `Event`, and `platform::run` delivers them one at a time. Never do slow work in a handler; use `Worker` or the status thread.
-- React to events; don't poll. The clock's one-minute timer is the only regular one, plus one a second while the music card is open and something plays.
+- React to events; don't poll. The clock's one-minute timer is the only regular one, plus one a second while the music card or the notch is open and something plays, and the notch's own while its focus timer or stopwatch runs: once a minute, or once a second on their page and in the last minute.
 - Always give back what we take from the desktop: reserved space and the taskbar setting, including after a crash.
 - Animations run in the compositor. Don't drive them from timers, and never let one repeat without an end: even unseen, it makes Windows draw all the time.
 - Every control needs a name and role through `Access`, and must work from the keyboard.

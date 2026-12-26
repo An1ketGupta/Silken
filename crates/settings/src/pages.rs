@@ -4,9 +4,9 @@ use shell_core::product::{self, NAME};
 use shell_core::settings::{Edge, Engine, Hide, Mode, Settings, WALL_ACCENT, WINDOWS_ACCENT};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Page { General, Dock, Bar, Launcher, Appearance, Privacy, About }
-pub const PAGES: [(Page, &str, &str); 7] = [
-    (Page::General, "General", "\u{E713}"), (Page::Dock, "Dock", "\u{E75B}"), (Page::Bar, "Top bar", "\u{E737}"),
+pub enum Page { General, Dock, Bar, Notch, Launcher, Appearance, Privacy, About }
+pub const PAGES: [(Page, &str, &str); 8] = [
+    (Page::General, "General", "\u{E713}"), (Page::Dock, "Dock", "\u{E75B}"), (Page::Bar, "Top bar", "\u{E737}"), (Page::Notch, "Notch", "\u{E90E}"),
     (Page::Launcher, "Launcher", "\u{E721}"), (Page::Appearance, "Appearance", "\u{E790}"),
     (Page::Privacy, "Privacy", "\u{E72E}"), (Page::About, "About", "\u{E946}"),
 ];
@@ -16,7 +16,7 @@ pub const STEPS: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
-    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, TaskbarButton, Wallpaper, AllMonitors, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
+    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchSound, NotchShots, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, TaskbarButton, Wallpaper, AllMonitors, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
     Files, Engine(Engine), Record, Forget, Startup, StartupApps, TaskbarPage, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
     CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens the source code. */ Source, /** Opens a page of the website. */ Site(&'static str),
 }
@@ -77,6 +77,7 @@ impl Facts<'_> {
         vec![
             switch("Dock", "Your apps, at an edge of the screen", self.set.dock.enabled, Act::Dock),
             switch("Top bar", "The app in front, what's playing, and status", self.set.bar.enabled, Act::Bar),
+            switch("Notch", "In the middle of the top edge: what's playing, a few switches, files at hand, copied texts and a timer", self.set.notch.enabled, Act::Notch),
             switch("Start", if self.set.hide_taskbar { "All your apps. Open it with its button in the dock or with the Windows key" } else { "All your apps. Open it with its button in the dock" }, self.set.start.enabled, Act::StartPanel),
             switch("Launcher", "Search for apps and files, and calculate", self.set.launcher.enabled, Act::Launcher),
             switch("Control Center", "Wi-Fi, Bluetooth, sound, music and the calendar", self.set.control_center.enabled, Act::ControlCenter),
@@ -138,11 +139,27 @@ impl Facts<'_> {
             }
             Page::Bar => {
                 v.push(Item::Title("Top bar"));
-                v.push(switch("Show what's playing", "Click it for the music card", s.bar.now_playing, Act::Playing));
+                v.push(switch("Show what's playing", if !s.notch.enabled { "Click it for the music card" } else if s.bar.all_monitors { "On the main monitor the notch shows it" } else { "The notch shows it at the moment" }, s.bar.now_playing, Act::Playing));
                 v.push(switch("Show on all monitors", "Otherwise only on the main one", s.bar.all_monitors, Act::AllMonitors));
                 if s.control_center.enabled { v.push(switch("Show notifications", "On the bar and below the clock. Windows asks you first. They are never stored or sent", s.control_center.notifications, Act::Notifications)) }
                 v.push(Item::Text("Press Ctrl+Alt+B to use the bar from the keyboard.".into()));
                 if s.control_center.enabled { v.push(Item::Text("Click the network, volume or battery for the Control Center, or press Ctrl+Alt+C. The clock opens the calendar.".into())) }
+            }
+            Page::Notch => {
+                let n = &s.notch;
+                v.push(Item::Title("Notch"));
+                v.push(switch("Show the notch", "On the main monitor. While it is on, it shows what's playing instead of the top bar", n.enabled, Act::Notch));
+                if n.enabled {
+                    v.push(choice("Shape", n.floating, vec![("Hanging from the edge", false, Act::NotchShape(false)), ("Floating", true, Act::NotchShape(true))]));
+                    v.push(switch("Open under the pointer", "Otherwise it opens with a click", n.hover, Act::NotchHover));
+                    v.push(switch("Show new screenshots", "Among its files, so you can drag them where you need them. They stay in your Screenshots folder", n.shots, Act::NotchShots));
+                    v.push(switch("Keep what you copy", "The last 50 texts, to find, pin and copy again. Only in memory until you exit, and without what apps mark as private", n.clips, Act::NotchClips));
+                    v.push(switch("Sound when the focus timer ends", "The one that Windows uses for reminders", n.sound, Act::NotchSound));
+                    v.push(switch("Say when something changes", "For a few seconds: charging, a low battery, headphones that connect, and new screenshots", n.news, Act::NotchNews));
+                    v.push(switch("Hide it when sharing the screen", "It also stays out of screenshots and recordings", n.private, Act::NotchPrivate));
+                    v.push(Item::Text("Drop files on the notch to keep them at hand, and drag them out where you need them. The files themselves stay where they are. The list is gone when you exit.".into()));
+                    v.push(Item::Text(format!("Press Ctrl+Alt+N to use the notch from the keyboard. It goes away while an app is in full screen.{}", if s.bar.enabled { "" } else { " Without the top bar only a thin line stays, so it covers nothing." })));
+                }
             }
             Page::Launcher => {
                 v.push(Item::Title("Launcher"));
@@ -217,6 +234,14 @@ pub fn apply(s: &mut Settings, a: Act) -> bool {
         Act::StartFiles => s.start.files ^= true,
         Act::Recent => s.launcher.recent ^= true,
         Act::Overview => s.overview.enabled ^= true,
+        Act::Notch => s.notch.enabled ^= true,
+        Act::NotchClips => s.notch.clips ^= true,
+        Act::NotchSound => s.notch.sound ^= true,
+        Act::NotchShots => s.notch.shots ^= true,
+        Act::NotchShape(floating) => s.notch.floating = floating,
+        Act::NotchHover => s.notch.hover ^= true,
+        Act::NotchNews => s.notch.news ^= true,
+        Act::NotchPrivate => s.notch.private ^= true,
         Act::Edge(e) => s.dock.edge = e,
         Act::Size(n) => s.dock.size = n,
         Act::Magnify => s.dock.magnify ^= true,
@@ -258,7 +283,7 @@ mod tests {
         (base.dock.edge, base.mode, base.launcher.engine) = (Edge::Left, Mode::Light, Engine::Bing);
         let known = Known::default();
         let f = Facts { set: &base, startup: Some(Startup::Off), recording: false, known: &known };
-        let chosen = [Act::Edge(Edge::Left), Act::Mode(Mode::Light), Act::Engine(Engine::Bing), Act::Taskbar(false), Act::Hide(Hide::Never)];
+        let chosen = [Act::Edge(Edge::Left), Act::Mode(Mode::Light), Act::Engine(Engine::Bing), Act::Taskbar(false), Act::Hide(Hide::Never), Act::NotchShape(false)];
         for v in PAGES.iter().map(|p| f.page(p.0)).chain((0..STEPS).map(|n| f.step(n))) {
             assert!(matches!(v[0], Item::Title(_)));
             for a in acts(&v) {
