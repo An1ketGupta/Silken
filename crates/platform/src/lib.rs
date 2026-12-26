@@ -3,6 +3,7 @@
 //! Window procedures and callbacks never run feature code. They queue an [`Event`],
 //! and [`run`] hands events over one at a time, so features never see re-entrancy.
 pub mod access;
+pub mod agents;
 pub mod apps;
 pub mod background;
 mod bluetooth;

@@ -27,7 +27,7 @@ The [interactive mockup](../mockup/index.html) shows this design in a browser. T
 | Dock icon at full magnification | 1.5x |
 | Dock padding / gap between icons | 8 px / 6 px |
 | Dock distance from the screen edge | 8 px |
-| Top bar height | 38 px with fully round ends, and it reserves 52 px with its margin and shadow |
+| Top bar height | 38 px with fully round ends, and it reserves 52 px with its margin and shadow if it always stays |
 | Corners | 26 px panels, 22 px dock and launcher, 18 px cards, 20 px square switches |
 | Launcher | 660 px wide, a fifth of the way down the screen, a 64 px search line and 46 px rows |
 | Smallest click target | 28 px |
@@ -83,7 +83,8 @@ Text over glass must keep a contrast of at least 4.5:1 on both a white and a bla
 | Opening the launcher or window previews | The same spring, from 92% of the size |
 | The launcher's list growing or shrinking | 200 ms |
 | Pressing a button or dock icon | It darkens or shrinks a little at once. An icon springs back |
-| The notch opening, closing or saying something | A spring that swings a little past the new size. What is on it fades in on the way and grows along |
+| The notch coming, going, opening, closing or saying something | A spring that swings a little past the new size. What is on it fades in on the way and grows along |
+| The top bar coming and going | A slide of 200 ms, after 0.18 seconds at the edge or 0.4 seconds without use |
 | Closing the Control Center | 110 ms: it shrinks towards where it came from and fades, and never goes too far |
 | Dock auto-hide | 200 ms slide, after a 300 ms delay, or 800 ms while the taskbar is up |
 | Making way for the Windows taskbar | 200 ms up and 400 ms back, starting with the taskbar's first step |
@@ -111,6 +112,10 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 
 ### Top bar
 
+- **Hidden while nobody uses it,** so apps get the whole screen. It slides in when the pointer rests at the top edge for 0.18 seconds or clicks there, and with `Ctrl+Alt+B`. It stays while the pointer or the keyboard is on it, and while one of its menus or a card below it is open.
+- **Beside a maximised window's buttons,** the last 140 px of the edge don't bring it. Throwing the pointer into the corner still closes the window.
+- **As a choice it always stays.** Then it reserves its space, and maximised windows end below it.
+
 Separate groups, 8 px apart:
 
 - **Left:** menu button and active app name.
@@ -120,16 +125,19 @@ Separate groups, 8 px apart:
 
 ### Notch
 
-- **Look:** solid black in both modes, in the middle of the top edge of the main monitor. It hangs from the edge and flares out where it meets it, or floats below it as a pill if the user prefers that. In high contrast it has the system colours and an outline.
-- **Closed, 38 px high:** the cover, title and artist, and a small sign in the colour of the cover: bars while something plays, or a pause sign. The bars don't move. With nothing playing it is empty and 30 px high. It gets narrower when the groups of the bar need the room, first without the artist, then without the title.
-- **Without the top bar** no space is reserved, so only a line of 6 px stays, and it covers no tabs or title bars.
+- **Look:** the solid colour of the panels, light or dark like the other pieces, in the middle of the top edge of the main monitor. It hangs from the edge and flares out where it meets it, or floats below it as a pill if the user prefers that. In high contrast it has the system colours and an outline.
+- **Closed, 38 px high:** the cover, title and artist, and a small sign in the colour of the cover: bars while something plays, or a pause sign. The bars don't move. It gets narrower when the groups of the bar need the room, first without the artist, then without the title.
+- **Hidden while it has nothing to show.** It comes when something plays, while the focus timer or the stopwatch runs, while Claude Code waits for an answer, and for news. A paused track stays for ten seconds. Files or copied texts that wait don't bring it out, and neither does copying something.
+- **Opening it while it is hidden:** a click at the middle of the top edge, dragging files there, or `Ctrl+Alt+N`. Resting there for half a second does it too, if there is a track, a file, a copied text or a started timer. The bar comes at the same place.
 - **Opening:** resting on it for 0.14 seconds, clicking it, or `Ctrl+Alt+N`. Passing over it doesn't open it. The user can turn off opening under the pointer.
 - **Closing:** 0.3 seconds after the pointer has left, unless something is being dragged. Opened with the keyboard, it stays until Esc, the same shortcut or a click elsewhere, and gives the keyboard back.
-- **Open, 640 x 172 px:** at the far left a button for each page: Home, Files, Clipboard and Timer. It opens with the page used last, or with Home if that one has nothing to show. `Ctrl+Tab` goes to the next page.
-- **Home:** at the left the cover, title, artist, position, previous, play or pause, and next. At the right the battery, our settings, and up to four switches: Wi-Fi, Bluetooth, mute and our dark look. What the PC doesn't have is left out, and the others take its room.
-- **Going to what plays:** a click on the cover, the title or the artist brings its window to the front and closes the notch. In a browser it also chooses the tab. Under the pointer, the cover darkens and shows an arrow that leads out. If the title is in no window and no tab, the player's front window comes; if it has no window, the app is started, which brings back one that runs.
-- **Hiding it:** the cross at the top right, only while there is a track. The notch shrinks into the edge, and nothing of it can be seen. Resting at the top edge for 0.14 seconds, in the room the notch has there, brings it back: open, or closed if the user turned off opening under the pointer. `Ctrl+Alt+N` and files dragged there do, too. Then it stays, until the cross is clicked again.
-- **How long it stays hidden:** while the same app goes on, also with the next video or song, when paused, and after an app was in full screen. It comes back by itself when another app plays, or 5 seconds after nothing does. Meanwhile it only says that the time is up or that a text was copied.
+- **Open:** in the middle at the top a button for each page: Music, Files, Clipboard, Timer and Claude Code. It opens with Claude Code while that waits for something, or else with what the closed notch shows, or else with the page used last, or else with the first that has something on it. `Ctrl+Tab` goes to the next page.
+- **Music, 372 x 488 px:** the [music card](#control-center), higher than wide and in the colours of the cover up to the top edge. Its loudspeaker opens the page for sound. With nothing playing it says so.
+- **Going to what plays:** a click on the cover, the title or the artist brings its window to the front and closes the notch. In a browser it also chooses the tab. Under the pointer, the cover fades and shows an arrow that leads out. If the title is in no window and no tab, the player's front window comes; if it has no window, the app is started, which brings back one that runs. The Control Center's card doesn't do this.
+- **The cross** at the top right of the music page hides the notch as if nothing were going on. Resting at the middle of the top edge for half a second brings it back: open, or closed if the user turned off opening under the pointer. Anything else that opens it does, too. Then it stays, until the cross is clicked again.
+- **How long the cross lasts:** while the same app goes on, also with the next video or song, when paused, and after an app was in full screen. It ends when another app plays, or 5 seconds after nothing does. Meanwhile the notch comes out only to say that the time is up, that a text was copied, or what Claude Code waits for or has done.
+- **The other pages** are 596 x 208 px.
+- **No Wi-Fi, Bluetooth, mute, look, battery or settings.** Those are in the Control Center.
 - **Files:** up to 30, the latest first, six at once or five with buttons for the others. Files dragged onto the notch, open or closed, are added. Dragging one out copies or links it where it is dropped, and never moves it. "Drag or copy all" does it with all of them. A click opens a file. The menu key or a right-click has Open, Show in folder, Copy and Remove from notch. On the keyboard, Ctrl+C copies a file, Ctrl+V adds copied ones, and Delete takes one off the list.
 - **The files stay where they are.** The notch only keeps their paths, and only until it exits. One that was moved or deleted goes away when the page opens.
 - **New screenshots** come by themselves, and the last six stay. For five seconds the closed notch shows a small picture, which can be dragged away at once. As a choice, they don't.
@@ -139,7 +147,12 @@ Separate groups, 8 px apart:
 - **What isn't kept:** pictures and files, texts over 200,000 letters, and everything an app marks as private, as most password managers do. All of it, pinned or not, is gone after exiting or turning it off.
 - **Timer:** at the left the focus timer, 25 minutes at first, with 5, 15, 25 and 50 to choose from, and minus and plus for steps of five up to 180. At the right the stopwatch. Both have start or pause, and reset. They keep going while the notch is closed, and count the time that the PC sleeps.
 - **When the focus timer ends,** the closed notch says so for ten seconds, with the sound that Windows uses for reminders. The user can turn off the sound. Over an app in full screen only the sound comes, and if the PC slept past the end, it comes on waking.
-- **The closed notch** shows the time of the focus timer, or else of the stopwatch, in minutes, and in the last minute the seconds. While something plays it takes the place of the artist. With no timer and nothing playing, it shows the number of files.
+- **The closed notch** shows the time of the focus timer, or else of the stopwatch, in minutes, and in the last minute the seconds. While something plays it takes the place of the artist.
+- **Claude Code:** off at first; the page says what it does and has a button to connect it. That adds our hooks to Claude Code's settings file. Then it lists the four sessions that did something last, by the name of their folder: working, waiting or done. A click goes to a session's window, if we know it.
+- **When Claude Code asks for permission,** the closed notch says so for ten seconds, and then shows "Claude waits" until it is answered. The page shows what it wants, in words and with the whole command, and has Allow, Deny and "Go to its window". Allow counts only this once. The request that has waited longest comes first. After the last one, the notch closes.
+- **Allow is only there if everything shows.** It is left out if a command is too long, or has letters that can't be seen, change the order of others or push the rest away. For a change to a file the page shows where and how many lines, and says that the text isn't shown. Questions and plans can only be answered in Claude Code.
+- **No answer by accident:** a request has to be in sight for 0.7 seconds before Allow and Deny work, and the keyboard never starts on them. Without an answer the notch says nothing, and Claude Code asks in its own window as always. One that is answered there goes away here when Claude Code goes on.
+- **When Claude Code is done** after 20 seconds or more, the closed notch says so for five seconds. Nothing is said about a session whose window is in front.
 - **News** for three seconds, on the closed notch: charging, a low battery at 20, 10 and 5%, and headphones that take over the sound. Never while it is open or an app is in full screen. The user can turn it off.
 - **Screen sharing:** as a choice, it stays out of screenshots, recordings and shared screens.
 
@@ -179,7 +192,7 @@ Separate groups, 8 px apart:
 - **A device:** a new one pairs at once, and its row opens if it has a question, such as a number to compare. Paired headphones connect. Other paired devices can only be read, because they connect by themselves. A connected one shows its battery if we know it.
 - **Passwords** are shown as dots, can be made visible, and then copied. Assistive tools are given the dots.
 - **Back**, Backspace or Esc returns from a page to what opened it.
-- **Music card:** a large play button, skip, shuffle, repeat, and the position in the track. Dragging it moves the track when the pointer lets go. A player's missing abilities are greyed out or left out.
+- **Music card:** the same one that the notch opens. It has a large play button, skip, shuffle, repeat, and the position in the track. Dragging it moves the track when the pointer lets go. A player's missing abilities are greyed out or left out.
 - **Today:** the date, the month with today marked, and below it notifications. Until the user turns them on, one card explains what they do. A sign-in code from the last ten minutes gets a card with a Copy button; the copy stays out of the clipboard history. As many notifications are shown as fit the screen, at most six.
 - **Turning it off** is in Settings, under General. The items of the bar then open the Windows controls.
 - A switch shows what Windows reports, never what the click hoped for. While a radio is changing, it says "Turning on" or "Turning off".
@@ -214,7 +227,7 @@ While a shortcut is being recorded, our own shortcuts are let go so they can be 
 
 ### First run
 
-1. Welcome, with a live dock already visible.
+1. Welcome, with a live dock already visible, and how to bring the top bar.
 2. Choose light or dark, an accent, and whether to use our wallpaper. It is off unless chosen.
 3. Choose which pieces to turn on.
 4. "Hide the Windows taskbar?" with **Yes** and **Keep it visible**, and a note that the Windows key then opens our Start, how to see the taskbar, and that exiting restores it.

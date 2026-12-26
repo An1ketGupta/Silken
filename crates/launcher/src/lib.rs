@@ -14,6 +14,7 @@ use shell_core::edit::Line;
 use shell_core::pointer::Pointer;
 use shell_core::search::{Found, History, Hit, Open, encode, instant, with_files};
 use shell_core::settings::Settings;
+use shell_core::winkey::Left;
 use std::rc::Rc;
 use ui::Theme;
 use ui::text::edit;
@@ -60,7 +61,7 @@ pub struct Launcher {
     moved: bool,
     pointer: Pointer,
     dragging: bool,
-    left: Option<u64>,
+    left: Left,
     out: Vec<Request>,
 }
 
@@ -69,7 +70,7 @@ impl Launcher {
     pub fn new(g: Rc<Gfx>, worker: Worker, finder: Finder, control: WinId, theme: Theme, set: Settings, screens: &[Monitor], apps: Vec<App>, history: History) -> Result<Self> {
         let mut l = Self {
             g, worker, control, finder, theme, set, screens: screens.to_vec(), apps, listed: None, history, panel: None, open: false, back: 0, line: Line::default(), hits: vec![], files: vec![],
-            waiting: false, eager: false, chosen: None, moved: false, pointer: Pointer::default(), dragging: false, left: None, out: vec![],
+            waiting: false, eager: false, chosen: None, moved: false, pointer: Pointer::default(), dragging: false, left: Left::default(), out: vec![],
         };
         l.refresh_apps();
         // Built now, so the first use is as quick as the rest.
@@ -85,11 +86,13 @@ impl Launcher {
     }
     pub fn is_open(&self) -> bool { self.open }
     /// Whether it closed a moment ago because something else came to the front.
-    pub fn just_left(&self) -> bool { self.left.is_some_and(|t| system::age() < t + 400) }
+    pub fn just_left(&self) -> bool { self.left.just(system::age()) }
+    /// Call with whether Windows' own Start or Search is in front, whenever that may have changed.
+    pub fn theirs(&mut self, front: bool) { self.left.front(system::age(), front) }
     /// The app the user was in before.
     pub fn back(&self) -> Handle { self.back }
-    /// Closes it without giving the keyboard to anyone.
-    pub fn hide(&mut self) -> Result<()> { self.close(false) }
+    /// Closes because something else came to the front, and remembers when.
+    pub fn leave(&mut self) -> Result<()> { self.left = Left::at(system::age()); self.close(false) }
     /// Notes what was opened elsewhere, such as from Start.
     pub fn opened(&mut self, open: &Open) { self.history.note(open, system::now()); self.out.push(Request::History(self.history.clone())) }
     /// Opens with text that was typed elsewhere. `back` is the app that gets the keyboard back.
@@ -118,7 +121,7 @@ impl Launcher {
         let m = self.screens.iter().find(|m| m.rect.contains(x, y)).or(self.screens.first()).copied();
         self.prepare(m)?;
         self.look_back();
-        (self.open, self.pointer, self.dragging) = (true, Pointer::default(), false);
+        (self.open, self.pointer, self.dragging, self.left) = (true, Pointer::default(), false, Left::default());
         self.typed()?;
         if let Some(p) = &mut self.panel { p.show(&self.g, &self.theme)? }
         if self.recent() { self.finder.missing(self.history.files()) }
@@ -267,7 +270,7 @@ impl Launcher {
                 let row = p.row(x, y);
                 if row.is_some() { self.chosen = row; self.enter(false) } else if p.outside(x, y) { self.close(true) } else { Ok(()) }
             }
-            Event::Deactivated { win } if win == me => { self.left = Some(system::age()); self.close(false) }
+            Event::Deactivated { win } if win == me => self.leave(),
             Event::Close { win } if win == me => self.close(true),
             Event::Access { win, id, focus } if win == me => {
                 let Some(i) = Panel::row_of(id).filter(|i| *i < self.hits.len()) else { return Ok(()) };

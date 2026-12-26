@@ -64,7 +64,11 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 
 Magnified icons need empty space above the dock, and that space must not swallow clicks meant for other apps. We use two windows: a larger **picture window** that ignores all input, and an invisible **input window** that covers only the dock and the icon under the pointer.
 
-The notch does the same. Its picture window always has the size of the open notch, so nothing has to be resized while the shape springs from one size to another, and its input window has the size of the shape. The bar's window reaches across the whole screen, so the notch comes to the front whenever the bar may have.
+The notch does the same. Its picture window always has the size of the largest page, so nothing has to be resized while the shape springs from one size to another, and its input window has the size of the shape. The bar's window reaches across the whole screen, so the notch comes to the front whenever the bar may have.
+
+While the bar or the notch is hidden, its input window is a strip of 2 px along the edge of the screen. That one feels the pointer, so nothing has to watch where it is. The hidden notch lies over the bar's strip and tells `app` when the pointer is on it, and `app` tells the bar to come.
+
+The music card is in `ui::player`, because the notch and the Control Center both show it and don't depend on each other.
 
 ### Dragging files out of the notch
 
@@ -99,6 +103,7 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 | Dragging files in and out | `RegisterDragDrop`, `SHDoDragDrop` | Files only. A picture dragged from a web page often isn't a file |
 | Copied texts | `AddClipboardFormatListener` | Only while the user wants it. A thread of its own reads them, because the app that copied may be slow to answer. Texts with `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore` or a 0 in `CanIncludeInClipboardHistory` aren't read at all |
 | Focus timer and stopwatch | `GetTickCount64` | Also counts while the PC sleeps, and changing the clock doesn't matter |
+| Hearing Claude Code | Its [hooks](https://code.claude.com/docs/en/hooks), and a named pipe | See "Claude Code" below |
 | Pictures of files | `IShellItemImageFactory` | On the finder's thread |
 | Keeping the notch out of shared screens | `SetWindowDisplayAffinity` | Also keeps it out of screenshots |
 | Volume of each app | Core Audio sessions | Sends change events. Watched only while the Sound page is open |
@@ -113,6 +118,17 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 | Fullscreen detection | AppBar notifications and foreground window size | Test with games |
 | Accessibility | UI Automation through the AccessKit crate | **(prove in M0)** |
 | Input for Asian languages | IME window messages | Needed in the launcher |
+
+### Claude Code
+
+Claude Code starts our program with `--agent-hook` when it asks for permission, begins or ends a turn, has used a tool, or ends. This second copy shows nothing. It takes what the notch needs, passes it on through a named pipe and leaves; only for a request it waits for the answer and prints it.
+
+- **What is passed on:** the session, the name of its folder, its window, the kind of event, and for a tool its name and what it is asked to do. Prompts, Claude's answers, and the contents of files are dropped before that.
+- **The pipe** can only be opened by the same Windows user and not from another PC. The second copy checks that this user made it, so nobody else can answer. There is no network port.
+- **If anything goes wrong,** the second copy prints nothing, and Claude Code asks as always. That takes about 0.3 seconds with the app not running.
+- **Claude Code's settings file** is only changed when the user connects or disconnects, or when our program has moved. Anything in it that isn't ours stays, in its order. If we can't read it as it should be, we leave it alone. Hooks taken out by hand aren't put back.
+- **Hooks that decide nothing** run in the background, so they don't hold Claude Code up.
+- **An answer can take ten minutes,** which is Claude Code's own limit for hooks. Then the request leaves the notch, and only Claude Code's own question is left. A run without a window, as with `claude -p`, is otherwise refused at once and now waits that long, too.
 
 ### Supported APIs only
 
@@ -140,14 +156,16 @@ Only while the user lets us hide the taskbar. We don't use keyboard hooks.
 - `RegisterHotKey` accepts the Windows key itself as a key, with `MOD_WIN`. The message comes as soon as the key goes down.
 - Windows opens its Start when the key comes up, unless another key was pressed in between. So we press one that no keyboard has. Measured on build 26300: without this, the whole taskbar shows, 60 pixels high; with it, only the 2 pixels that a hidden taskbar always leaves.
 - Windows has no message for letting the key go. While it is held, a timer asks every 10 to 16 ms whether it is still down and whether any other key was pressed. Which one isn't kept. The timer ends with the key or with the first other key, so combinations such as Win+E stay with Windows.
+- Windows says of each key whether it is down, and whether it went down since the last look, which it then forgets. So the first look, when the message comes, must count as well: the other key can be down by then and up again before the timer looks. At that look only keys that are down count, because the rest can be from earlier typing. The rules are in `winkey` in `core`.
 - If we are too slow, if an app that runs as administrator is in front, or if another app already took the key, Windows' Start opens, and the way below replaces it.
 
 **Ctrl+Esc and Win+S** belong to Windows, which refuses to share them. So Windows opens its own first, with the taskbar, and we answer:
 
-- `Watcher` already reports every window that comes to the front. `shell::native` recognises Start, Search and the taskbar by window class and program name. On build 26300 Windows Search gets the keyboard for Start, too, so `StartWatch` asks `IAppVisibility`, which also announces Start about 20 ms after that. Search is therefore replaced 90 ms later, when it is certain. These names aren't documented. If they change, Windows' own simply stays.
+- `Watcher` already reports every window that comes to the front. `shell::native` recognises Start, Search and the taskbar by window class and program name. On build 26300 Windows Search gets the keyboard for Start, too, so `StartWatch` asks `IAppVisibility`, which also announces Start about 20 ms after that. Search is therefore replaced 90 ms later, when it is certain. If Start was closed less than about half a second before, the announcement takes longer: 234 ms was measured, and in other cases none came at all. So what closes our Start counts as Start, too, unless the Windows key went down since ours opened, as for Win+S (`winkey::is_start`). Esc can't be asked for: Windows doesn't say afterwards that it went down as part of Ctrl+Esc. These names aren't documented. If they change, Windows' own simply stays.
 - While its Start or Search is open, Windows lets no other program come to the front. Tried on build 26300: asking plainly, after an empty mouse movement, after a shortcut of our own, and with joined input queues. All were refused. So `shell::dismiss` presses Ctrl+Esc for Start, which closes it in 16 ms, or Esc for Search, which takes about 200, and only while one of the two really has the keyboard. Once Windows reports another window in front, ours opens. If that doesn't happen within 300 ms for Start or a second for Search, Windows' own stays.
 - To give the keyboard back from the taskbar, `window::to_front` registers a shortcut on a key code that no keyboard has, presses it, and lets it go again, because Windows lets a program come to the front after its shortcut was pressed. This doesn't always work: after Win+T, Windows sometimes refuses although the shortcut arrived. Trying again for half a second, going through a window of ours, and a shortcut with Alt were refused too. Then the taskbar keeps the keyboard until the user goes elsewhere.
 - If ours was open, the key press was meant to close it, so the app from before gets the keyboard. Windows' Search looks like an ordinary window, so `apps::front` leaves it out by name: remembered as that app, it got the keyboard back, and the taskbar stayed up.
+- Windows can report the Start that closed ours late or more than once. For 0.4 s after ours closed that way, what comes up is taken for the same press, and for 1.5 s if Windows' own has been in front without a break (`winkey::Left`). It is then closed, and ours stays closed. The launcher does the same for Windows Search. If Ctrl+Esc comes within about 0.4 s of its Start closing, Windows gives Search the keyboard for about 2.3 s without opening anything, and then gives it back. Our Esc doesn't shorten that. `--timing` logs what Windows reports.
 - If the taskbar itself gets the keyboard, for example with Win+T, the app from before gets it back, which hides the taskbar again. After "Show Windows taskbar" we leave it alone until an app comes to the front.
 - Nothing of Windows' is closed, moved or hidden by us, so nothing has to be undone after a crash.
 
@@ -209,7 +227,7 @@ Measured on a PC with 8 GB of memory and integrated graphics, using a release bu
 
 How we meet them:
 
-- React to events. The only regular timer is the clock, once a minute. While the music card is open and something plays, one more moves the time each second. The notch has the same for its first page, and one for its focus timer and stopwatch: it fires when a time that can be seen changes, and otherwise only at the end.
+- React to events. The only regular timer is the clock, once a minute. While the music card is open and something plays, one more moves the time each second. The notch has the same for its music page, and one for its focus timer and stopwatch: it fires when a time that can be seen changes, and otherwise only at the end.
 - Decode icons at the size shown, in a cache with a fixed limit.
 - Load Settings and other panels on demand, and free them after closing.
 - Stop all drawing while hidden or behind a fullscreen app. The clock stops while the screens are off, which also covers a locked PC.

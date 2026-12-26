@@ -5,6 +5,7 @@ pub mod look;
 pub mod menu;
 pub mod motion;
 pub mod paint;
+pub mod player;
 pub mod sheet;
 pub mod text;
 pub mod theme;

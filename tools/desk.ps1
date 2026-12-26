@@ -95,7 +95,12 @@ if (-not $global:DeskReady) {
 $Root = Split-Path $PSScriptRoot
 $Product = [regex]::Match([IO.File]::ReadAllText("$Root\product.toml"), '(?m)^name = "(.+)"').Groups[1].Value # What our windows are called
 $Exe = if ($env:SHELL_EXE) { $env:SHELL_EXE } else { "$Root\target\$(if ($env:SHELL_PROFILE) { $env:SHELL_PROFILE } else { 'fast' })\shell-layer.exe" }
-function Start-Shell([string]$Data = "$Root\scratch\data") { $script:Shell = Start-Process $Exe "--no-setup --data `"$Data`"" -PassThru; [void][Desk]::WaitVisible('Dock picture', 5000); Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000) }
+# The bar hides itself unless its settings say otherwise. For the tests it stays, unless they ask for -Hiding or bring a [bar] of their own.
+function Start-Shell([string]$Data = "$Root\scratch\data", [switch]$Hiding) {
+  $set = "$Data\settings.toml"; $has = if (Test-Path $set) { [IO.File]::ReadAllText($set) } else { '' }
+  if (-not $Hiding -and $has -notmatch '(?m)^\[bar\]' -and $has -notmatch '^not \[') { [void](New-Item -ItemType Directory -Force $Data); [IO.File]::WriteAllText($set, "$has`n[bar]`nhide = false`n") }
+  $script:Shell = Start-Process $Exe "--no-setup --data `"$Data`"" -PassThru; [void][Desk]::WaitVisible('Dock picture', 5000); Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000)
+}
 function Stop-Shell { if ([Desk]::Slips) { "NOTE: the pointer slipped back a step by itself $([Desk]::Slips) times so far, and was put back" }; Start-Process $Exe '--quit' -Wait; if (-not $Shell.WaitForExit(3000)) { 'did not exit in time'; Stop-Process -Id $Shell.Id } }
 # Buttons and menu items our process exposes, with screen rectangles.
 function Get-Controls {

@@ -17,6 +17,7 @@ use shell_core::pointer::Pointer;
 use shell_core::search::Open;
 use shell_core::settings::Settings;
 use shell_core::start::{FILES, File, List, PHONE, Shape, Spot, usual};
+use shell_core::winkey::Left;
 use std::rc::Rc;
 use ui::menu::From;
 use ui::{Menu, Outcome, Row, Theme};
@@ -64,7 +65,7 @@ pub struct Start {
     menu: Option<Menu<Act>>,
     pointer: Pointer,
     /// When it last closed because something else came to the front, by the age of the program.
-    left: Option<u64>,
+    left: Left,
     out: Vec<Request>,
 }
 
@@ -74,7 +75,7 @@ impl Start {
         finder.person();
         // The launcher asks for these too, if there is one.
         if !set.launcher.enabled || all.is_empty() { finder.apps() }
-        let mut s = Self { g, worker, finder, control, theme, set, list: List::default(), listed: None, chosen, pins: vec![], files: vec![], person: String::new(), pictures: Pictures::new(), back: 0, panel: None, closing: None, menu: None, pointer: Pointer::default(), left: None, out: vec![] };
+        let mut s = Self { g, worker, finder, control, theme, set, list: List::default(), listed: None, chosen, pins: vec![], files: vec![], person: String::new(), pictures: Pictures::new(), back: 0, panel: None, closing: None, menu: None, pointer: Pointer::default(), left: Left::default(), out: vec![] };
         s.know(all);
         if s.set.start.files { s.finder.recent(FILES) }
         s.look_back();
@@ -83,7 +84,9 @@ impl Start {
     pub fn requests(&mut self) -> Vec<Request> { std::mem::take(&mut self.out) }
     pub fn is_open(&self) -> bool { self.panel.is_some() }
     /// Whether it closed a moment ago because something else came to the front.
-    pub fn just_left(&self) -> bool { self.left.is_some_and(|t| system::age() < t + 400) }
+    pub fn just_left(&self) -> bool { self.left.just(system::age()) }
+    /// Call with whether Windows' own Start or Search is in front, whenever that may have changed.
+    pub fn theirs(&mut self, front: bool) { self.left.front(system::age(), front) }
     /// The app the user was in before.
     pub fn back(&self) -> Handle { self.back }
 
@@ -107,7 +110,7 @@ impl Start {
     pub fn toggle(&mut self, place: Place) -> Result<bool> {
         if self.panel.is_some() { self.close(true)?; return Ok(false) }
         self.look_back();
-        (self.closing, self.pointer, self.left) = (None, Pointer::default(), None);
+        (self.closing, self.pointer, self.left) = (None, Pointer::default(), Left::default());
         let shape = Shape { search: self.set.launcher.enabled, files: self.set.start.files, phone: self.phone().is_some() };
         self.panel = Some(Panel::new(&self.g, &self.theme, place, shape)?);
         self.fill()?;
@@ -329,7 +332,8 @@ impl Start {
         }
     }
     /// Something else came to the front.
-    fn leave(&mut self) -> Result<()> { self.left = Some(system::age()); self.close(false) }
+    /// Closes because something else came to the front, and remembers when.
+    pub fn leave(&mut self) -> Result<()> { self.left = Left::at(system::age()); self.close(false) }
     /// Highlights what is under the pointer.
     fn hover(&mut self) -> Result<()> {
         let at = self.with(|p, _, _, f, _| Ok(p.map(f).at(p.pointer.0, p.pointer.1)))?.flatten();

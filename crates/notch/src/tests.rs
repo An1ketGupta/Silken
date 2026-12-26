@@ -6,11 +6,11 @@ use shell_core::settings::Settings;
 /// A notch in a window that is never shown.
 fn stage(g: &Gfx, set: &Set, bar: bool) -> (Stage, Looks) {
     let sys = System { dark: true, accent: [0, 120, 212], transparency: true, animations: true, energy_saver: false, contrast: None, wall: None };
-    let l = Looks { theme: Theme::black(&sys, &Settings::default()), set: set.clone(), dark: true, bar, monitor: platform::shell::monitors()[0] };
+    let l = Looks { theme: Theme::new(&sys, &Settings::default()), set: set.clone(), bar, link: Link::Off, monitor: platform::shell::monitors()[0] };
     (Stage::new(g, &l).unwrap(), l)
 }
 fn page(g: &Gfx, s: &Status, shown: Shown) -> Page {
-    match shown { Shown::Closed => content::closed(g, 13., s, 2, &None, 600., false), Shown::News => content::news(g, 13., &News::Shot, None), Shown::Home => Facts { status: s, held: None, now: 0, dark: true }.home(),
+    match shown { Shown::Away => content::away(2), Shown::Closed => content::closed(g, 13., s.media.as_ref(), 0, &None, 600.), Shown::News => content::news(g, 13., &News::Shot, None), Shown::Music => content::music(s.media.as_ref(), None, 0),
         Shown::Files => {
             let (mut shelf, mut thumbs) = (Shelf::default(), Thumbs::new());
             shelf.add(&[r"C:\a\one.png".into(), format!(r"C:\a\{}.txt", s.media.as_ref().map_or("", |m| &m.title))]);
@@ -22,7 +22,11 @@ fn page(g: &Gfx, s: &Status, shown: Shown) -> Page {
             for t in ["Text one", "Text two", s.media.as_ref().map_or("None t", |m| &m.title)] { clips.add(t.into(), 0) }
             Copied { clips: &clips, found: &clips.find("t"), first: 0, line: &line, typing: true, on: true, now: 0 }.page()
         }
-        Shown::Away => content::away(600., false),
+        Shown::Agents => {
+            let mut a = Agents::default();
+            a.hear(1, content::tests::hook("PermissionRequest", "a", "garden", "Bash", &format!(r#"{{"command":"echo {}"}}"#, s.media.as_ref().map_or("", |m| &m.title))), 0);
+            Helpers { agents: &a, link: Link::On, ready: true, now: 0 }.page(g)
+        }
         Shown::Timer => { let mut t = Times::default(); t.focus.toggle(0); Clocks { times: &t, now: s.media.as_ref().map_or(0, |m| m.title.len() as i64 * 1000) }.page() }
     }
 }
@@ -34,14 +38,16 @@ fn windows_accepts_the_shape_and_words_fit() {
     let g = Gfx::new().unwrap();
     // Only one test in a program can have the UI thread.
     content::tests::the_closed_notch_keeps_to_its_room(&g);
+    it_hides_until_something_happens(&g, _session.id());
+    content::tests::only_what_shows_whole_can_be_allowed(&g);
     for floating in [false, true] {
         let (mut st, l) = stage(&g, &Set { floating, ..Default::default() }, true);
-        for shown in [Shown::Closed, Shown::Home, Shown::Files, Shown::Clips, Shown::Closed, Shown::News, Shown::Files, Shown::Timer, Shown::Home, Shown::Away, Shown::News, Shown::Away, Shown::Home] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
+        for shown in [Shown::Away, Shown::Closed, Shown::Away, Shown::Music, Shown::Files, Shown::Clips, Shown::Closed, Shown::News, Shown::Files, Shown::Timer, Shown::Agents, Shown::Music] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
         // Drawing it again leaves the overview and our panels in front.
         let above = Surface::new(Kind::Panel, "Above").unwrap();
         above.raise();
         assert!(above.in_front_of(&st.input));
-        for shown in [Shown::Closed, Shown::Timer, Shown::Home] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
+        for shown in [Shown::Closed, Shown::Timer, Shown::Music] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
         assert!(above.in_front_of(&st.input) && !st.input.in_front_of(&above));
         // The page sits in the middle of the input window, which begins at the edge of the screen.
         assert_eq!((st.at.0, st.at.1 > 0.), (0., floating));
@@ -52,6 +58,80 @@ fn windows_accepts_the_shape_and_words_fit() {
         assert_eq!(ended, Some(false));
         assert!(st.picture.private(true) && st.picture.private(false), "Windows can't leave it out of captures");
     }
+}
+
+/// The status is made up, and what Windows says about the real one is never delivered.
+fn it_hides_until_something_happens(g: &Gfx, control: WinId) {
+    let (_, l) = stage(g, &Set { shots: false, ..Default::default() }, true);
+    let dir = std::env::temp_dir().join(format!("notch-test-{}", std::process::id()));
+    let mut n = Notch::new(Rc::new(Gfx::new().unwrap()), Worker::start(&dir), Finder::start(), Watch::start(), control, l).unwrap();
+    let high = |n: &Notch| { let r = n.stage.input.area(); r.bottom - r.top };
+    let says = |n: &mut Notch, playing: Option<bool>| {
+        let media = laptop().media.map(|m| Media { playing: playing == Some(true), ..m }).filter(|_| playing.is_some());
+        n.handle(&Event::Status(Status { media, ..laptop() })).unwrap();
+        n.stage.shown.unwrap()
+    };
+    // Hidden, only the edge of the screen feels the pointer, and there is nothing worth opening for it.
+    assert_eq!((n.stage.shown, high(&n)), (Some(Shown::Away), FEELER));
+    assert!(!PAGES.iter().any(|p| n.useful(p.0)));
+    assert_eq!(says(&mut n, Some(false)), Shown::Away, "a track that was paused all along");
+    assert_eq!(says(&mut n, Some(true)), Shown::Closed);
+    assert!(high(&n) > 30);
+    assert_eq!(n.choose_page(), Shown::Music);
+    assert_eq!(says(&mut n, Some(false)), Shown::Closed, "just paused");
+    n.handle(&Event::Timer(TIMER_LINGER)).unwrap();
+    assert_eq!(n.stage.shown, Some(Shown::Away));
+    assert_eq!(says(&mut n, Some(true)), Shown::Closed);
+    assert_eq!(says(&mut n, None), Shown::Away, "the player was closed");
+    // The cross sends it away until something else plays, and for the next song of the same app, too.
+    let other = |n: &mut Notch, app: &str, title: &str| {
+        let media = laptop().media.map(|m| Media { app: app.into(), title: title.into(), ..m });
+        n.handle(&Event::Status(Status { media, ..laptop() })).unwrap();
+        n.stage.shown.unwrap()
+    };
+    let hide = |n: &mut Notch| { n.press(Part::Open).unwrap(); assert_eq!(n.stage.shown, Some(Shown::Music)); n.press(Part::Hide).unwrap(); n.stage.shown.unwrap() };
+    assert_eq!(says(&mut n, Some(true)), Shown::Closed);
+    assert_eq!((hide(&mut n), high(&n)), (Shown::Away, FEELER));
+    assert_eq!((other(&mut n, "Chrome", "Another"), says(&mut n, Some(false)), says(&mut n, Some(true))), (Shown::Away, Shown::Away, Shown::Away));
+    n.say(News::Charging(50)).unwrap();
+    assert_eq!(n.stage.shown, Some(Shown::Away), "nothing that can wait");
+    n.forget();
+    n.show().unwrap();
+    assert_eq!(n.stage.shown, Some(Shown::Away), "after an app in full screen");
+    assert_eq!(other(&mut n, "Spotify", "Another"), Shown::Closed, "another app");
+    // Between two videos there is nothing for a moment.
+    says(&mut n, Some(true));
+    hide(&mut n);
+    assert_eq!((says(&mut n, None), says(&mut n, Some(true))), (Shown::Away, Shown::Away));
+    n.handle(&Event::Timer(TIMER_BACK)).unwrap();
+    assert_eq!(says(&mut n, Some(true)), Shown::Away);
+    says(&mut n, None);
+    n.handle(&Event::Timer(TIMER_BACK)).unwrap();
+    assert_eq!(says(&mut n, Some(true)), Shown::Closed);
+    // The pointer at the edge brings it back, and then it stays.
+    hide(&mut n);
+    n.handle(&Event::Move { win: n.stage.input.id(), x: 60, y: 0 }).unwrap();
+    n.handle(&Event::Timer(TIMER_MIND)).unwrap();
+    assert_eq!(n.stage.shown, Some(Shown::Music));
+    n.think(Mind::close).unwrap();
+    assert_eq!((n.stage.shown, says(&mut n, None)), (Some(Shown::Closed), Shown::Away));
+    // Copied texts and waiting files don't bring it out, but a time that runs does.
+    n.clips.add("Text".into(), 0);
+    n.show().unwrap();
+    assert_eq!((n.stage.shown, n.choose_page()), (Some(Shown::Away), Shown::Clips));
+    n.times.focus.toggle(system::ticks());
+    n.show().unwrap();
+    assert_eq!((n.stage.shown, n.choose_page()), (Some(Shown::Closed), Shown::Timer));
+    // So does Claude Code when it waits, and that comes first, even while music plays.
+    n.times = Times::default();
+    n.show().unwrap();
+    assert_eq!(n.stage.shown, Some(Shown::Away));
+    n.agents.hear(1, content::tests::hook("PermissionRequest", "a", "garden", "Bash", r#"{"command":"npm test"}"#), 0);
+    assert_eq!((says(&mut n, Some(true)), n.choose_page()), (Shown::Closed, Shown::Agents));
+    assert_eq!((says(&mut n, None), n.choose_page()), (Shown::Closed, Shown::Agents));
+    n.agents.answered(1);
+    n.show().unwrap();
+    assert_eq!(n.stage.shown, Some(Shown::Away));
 }
 
 /// Opens and closes a hidden notch again and again. cargo test --profile fast -p notch leaks -- --ignored --nocapture
@@ -74,7 +154,7 @@ fn leaks_nothing() {
             // Another track each time, and now and then none.
             if let Some(m) = &mut s.media { m.title = format!("Track {round} {n}") }
             if n % 5 == 0 { s.media = None }
-            for shown in [Shown::Closed, Shown::News, Shown::Home, Shown::Files, Shown::Clips, Shown::Timer, Shown::Away] { st.show(&g, &l.theme, &l.set, shown, page(&g, &s, shown)).unwrap(); settle(6) }
+            for shown in [Shown::Away, Shown::Closed, Shown::News, Shown::Music, Shown::Files, Shown::Clips, Shown::Timer, Shown::Agents] { st.show(&g, &l.theme, &l.set, shown, page(&g, &s, shown)).unwrap(); settle(6) }
             if n % 10 == 0 { st = stage(&g, &Set::default(), true).0 }
         }
         settle(500);

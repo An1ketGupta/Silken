@@ -53,10 +53,6 @@ pub struct Media {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Want { #[default] Nothing, Panel, Music, Sound, Devices }
 
-/// Who needs the radios and the brightness. They are watched while anyone does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Who { Panel, Notch }
-
 /// Radios and brightness are None when this PC lacks them, or while [`Watch::controls`] is off.
 /// The lists are empty unless a panel shows them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -66,7 +62,7 @@ enum Ask {
     Refresh, Resend, NewDevice, NewSession, Track, TogglePlay, Skip(bool), Media(bool),
     Volume(u8), Mute,
     /// Watch radios and brightness.
-    Controls(Who, bool),
+    Controls(bool),
     /// Whether there is a notch, and whether it is open. Then it shows the track like the music card.
     Notch(Option<bool>),
     /// What the open panel shows.
@@ -249,7 +245,6 @@ impl Watch {
             let mut player: Option<Player> = None;
             // What's playing is wanted by the bar, and by any open panel.
             let (mut last, mut bar, mut want, mut notch) = (None, false, Want::Nothing, None);
-            let mut needed = [false; 2];
             let mut headphones = devices.as_ref().and_then(sound::headphones);
             let (mut mixer, mut outputs): (Option<Mixer>, Vec<Output>) = (None, vec![]);
             // Paired devices: who tells us about changes, what was found, whether a search runs and whether to start another after it.
@@ -325,9 +320,7 @@ impl Watch {
                                 if !near { found.clear() }
                             }
                         }
-                        Ask::Controls(who, on) => {
-                            needed[who as usize] = on;
-                            let on = needed.contains(&true);
+                        Ask::Controls(on) => {
                             if on == radios.is_some() { continue }
                             radios = on.then(|| Radios::new(tell(|| Ask::Refresh), tell(|| Ask::NewRadios)));
                             let t = own.clone();
@@ -375,7 +368,7 @@ impl Watch {
     pub fn show_media(&self, on: bool) { let _ = self.0.send(Ask::Media(on)); }
     pub fn refresh(&self) { let _ = self.0.send(Ask::Refresh); }
     /// Starts or stops watching radios and brightness.
-    pub fn controls(&self, who: Who, on: bool) { let _ = self.0.send(Ask::Controls(who, on)); }
+    pub fn controls(&self, on: bool) { let _ = self.0.send(Ask::Controls(on)); }
     /// Say whether there is a notch, and whether it is open.
     pub fn notch(&self, open: Option<bool>) { let _ = self.0.send(Ask::Notch(open)); }
     /// Say what the open panel shows.
@@ -414,7 +407,7 @@ mod tests {
     #[ignore = "changes the volume and brightness by 1% for a moment"]
     fn live_state_follows_changes() {
         let w = Watch::start();
-        w.controls(Who::Panel, true);
+        w.controls(true);
         let (s, t) = wait("radios", |s| s.wifi.is_some() || s.bluetooth.is_some() || s.brightness.is_some());
         println!("wifi {:?}, bluetooth {:?}, brightness {:?}, volume {:?}, after {t:?}", s.wifi, s.bluetooth, s.brightness, s.volume);
         let beside = |v: u8| if v == 0 { 1 } else { v - 1 };
@@ -442,7 +435,7 @@ mod tests {
             w.set_volume(v.percent);
             wait("volume back", |s| s.volume == Some(v));
         }
-        w.controls(Who::Panel, false);
+        w.controls(false);
         wait("stopped watching", |s| s.wifi.is_none() && s.bluetooth.is_none() && s.brightness.is_none());
     }
 

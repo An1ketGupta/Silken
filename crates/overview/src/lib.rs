@@ -265,7 +265,7 @@ impl Open {
             if matches(&self.typed, &w.title, &w.app.name) { on[home].push(w) }
         }
         self.order = order;
-        let same = self.filled && self.tiles.len() == on.iter().map(Vec::len).sum()
+        let same = self.filled && self.tiles.len() == on.iter().map(Vec::len).sum::<usize>()
             && self.tiles.iter().all(|x| on[x.screen].get(x.at).is_some_and(|w| (w.handle, w.minimized, &w.title) == (x.window, x.minimized, &x.title)));
         if same { return Ok(false) }
         self.filled = true;

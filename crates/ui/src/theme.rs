@@ -98,13 +98,6 @@ impl Theme {
         Dress { tile: (tiles && !self.contrast).then(|| self.tile.map(c)), shadow: if self.contrast { 0. } else { 0.3 } }
     }
     pub fn new(sys: &System, set: &Settings) -> Self { Self::of(&TIDE, sys, set) }
-    /// The dark look on solid black, whatever the mode is. High contrast keeps its own colours.
-    pub fn black(sys: &System, set: &Settings) -> Self {
-        let t = Self::new(sys, &Settings { mode: Mode::Dark, ..set.clone() });
-        if t.contrast { return Self { glass: false, ..t } }
-        Self { glass: false, solid: [0., 0., 0., 1.], edge: [0.; 4], shine: [0.; 4], ..t }
-    }
-
     pub fn of(look: &Look, sys: &System, set: &Settings) -> Self {
         let dark = match set.mode { Mode::Auto => sys.dark, Mode::Light => false, Mode::Dark => true };
         let shade: &Shade = if dark { &look.dark } else { &look.light };
@@ -168,18 +161,17 @@ mod tests {
             }
         }
     }
+    /// The notch is never glass, as it changes its size all the time.
     #[test]
-    fn everything_is_readable_on_black() {
+    fn everything_is_readable_on_a_solid_panel() {
         for accent in [None, Some(WINDOWS_ACCENT), Some("#7C3AED"), Some("#64748B")] {
             for dark in [false, true] {
-                let t = Theme::black(&sys(dark, [0, 120, 212]), &Settings { mode: Mode::Light, accent: accent.map(Into::into), ..Default::default() });
-                assert!(!t.glass && t.solid == [0., 0., 0., 1.]);
-                for c in [t.solid, t.card] { for ink in [t.text, t.text2, t.accent] { assert!(contrast(ink, c) >= 4.5, "{accent:?}: {ink:?} on {c:?}") } }
-                assert!(contrast(t.accent, t.on_accent) >= 4.5 && contrast(t.alert, t.solid) >= 4.5);
+                let t = Theme::new(&sys(dark, [0, 120, 212]), &Settings { accent: accent.map(Into::into), ..Default::default() });
+                for c in [t.solid, t.card] { for ink in [t.text, t.text2] { assert!(contrast(ink, c) >= 4.5, "{accent:?}: {ink:?} on {c:?}") } }
+                // Signs and large letters.
+                for c in [t.solid, t.card] { for ink in [t.accent, t.alert] { assert!(contrast(ink, c) >= 3., "{accent:?} dark={dark}: {ink:?} on {c:?}") } }
             }
         }
-        let high = Theme::black(&System { contrast: Some([[255; 3], [0; 3], [55, 0, 110], [255; 3]]), ..sys(false, [0; 3]) }, &Settings::default());
-        assert_eq!((high.solid, high.text), ([1.; 4], [0., 0., 0., 1.]));
     }
     #[test]
     fn light_stays_light_and_dark_stays_dark() {

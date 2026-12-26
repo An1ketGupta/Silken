@@ -1,7 +1,7 @@
 use crate::events::{Event, Key, WAKE, WinId, With, attach, post, pump};
-use shell_core::{fullscreen::Rect, shortcut::Shortcut};
+use shell_core::{fullscreen::Rect, shortcut::Shortcut, winkey::{self, Press}};
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
 use windows::Win32::System::{LibraryLoader::GetModuleHandleW, Power::{POWERBROADCAST_SETTING, RegisterPowerSettingNotification}, SystemServices::GUID_CONSOLE_DISPLAY_STATE, WinRT::*};
@@ -13,7 +13,7 @@ pub(crate) const NOTICE: u32 = WM_APP + 2;
 const CLASS: PCWSTR = w!("ShellLayer.Surface");
 /// The name by which copies find each other. Test builds can have another with `SHELL_COPY`, so that tests with hidden
 /// windows also run while the user's copy does.
-fn ours(name: &str) -> HSTRING { match std::env::var("SHELL_COPY") { Ok(c) if cfg!(debug_assertions) => format!("{name}.{c}"), _ => name.into() }.into() }
+pub(crate) fn ours(name: &str) -> HSTRING { match std::env::var("SHELL_COPY") { Ok(c) if cfg!(debug_assertions) => format!("{name}.{c}"), _ => name.into() }.into() }
 const CONTROL: &str = "ShellLayer.Control";
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static QUIT: AtomicU32 = AtomicU32::new(0);
@@ -247,6 +247,8 @@ impl Surface {
     }
     /// Like [`Self::place`], but what lies in front of it stays there.
     pub fn resize(&self, r: Rect) { unsafe { let _ = SetWindowPos(self.h, None, r.left, r.top, r.width(), r.height(), SWP_NOZORDER | SWP_NOACTIVATE); } }
+    /// Where it is on the screen.
+    pub fn area(&self) -> Rect { let mut r = RECT::default(); unsafe { let _ = GetWindowRect(self.h, &mut r); } Rect::new(r.left, r.top, r.right, r.bottom) }
     /// Whether this window lies in front of another one of ours.
     pub fn in_front_of(&self, o: &Self) -> bool {
         let mut h = self.h;
@@ -307,6 +309,11 @@ impl Drop for Surface { fn drop(&mut self) { unsafe { let _ = DestroyWindow(self
 static PRESSED: AtomicU32 = AtomicU32::new(0);
 pub fn last_pressed() -> u32 { PRESSED.load(Ordering::Relaxed) }
 
+/// Whether the Windows key went down since [`forget_windows_key`]. Only known while someone holds a [`WinKey`].
+static WINDOWS_KEY: AtomicBool = AtomicBool::new(false);
+pub fn windows_key_pressed() -> bool { WINDOWS_KEY.load(Ordering::Relaxed) }
+pub fn forget_windows_key() { WINDOWS_KEY.store(false, Ordering::Relaxed) }
+
 fn press(keys: &[(VIRTUAL_KEY, bool)]) {
     let all: Vec<INPUT> = keys.iter().map(|(k, up)| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: *k, dwFlags: if *up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } }).collect();
     unsafe { SendInput(&all, size_of::<INPUT>() as i32); }
@@ -341,35 +348,35 @@ impl Drop for WinKey {
     }
 }
 fn is_down(k: VIRTUAL_KEY) -> bool { unsafe { GetAsyncKeyState(k.0 as i32) < 0 } }
-/// Whether any other key or mouse button is down, or was since the last call. Which one doesn't matter, and isn't kept.
-fn any_other() -> bool {
-    // Every key is asked, because that is what makes Windows forget the earlier presses.
-    (1..255).filter(|k| ![VK_LWIN.0, VK_RWIN.0, NO_KEY.0].contains(k)).filter(|k| unsafe { GetAsyncKeyState(*k as i32) } != 0).count() > 0
-}
+/// The states of all other keys and mouse buttons. Which one is pressed doesn't matter, and isn't kept.
+fn others() -> impl Iterator<Item = i16> { (1..255).filter(|k| ![VK_LWIN.0, VK_RWIN.0, NO_KEY.0].contains(k)).map(|k| unsafe { GetAsyncKeyState(k as i32) }) }
 /// Handles the shortcut, if it is one of [`WinKey`]'s.
 pub(crate) fn win_pressed(id: i32) -> bool {
     let Some((_, key)) = WIN_KEYS.into_iter().find(|k| k.0 == id) else { return false };
     let (control, _) = WIN.get();
     WIN.set((control, key));
+    WINDOWS_KEY.store(true, Ordering::Relaxed);
     let arrived = || unsafe { GetAsyncKeyState(NO_KEY.0 as i32) } != 0;
     arrived();
     // Let go already means that we were too slow, and Windows opens its own.
     if is_down(key) {
+        // The other key of a combination may be down already, and up again before the timer looks.
+        let joined = winkey::joined(others());
         press(&[(NO_KEY, false), (NO_KEY, true)]);
         // Windows drops it without a word while an app that runs as administrator is in front, and opens its own too.
-        if !arrived() { return true }
-        any_other();
-        timer(control.0 as _, TIMER_WIN, 10);
+        if arrived() && !joined { timer(control.0 as _, TIMER_WIN, 10) }
     }
     true
 }
 /// Runs only while the key is held, and until another one is pressed. Windows has no message for letting it go.
 fn follow_win(control: HWND) {
-    let other = any_other();
-    if !other && is_down(WIN.get().1) { return }
+    // Asked first, so a key pressed while we look can't be missed.
+    let down = is_down(WIN.get().1);
+    let press = winkey::look(others(), down);
+    if press == Press::Held { return }
     cancel_timer(control.0 as _, TIMER_WIN);
     // Nothing is in front while the PC is locked, as after Win+L.
-    if !other && !unsafe { GetForegroundWindow() }.is_invalid() { post(Event::WindowsKey) }
+    if press == Press::Alone && !unsafe { GetForegroundWindow() }.is_invalid() { post(Event::WindowsKey) }
 }
 
 /// Closes Windows' Start with Ctrl+Esc, the same as its own key, or Search with Esc. Keys that are still held from a shortcut would change its meaning, so they are let go first.

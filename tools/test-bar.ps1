@@ -64,5 +64,29 @@ try {
   foreach ($p in $mine) { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue } }
 }
 Check 'space is given back' (Wait-For { [Desk]::Work() -eq $work0 }) ([Desk]::Work())
+
+# The same bar, hiding itself.
+[IO.File]::WriteAllText("$data\settings.toml", "[notch]`nenabled = false`n"); $m = $null
+function High { $r = [S.W]::Rect([Desk]::FindWindowW('ShellLayer.Surface', 'Top bar')) -split ','; [int]$r[3] - [int]$r[1] }
+Go 960 600; Start-Shell $data -Hiding
+try {
+  Check 'it hides when nobody uses it' (Wait-For { (High) -le 4 } 6000) "$(High) px"
+  Check 'and takes no space at the top' ([int]([Desk]::Work() -split ',')[1] -eq [int]($work0 -split ',')[1]) ([Desk]::Work())
+  [Desk]::Shot(0, 0, 1920, 200, "$Root\scratch\bar-away.png")
+  Go 600 0; Check 'it comes at the top edge' (Wait-For { (High) -gt 30 } 1500) "$(High) px"
+  Start-Sleep -Milliseconds 900; Check 'and stays under the pointer' ((High) -gt 30)
+  [Desk]::Shot(0, 0, 1920, 200, "$Root\scratch\bar-here.png")
+  Click-On (Find 'Main menu'); Go 600 700; Start-Sleep -Milliseconds 900; Check 'it stays while its menu is open' ((High) -gt 30 -and (Find 'Lock' 'MenuItem'))
+  [Desk]::Keys(0x1B); Check 'and goes afterwards' (Wait-For { (High) -le 4 } 3000) "$(High) px"
+  [Desk]::Glide(500, 300, 500, 0, 4); [Desk]::Glide(500, 0, 520, 300, 4); $script:at = @(520, 300); Start-Sleep -Milliseconds 400
+  Check 'touching the edge in passing brings nothing' ((High) -le 4)
+  Click-On ([pscustomobject]@{ X = 600; Y = 0 }); [void](Wait-For { Find 'Volume*' }); Click-On (Find 'Volume*'); Go 600 700; Start-Sleep -Milliseconds 900
+  Check 'it stays while a card is open below it' ((High) -gt 30); [Desk]::Keys(0x1B)
+  $m = Open-Window '-Titles Max -Maximized -Seconds 30'
+  Check 'a maximised window gets the space' (Wait-For { [Desk]::Front() -eq 'Max' -and [int]([S.W]::Rect([Desk]::GetForegroundWindow()) -split ',')[1] -le [int]($work0 -split ',')[1] } 6000)
+  Go 1910 0; Start-Sleep -Milliseconds 700; Check 'its corner is left to its close button' ((High) -le 4) "$(High) px"
+  [Desk]::Keys(0x11, 0x12, 0x42); Check 'Ctrl+Alt+B brings it' (Wait-For { (High) -gt 30 } 1500); [Desk]::Keys(0x1B)
+} finally { Stop-Shell; if ($m -and -not $m.HasExited) { Stop-Process -Id $m.Id -ErrorAction SilentlyContinue } }
+
 Check 'nothing was logged' (-not (Test-Path "$data\logs\shell.log")) (Get-Content "$data\logs\shell.log" -ErrorAction SilentlyContinue)
 "$fail failed"
