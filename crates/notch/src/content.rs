@@ -61,9 +61,13 @@ pub enum Part {
     Connect, Allow, Deny, Show,
     /// One of its sessions, by its place among them.
     Session(u8),
+    /// Goes to the window or tab that plays.
+    Source,
+    /// Sends the notch away while this plays.
+    Hide,
     Seek, Previous, Play, Next, Shuffle, Sound, Repeat,
 }
-const SINGLE: [Part; 29] = [Part::Agents, Part::Connect, Part::Allow, Part::Deny, Part::Show, Part::Clips, Part::Timer, Part::Search, Part::TurnOn, Part::Focus, Part::FocusReset, Part::Shorter, Part::Longer, Part::Watch, Part::WatchReset, Part::Music, Part::Files, Part::All, Part::Clear, Part::Earlier, Part::Later, Part::Open, Part::Seek, Part::Previous, Part::Play, Part::Next, Part::Shuffle, Part::Sound, Part::Repeat];
+const SINGLE: [Part; 31] = [Part::Agents, Part::Connect, Part::Allow, Part::Deny, Part::Show, Part::Clips, Part::Timer, Part::Search, Part::TurnOn, Part::Focus, Part::FocusReset, Part::Shorter, Part::Longer, Part::Watch, Part::WatchReset, Part::Music, Part::Files, Part::All, Part::Clear, Part::Earlier, Part::Later, Part::Open, Part::Seek, Part::Previous, Part::Play, Part::Next, Part::Shuffle, Part::Sound, Part::Repeat, Part::Source, Part::Hide];
 impl Part {
     /// For assistive tools.
     pub fn id(self) -> u64 { match self { Self::Said(i) => 100 + i as u64, Self::File(i) => 200 + i as u64, Self::Session(i) => 700 + i as u64, Self::Minutes(i) => 500 + i as u64, Self::Clip(i) => 1000 + (i as u64).min(3999), Self::Pin(i) => 5000 + (i as u64).min(3999), _ => SINGLE.iter().position(|p| *p == self).map_or(0, |i| i as u64 + 1) } }
@@ -247,9 +251,13 @@ pub fn music(m: Option<&Media>, held: Option<u8>, now: i64) -> Page {
             None if p.label.is_empty() => Part::None,
             None => { said += 1; Part::Said(said - 1) }
         };
+        if matches!(p.look, player::Look::Side(_)) && !m.app.is_empty() { return Item { help: "Opens the window or tab that plays it", ..Item::new(Part::Source, p.area, Look::Player(p.look), format!("Go to {}", named(m))) } }
         Item { state: p.state, disabled: p.disabled, ..Item::new(part, p.area, Look::Player(p.look), p.label) }
     }).collect();
     let (mut v, w, h) = below_tabs(v, player::SIZE, Part::Music);
+    // In the corner, where windows have theirs, and beside the buttons for the pages.
+    let after = v.iter().position(|i| i.part == Part::Agents).map_or(0, |i| i + 1);
+    v.insert(after, Item { help: "Hides the notch while this plays. The pointer at the top edge brings it back", ..Item::new(Part::Hide, [w - 14. - 32., 9., 32., 28.], Look::Icon("\u{E711}", 12., Ink::Quiet), "Hide the notch") });
     let tone = player::tone(m.cover.as_deref());
     for i in &mut v {
         // The colour goes all the way up, behind the buttons for the pages.
@@ -499,7 +507,7 @@ pub mod tests {
     use shell_core::track::Time;
 
     pub fn laptop() -> Status {
-        let media = Media { title: "Low Water".into(), artist: "The Tidelines".into(), playing: true, previous: true, next: true, seek: true, time: Some(Time { at: 76_000, length: 214_000, seen: 0, rate: 1000 }), shuffle: Some(true), repeat: Some(Repeat::Off), ..Default::default() };
+        let media = Media { title: "Low Water".into(), artist: "The Tidelines".into(), playing: true, previous: true, next: true, seek: true, time: Some(Time { at: 76_000, length: 214_000, seen: 0, rate: 1000 }), shuffle: Some(true), repeat: Some(Repeat::Off), app: "Chrome".into(), ..Default::default() };
         Status { battery: Some(Battery { percent: 79, plugged_in: false }), media: Some(media), ..Default::default() }
     }
     fn overlap(a: [f32; 4], b: [f32; 4]) -> bool { a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3] }
@@ -554,7 +562,7 @@ pub mod tests {
     fn it_follows_the_keyboard_from_left_to_right() {
         let s = laptop();
         let (v, ..) = music(s.media.as_ref(), None, 0);
-        assert_eq!(v.iter().filter(|i| i.active()).map(|i| i.part).collect::<Vec<_>>(), [Part::Music, Part::Files, Part::Clips, Part::Timer, Part::Agents, Part::Previous, Part::Play, Part::Next, Part::Seek, Part::Shuffle, Part::Sound, Part::Repeat]);
+        assert_eq!(v.iter().filter(|i| i.active()).map(|i| i.part).collect::<Vec<_>>(), [Part::Music, Part::Files, Part::Clips, Part::Timer, Part::Agents, Part::Hide, Part::Source, Part::Previous, Part::Play, Part::Next, Part::Seek, Part::Shuffle, Part::Sound, Part::Repeat]);
     }
     pub fn hook(event: &str, session: &str, folder: &str, tool: &str, input: &str) -> shell_core::agents::Said {
         let s = shell_core::agents::read(&format!(r#"{{"session_id":"{session}","cwd":"C:/work/{folder}","hook_event_name":"{event}","tool_name":"{tool}","tool_input":{input}}}"#)).unwrap();

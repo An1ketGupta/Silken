@@ -14,6 +14,7 @@ A desktop layer for Windows 11 in native Rust, free and open source under the MI
 | Reads the Wi-Fi networks and Bluetooth devices around, prints no names | `cargo test -p platform nearby_live -- --ignored --nocapture` |
 | Radios, brightness and volume without the desktop; moves the last two by 1% and back | `cargo test -p platform live -- --ignored --nocapture` |
 | Tracks, apps' volume, sound devices and Bluetooth without the desktop; plays a silent track | `cargo test -p platform live_lists -- --ignored --nocapture` |
+| Finds and chooses a tab in a browser that nobody sees; `$env:SHELL_BROWSER` names another than Edge | `cargo test -p platform live_tab -- --ignored --nocapture` |
 | Pictures of the bar and every panel in `target\pictures`, without showing a window | `cargo test -p bar -p notch -p control-center -p dock -p start pictures -- --ignored` |
 | A real Claude Code against our hooks: listens for 100 seconds and denies every request. Start Claude Code yourself, with the hooks in a file for `--settings` and the same `SHELL_COPY` | `cargo test -p platform live_denies -- --ignored --nocapture` |
 | Crash reports and their page in Settings (about a minute; shows a window and takes the focus, but doesn't use the mouse) | `tools\test-crash.ps1` |

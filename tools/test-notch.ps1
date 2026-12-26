@@ -38,7 +38,7 @@ try {
   [Desk]::Click($false); Check 'a click opens it' (Wait-For { Is-Open } 1500) (Notch)
   Shot 'open'
   Go @low; Check 'closes after the pointer has left' (Wait-For { Is-Away } 1500) (Notch)
-  $p = Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\media.ps1`" -Seconds 40" -PassThru; $mine += $p
+  $p = Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\media.ps1`" -Seconds 55" -PassThru; $mine += $p
   Check 'shows what is playing' (Wait-For { Find 'Playing Silent Test*' } 16000) (Notch)
   Check 'and the bar leaves it out' (-not (Find '*Silent Test*' 'Top bar'))
   Shot 'playing'
@@ -46,6 +46,11 @@ try {
   [Desk]::Glide($mid - 300, 4, $mid + 300, 4, 6); $script:at = @(($mid + 300), 4); Start-Sleep -Milliseconds 400
   Check 'passing over it opens nothing' (-not (Is-Open)); Go @low
   Go $mid 12; Check 'opens under the pointer' (Wait-For { Is-Open } 1500) (Notch); Shot 'music'
+  Check 'the cover leads to what plays' ([bool](Find 'Go to Silent Test*')) (Notch)
+  Click 'Hide the notch'; Check 'the cross hides it' (Wait-For { Is-Away } 1500) (Notch)
+  Go @low; Start-Sleep -Milliseconds 700; Shot 'hidden'; Check 'and it stays away while the track plays' (Is-Away) (Notch)
+  Go $mid 0; Check 'the top edge brings it back' (Wait-For { Is-Open } 2500) (Notch)
+  Go @low; Check 'and then it stays' (Wait-For { Find 'Playing Silent Test*' } 1500) (Notch); Go $mid 12; [void](Wait-For { Is-Open } 1500)
   $c = Find 'Pause'; if ($c) { Go $c.X $c.Y; [Desk]::Click($false) }; Check 'a click pauses the track' (Wait-For { Find 'Play' }) (Notch)
   Go @low; Check 'closes again' (Wait-For { -not (Is-Open) } 1500)
   Check 'and goes away after a while' (Wait-For { Is-Away } 12000) (Notch)
@@ -100,7 +105,8 @@ try {
     Check 'typing finds one' (Wait-For { (Find 'Shell test one,*') -and -not (Find 'Shell test two,*') }) (Notch)
     Shot 'copies-find'; [Desk]::Keys(0x0D); Check 'Enter copies it again' (Wait-For { $clip::GetText() -eq 'Shell test one' }) (Notch)
     Check 'and the notch says so' (Wait-For { Find 'Copied' } 1500) (Notch)
-    Go @low; Go $mid 4; [void](Wait-For { Find 'Shell test one,*' }); Click 'Pin'; Click 'Clear'
+    # It opens on the running timer.
+    Go @low; Go $mid 4; [void](Wait-For { Is-Open } 1500); Click 'Clipboard'; [void](Wait-For { Find 'Shell test one,*' }); Click 'Pin'; Click 'Clear'
     Check 'Clear leaves the pinned one' (Wait-For { (Find 'Shell test one,*') -and -not (Find 'Shell test two,*') }) (Notch)
   }
   Click 'Music'; Go @low; [void](Wait-For { -not (Is-Open) } 1500)

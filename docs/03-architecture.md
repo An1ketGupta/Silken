@@ -94,6 +94,7 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 | Battery | Power setting notifications | Sends change events |
 | Network status | Network List Manager | Sends change events |
 | Now playing | `GlobalSystemMediaTransportControlsSessionManager` | Check the package capability |
+| Going to what plays | The player's `SourceAppUserModelId`, window titles, and UI Automation for the tabs of a browser | Windows names the app, but neither window nor tab, so the title of the track decides. Only after a click, and on a thread of its own. It reads the names of tabs and never looks inside a page. Finding one takes about 0.05 s in Edge, Chrome and Brave. `AutoSetFocus` has to be off, or choosing a tab may wait 2 s for the keyboard |
 | Wi-Fi and Bluetooth switches | `Windows.Devices.Radios` | Sends change events. Needs the `radios` package capability |
 | Headphones that take over the sound | `IMMNotificationClient` | Also works for headphones with a cable. Windows only says it for the output in use |
 | New screenshots | `FindFirstChangeNotification` on the folder for screenshots | Works for Win+PrtScn, and for the Snipping Tool while it saves by itself, as it does by default. Nothing is read from the clipboard |

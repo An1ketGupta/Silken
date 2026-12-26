@@ -162,7 +162,9 @@ The sixth run, on 27 December 2026 with the new page, passed all 45 checks. A ma
 
 **Open for stage 5:** "allow" with a real Claude Code; whether its own question can be answered in the terminal while the notch shows it, which its documentation doesn't say; and finding its window in Windows Terminal and VS Code.
 
-Both came together on 27 December 2026: the page for Claude Code has its button beside the others at the top, and a request brings the hidden notch out. Unit tests, hidden windows and pictures pass. **`test-notch` hasn't run on the combined version yet.**
+Both came together on 27 December 2026: the page for Claude Code has its button beside the others at the top, and a request brings the hidden notch out. Unit tests, hidden windows and pictures pass.
+
+**Added on 27 December 2026** at your request: a click on what is playing goes to its window or tab, and a cross hides the notch (N7). A test chooses tabs in Edge, Chrome and Brave on a desktop that nobody sees. `test-notch` passed 56 of 57 checks on the `fast` build, among them all the new ones and the page for Claude Code on the combined version. The other one was a mistake of the test: it expected the copied texts where the notch opens on the running timer. It is corrected, but hasn't run again. **Open:** going to a player hasn't been tried on the real desktop, nor with Firefox, Spotify or a second virtual desktop.
 
 **Open for stage 3:** the menu of a copied text, and a timer that ends while the PC sleeps. The test for noticing copies runs on a hidden clipboard of its own, so it never touches the user's. Pinned texts are gone after exiting, because nothing copied is stored; whether they should stay is up to you.
 

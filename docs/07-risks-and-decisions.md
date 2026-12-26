@@ -170,5 +170,8 @@ Questions 2 and 4 were about selling and are gone.
 | 2026-12-26 | We change Claude Code's settings file only when the user connects or disconnects it, or when our program has moved | It belongs to another program, and also decides what Claude Code may do | Proposed |
 | 2026-12-26 | Allow only for what shows whole, only once, and only after 0.7 seconds in sight. Changes to files can be allowed without seeing the text, and the page says so | What a click allows can't be undone. A lasting permission belongs in Claude Code | Proposed |
 | 2026-12-26 | Use `serde_json` | Editing someone else's settings file needs a complete JSON library that keeps the order. It is under the MIT licence | Proposed |
+| 2026-12-27 | A click on what is playing in the notch goes to its window, and in a browser to its tab | You asked for it. The tab is found by its name through UI Automation, only after the click | Agreed. Tested with tabs in Edge, Chrome and Brave |
+| 2026-12-27 | A cross hides the notch until the pointer rests at the top edge. Then it stays | You asked for it. Hiding again by itself would need another way to bring it back for good | Agreed, staying proposed |
+| 2026-12-27 | It stays hidden while the same app plays, not only for one title | With the next video or song it would be in the way again | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

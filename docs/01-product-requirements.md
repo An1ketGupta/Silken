@@ -80,6 +80,7 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | N4 | Clipboard history with search and pins, off until the user turns it on, and a focus timer with a stopwatch | Should |
 | N5 | Receive files from a phone over Wi-Fi with a QR code. Left out at your request on 26 December 2026 | Could |
 | N6 | Show when Claude Code waits or is done, and allow or deny what it asks for. Only once the user has connected it | Should |
+| N7 | A click on what is playing goes to its window or browser tab. A cross hides the notch while it plays, and the pointer at the top edge brings it back | Should |
 
 ### Launcher
 

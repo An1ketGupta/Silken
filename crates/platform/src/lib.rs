@@ -20,6 +20,7 @@ pub mod notes;
 pub mod notice;
 pub mod paired;
 pub mod picture;
+pub mod player;
 pub mod radio;
 pub mod shell;
 pub mod shots;

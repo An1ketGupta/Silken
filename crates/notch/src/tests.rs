@@ -83,6 +83,38 @@ fn it_hides_until_something_happens(g: &Gfx, control: WinId) {
     assert_eq!(n.stage.shown, Some(Shown::Away));
     assert_eq!(says(&mut n, Some(true)), Shown::Closed);
     assert_eq!(says(&mut n, None), Shown::Away, "the player was closed");
+    // The cross sends it away until something else plays, and for the next song of the same app, too.
+    let other = |n: &mut Notch, app: &str, title: &str| {
+        let media = laptop().media.map(|m| Media { app: app.into(), title: title.into(), ..m });
+        n.handle(&Event::Status(Status { media, ..laptop() })).unwrap();
+        n.stage.shown.unwrap()
+    };
+    let hide = |n: &mut Notch| { n.press(Part::Open).unwrap(); assert_eq!(n.stage.shown, Some(Shown::Music)); n.press(Part::Hide).unwrap(); n.stage.shown.unwrap() };
+    assert_eq!(says(&mut n, Some(true)), Shown::Closed);
+    assert_eq!((hide(&mut n), high(&n)), (Shown::Away, FEELER));
+    assert_eq!((other(&mut n, "Chrome", "Another"), says(&mut n, Some(false)), says(&mut n, Some(true))), (Shown::Away, Shown::Away, Shown::Away));
+    n.say(News::Charging(50)).unwrap();
+    assert_eq!(n.stage.shown, Some(Shown::Away), "nothing that can wait");
+    n.forget();
+    n.show().unwrap();
+    assert_eq!(n.stage.shown, Some(Shown::Away), "after an app in full screen");
+    assert_eq!(other(&mut n, "Spotify", "Another"), Shown::Closed, "another app");
+    // Between two videos there is nothing for a moment.
+    says(&mut n, Some(true));
+    hide(&mut n);
+    assert_eq!((says(&mut n, None), says(&mut n, Some(true))), (Shown::Away, Shown::Away));
+    n.handle(&Event::Timer(TIMER_BACK)).unwrap();
+    assert_eq!(says(&mut n, Some(true)), Shown::Away);
+    says(&mut n, None);
+    n.handle(&Event::Timer(TIMER_BACK)).unwrap();
+    assert_eq!(says(&mut n, Some(true)), Shown::Closed);
+    // The pointer at the edge brings it back, and then it stays.
+    hide(&mut n);
+    n.handle(&Event::Move { win: n.stage.input.id(), x: 60, y: 0 }).unwrap();
+    n.handle(&Event::Timer(TIMER_MIND)).unwrap();
+    assert_eq!(n.stage.shown, Some(Shown::Music));
+    n.think(Mind::close).unwrap();
+    assert_eq!((n.stage.shown, says(&mut n, None)), (Some(Shown::Closed), Shown::Away));
     // Copied texts and waiting files don't bring it out, but a time that runs does.
     n.clips.add("Text".into(), 0);
     n.show().unwrap();
