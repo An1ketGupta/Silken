@@ -118,6 +118,7 @@ When screen space is reserved or released, Windows freezes every window for abou
 
 - Memory still grows by about 0.1 MB each time Settings is opened, over 15 openings on the release build (`tools\leak-settings.ps1`): 0.08 MB with everything on, 0.13 without the Control Center and 0.13 without the dock. So the Control Center is not the cause
 - Switching Wi-Fi. Only its current state was checked
+- Joining and leaving a network, a wrong password, and pairing or connecting a Bluetooth device (added on 26 December). Reading both lists works on the development PC
 - The `radios` capability inside a package, and Narrator
 
 **M5** is built and in `main`. `test-overview` passed all 23 checks on 25 December 2026, with 20 windows on two pretend monitors, on the `fast` build. An earlier run that day showed 13 windows shrunk to 34 pixels wide on the narrow monitor, which is fixed: they are now 180 pixels wide.

@@ -7,6 +7,7 @@ pub mod edit;
 pub mod fullscreen;
 pub mod layout;
 pub mod licence;
+pub mod nearby;
 pub mod overview;
 pub mod pages;
 pub mod panel;

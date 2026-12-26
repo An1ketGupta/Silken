@@ -15,5 +15,5 @@
       </Extensions>
     </Application>
   </Applications>
-  <Capabilities><rescap:Capability Name="runFullTrust" /><DeviceCapability Name="radios" /></Capabilities>
+  <Capabilities><rescap:Capability Name="runFullTrust" /><DeviceCapability Name="bluetooth" /><DeviceCapability Name="radios" /><DeviceCapability Name="wiFiControl" /></Capabilities>
 </Package>

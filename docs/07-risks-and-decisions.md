@@ -36,7 +36,7 @@
 | 2026-12-24 | Windows 11 only | Consistent visuals and less testing | Agreed |
 | 2026-12-24 | Build everything in milestones; first sale after dock, bar and launcher | Your choice | Replaced by the row below |
 | 2026-12-24 | First sale also includes Control Center and window overview | Muelle already offers a dock, bar and search for free | Agreed |
-| 2026-12-24 | Offer to auto-hide the taskbar, and restore it on exit | Your choice | Agreed |
+| 2026-12-24 | Offer to auto-hide the taskbar, and restore it on exit | Your choice | Agreed. It also stays away from the pointer since 26 December |
 | 2026-12-24 | Inspired by macOS, with its own identity | Safer to sell | Agreed |
 | 2026-12-24 | Core customisation only | Keeps it polished and small | Agreed |
 | 2026-12-24 | Opt-in crash reports, no usage analytics | Your choice | Agreed |
@@ -63,7 +63,7 @@
 | 2026-12-24 | The user picks the web search engine: Google (default), Bing or DuckDuckGo | Windows has no supported way to ask which one the browser uses | Proposed |
 | 2026-12-24 | Settings is an ordinary window, and starting the program again opens it | Works with Alt+Tab and Narrator like any app, and is a way in if the dock and bar are off | Proposed |
 | 2026-12-24 | Pieces only redraw and ask for screen space when something they use changed | Each request freezes all windows for half a second, which would make Settings unpleasant | Proposed |
-| 2026-12-24 | The network, volume and battery items open the Control Center; its arrows and links lead to the Windows pages they used to open | Requirement B4, without losing the way to Windows' own pages | Proposed |
+| 2026-12-24 | The network, volume and battery items open the Control Center; its arrows and links lead to the Windows pages they used to open | Requirement B4, without losing the way to Windows' own pages | Replaced for Wi-Fi and Bluetooth on 26 December |
 | 2026-12-24 | Never show a switch or slider value until Windows confirms it, except for up to 0.7 seconds after the user moves a slider | Windows can report success for a brightness change it then loses | Proposed |
 | 2026-12-24 | Focus opens `ms-settings:quiethours` | It is the documented link; Microsoft lists none for the newer Focus page | Proposed |
 | 2026-12-24 | `Ctrl+Alt+C` opens the Control Center | Matches `Ctrl+Alt+D` and `Ctrl+Alt+B`, and works without the bar | Proposed |
@@ -98,5 +98,12 @@
 | 2026-12-25 | No efficiency mode for background work | It uses 0.9 s of processor time per start, then nothing | Confirmed by measurement |
 | 2026-12-25 | The look of M7 is approved: the Tide theme in light and dark | Your choice | Agreed |
 | 2026-12-25 | The app is called Skerry for now | You want one real word, and will choose the final name later. It is one line in `product.toml` | Agreed, temporary |
+| 2026-12-26 | While our setting hides the taskbar, an invisible strip of 2 px covers the bottom edge | You want the taskbar to stay away. The strip only keeps the pointer from it: the Windows key still shows it, and nothing is left behind after a crash. Hiding its window by force stays forbidden | Agreed. Passed test-edge.ps1 on 26 December |
+| 2026-12-26 | Wi-Fi networks and Bluetooth devices are listed inside the Control Center | You asked for it. Windows has supported functions for both | Agreed |
+| 2026-12-26 | Use the WLAN functions of Windows, not `Windows.Devices.WiFi` | They tell us which networks are saved and why a connection failed, and a wrong password can be undone | Proposed |
+| 2026-12-26 | Look around only while a list is open, once, on a thread that ends with it | Searching uses the radio, and Windows shows it as use of the location | Proposed |
+| 2026-12-26 | Only headphones and speakers get a connect button | Windows has no supported way to connect other paired devices. They connect by themselves when used | Proposed |
+| 2026-12-26 | Company networks (802.1X), WEP and hidden networks are left to Windows | They need certificates, accounts or typing a name. Rare at home | Proposed |
+| 2026-12-26 | Alt+Tab stays with Windows | It refuses to give that shortcut to an app, and we don't use keyboard hooks | Confirmed by test |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

@@ -74,6 +74,15 @@ try {
     Check 'and the panel agrees' (Wait-For { (Switched 'Bluetooth,*') -eq $bt0 } 3000)
   }
 
+  # The lists are only read. Nothing is joined, paired or disconnected, and no names are printed.
+  foreach ($l in @(@('Wi-Fi networks', 'More Wi-Fi settings*', '*signal*'), @('Bluetooth devices', 'More Bluetooth settings*', '*, *onnect*'))) {
+    if (-not (Find $l[0])) { "SKIPPED $($l[0]): not on this PC"; continue }
+    Click-On (Find $l[0]); Check "$($l[0]) open inside the panel" (Wait-For { (Find $l[1]) -and (Find 'Back') -and -not (Find 'Focus*') })
+    $some = Wait-For { Find $l[2] } 5000; "     $(@(Panel | Where-Object Name -like $l[2]).Count) listed, the first after $took ms"
+    [Desk]::Shot(1200, 0, 720, 560, "$Root\scratch\control-$($l[0] -replace '\W').png")
+    [Desk]::Keys(0x1B); Check "Esc goes back from $($l[0])" (Wait-For { Find 'Focus*' })
+  }
+
   Click-On (Find 'Volume*' 'Top bar'); Check 'clicking the bar again closes it' (Wait-For { -not (Find 'Focus*') })
   [Desk]::Keys(0x11, 0x12, 0x43); Check 'Ctrl+Alt+C opens it' (Wait-For { Find 'Focus*' })
   $first = $AE::FocusedElement.Current.Name; [Desk]::Keys(0x09); Start-Sleep -Milliseconds 150; $second = $AE::FocusedElement.Current.Name

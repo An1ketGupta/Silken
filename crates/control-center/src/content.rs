@@ -2,11 +2,12 @@
 use platform::access::{Role, State};
 use platform::radio::Radio;
 use platform::status::{Cover, Network, Status};
+use shell_core::edit::Line;
 use std::sync::Arc;
 
 pub const WIDTH: f32 = 360.;
-const PAD: f32 = 12.;
-const GAP: f32 = 8.;
+pub const PAD: f32 = 12.;
+pub const GAP: f32 = 8.;
 const TILE: f32 = 58.;
 const ROW: f32 = 44.;
 const MEDIA: f32 = 76.;
@@ -15,7 +16,7 @@ pub const CAP: f32 = 42.;
 /// Beside a slider: its number.
 pub const NUMBER: f32 = 40.;
 const FOOT: f32 = 30.;
-/// Width of the small arrow that opens the matching Windows page.
+/// Width of the small arrow that opens the list or the matching Windows page.
 const MORE: f32 = 28.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +26,17 @@ pub enum Part {
     Wifi, Networks, Network, Bluetooth, Devices, Focus, NightLight,
     Brightness, Display, Mute, Volume, Sound,
     Track, Previous, Play, Next, Battery, Settings,
+    // On the lists of networks and devices. A row is counted from the first visible one.
+    Back, Title, Power, Note, Field, Reveal, Act, No, Allow, Windows, Row(u8),
+}
+
+impl Part {
+    /// For assistive tools.
+    pub fn id(self) -> u64 {
+        use Part::*;
+        const ALL: [Part; 28] = [None, Wifi, Networks, Network, Bluetooth, Devices, Focus, NightLight, Brightness, Display, Mute, Volume, Sound, Track, Previous, Play, Next, Battery, Settings, Back, Title, Power, Note, Field, Reveal, Act, No, Allow];
+        match self { Row(i) => 100 + i as u64, Windows => 99, p => ALL.iter().position(|a| *a == p).unwrap_or(0) as u64 }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -41,6 +53,19 @@ pub enum Look {
     Slider(u8),
     Track { title: String, artist: String },
     Link { icon: &'static str, text: String },
+    Title(&'static str),
+    Switch(bool),
+    /// A network or device. `still` ones can be read, but not pressed.
+    Row { icon: &'static str, name: String, detail: &'static str, locked: bool, on: bool, still: bool },
+    Button { text: &'static str, main: bool },
+    /// The text is already dots if it is a password.
+    Field { line: Line, hint: &'static str, typing: bool, secret: bool },
+    /// Several lines in the middle.
+    Note(String),
+    /// One line.
+    Says(String),
+    /// How far a list is scrolled.
+    Bar,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -56,14 +81,14 @@ pub struct Item {
 }
 
 impl Item {
-    fn new(part: Part, area: [f32; 4], look: Look, label: impl Into<String>) -> Self { Self { part, area, look, label: label.into(), state: State::None, disabled: false } }
-    fn state(mut self, s: State) -> Self { self.state = s; self }
-    fn disabled(mut self, yes: bool) -> Self { self.disabled = yes; self }
+    pub fn new(part: Part, area: [f32; 4], look: Look, label: impl Into<String>) -> Self { Self { part, area, look, label: label.into(), state: State::None, disabled: false } }
+    pub fn state(mut self, s: State) -> Self { self.state = s; self }
+    pub fn disabled(mut self, yes: bool) -> Self { self.disabled = yes; self }
     pub fn role(&self) -> Role {
-        match (&self.look, &self.state) { (_, State::On(_)) => Role::Switch, (Look::Slider(_), _) => Role::Slider, (Look::Track { .. }, _) => Role::Label, _ => Role::Button }
+        match (&self.look, &self.state) { (_, State::On(_)) => Role::Switch, (Look::Slider(_), _) => Role::Slider, (Look::Field { secret, .. }, _) => if *secret { Role::PasswordInput } else { Role::TextInput }, (Look::Track { .. } | Look::Title(_) | Look::Note(_) | Look::Says(_) | Look::Row { still: true, .. }, _) => Role::Label, _ => Role::Button }
     }
     /// Can be pressed, dragged or reached with the keyboard.
-    pub fn active(&self) -> bool { !matches!(self.part, Part::None | Part::Track) && !self.disabled }
+    pub fn active(&self) -> bool { !matches!(self.part, Part::None | Part::Track | Part::Title | Part::Note) && !matches!(self.look, Look::Row { still: true, .. }) && !self.disabled }
     pub fn contains(&self, x: f32, y: f32) -> bool {
         let [l, t, w, h] = self.area;
         // Beside the track is a number. Clicking it must not jump to full volume.
@@ -110,7 +135,7 @@ pub fn layout(s: &Status, held: Held) -> (Vec<Item>, f32) {
     match s.wifi {
         Some(r) => {
             let on = match s.network { Network::Wifi { .. } => "Connected", Network::Wired => "On", Network::Offline => "Not connected" };
-            tiles.push(switch(Part::Wifi, "\u{E701}", "Wi-Fi", r, radio(r, on), (Part::Networks, "Choose a Wi-Fi network")));
+            tiles.push(switch(Part::Wifi, "\u{E701}", "Wi-Fi", r, radio(r, on), (Part::Networks, "Wi-Fi networks")));
         }
         None => {
             let detail = if s.network == Network::Offline { "Not connected" } else { "Connected" };
@@ -118,7 +143,7 @@ pub fn layout(s: &Status, held: Held) -> (Vec<Item>, f32) {
         }
     }
     if let Some(r) = s.bluetooth {
-        tiles.push(switch(Part::Bluetooth, "\u{E702}", "Bluetooth", r, radio(r, "On"), (Part::Devices, "Bluetooth devices, in Windows settings")));
+        tiles.push(switch(Part::Bluetooth, "\u{E702}", "Bluetooth", r, radio(r, "On"), (Part::Devices, "Bluetooth devices")));
     }
     for (part, icon, name) in [(Part::Focus, "\u{E708}", "Focus"), (Part::NightLight, "\u{E793}", "Night light")] {
         tiles.push((tile(part, icon, name, "Open settings".into(), false, format!("{name}, opens Windows settings")), None));

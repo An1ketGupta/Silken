@@ -10,7 +10,8 @@ A desktop layer for Windows 11 in native Rust. Requirements, design, limits and 
 | Quick build for trying things | `cargo build --profile fast` |
 | Run | `target\release\shell-layer.exe` |
 | Stop, and restore the desktop | `target\release\shell-layer.exe --quit` |
-| Desktop tests | `tools\test-dock.ps1`, `test-bar.ps1`, `test-looks.ps1`, `test-safety.ps1`, `test-status.ps1`, `test-extras.ps1`, `test-media.ps1`, `test-launcher.ps1`, `test-settings.ps1`, `test-panel.ps1`, `test-overview.ps1`, `test-wallpaper.ps1` (changes the wallpaper for a few seconds), `test-taskbar.ps1` (moves the Windows taskbar and puts it back), `test-control.ps1` (`-Bluetooth` also switches Bluetooth) |
+| Desktop tests | `tools\test-dock.ps1`, `test-bar.ps1`, `test-looks.ps1`, `test-safety.ps1`, `test-status.ps1`, `test-extras.ps1`, `test-media.ps1`, `test-launcher.ps1`, `test-settings.ps1`, `test-panel.ps1`, `test-overview.ps1`, `test-wallpaper.ps1` (changes the wallpaper for a few seconds), `test-taskbar.ps1` (moves the Windows taskbar and puts it back), `test-control.ps1` (`-Bluetooth` also switches Bluetooth), `test-edge.ps1` (the hidden taskbar stays away) |
+| Reads the Wi-Fi networks and Bluetooth devices around, prints no names | `cargo test -p platform nearby_live -- --ignored --nocapture` |
 | Radios, brightness and volume without the desktop; moves the last two by 1% and back | `cargo test -p platform live -- --ignored --nocapture` |
 | Trial, licence, crash reports and their windows, with a pretend shop (half a minute; shows windows, but doesn't use the mouse) | `tools\test-licence.ps1` |
 | Desktop tests from an installed package (needs Developer Mode) | `tools\test-package.ps1` |

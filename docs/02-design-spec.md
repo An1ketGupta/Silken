@@ -108,10 +108,15 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 
 - **Opens** below the top bar at the right, from the network, volume or battery item, or with `Ctrl+Alt+C`. The same click, Esc or a click elsewhere closes it.
 - **Width:** 360 px. The mockup's 336 px was too narrow for "Not connected" beside the arrow.
-- **Tiles:** Wi-Fi and Bluetooth are switches, with an arrow that opens the matching Windows page. Focus and Night light only open Windows settings. Without Wi-Fi hardware, a Network link takes its place.
+- **Tiles:** Wi-Fi and Bluetooth are switches, with an arrow that opens the list of networks or devices. Focus and Night light only open Windows settings. Without Wi-Fi hardware, a Network link takes its place.
 - **Sliders:** brightness, on laptop screens only, and volume. The speaker icon mutes. Arrow keys and the wheel move a slider by 2%.
 - **Media:** cover, title, artist, previous, play or pause, and next, when something is playing.
 - **Footer:** battery and all Windows settings.
+- **Lists:** take the panel's place, with a way back, the switch, and a link to the Windows page. The height never changes while things are found, and nothing found earlier moves, so a click can't hit something else.
+- **A network:** a saved one connects at once. A new one opens its row for the password, or for Connect if it has none. A connected one opens its row for Disconnect. A wrong password can be corrected, and isn't kept.
+- **A device:** a new one pairs at once, and its row opens if it has a question, such as a number to compare. Paired headphones connect. Other paired devices can only be read, because they connect by themselves.
+- **Passwords** are shown as dots, can be made visible, and then copied. Assistive tools are given the dots.
+- **Esc** closes the open row, then the list, then the panel.
 - **Turning it off** is in Settings, under General. The three bar items then open the Windows controls.
 - A switch shows what Windows reports, never what the click hoped for. While a radio is changing, it says "Turning on" or "Turning off".
 
@@ -141,7 +146,7 @@ While a shortcut is being recorded, our own shortcuts are let go so they can be 
 1. Welcome, with a live dock already visible.
 2. Choose light or dark, an accent, and whether to use our wallpaper. It is off unless chosen.
 3. Choose which pieces to turn on.
-4. "Set the Windows taskbar to auto-hide?" with **Yes** and **Keep it visible**, and a note that exiting restores it.
+4. "Hide the Windows taskbar?" with **Yes** and **Keep it visible**, and a note that exiting restores it.
 5. Choose the launcher shortcut.
 6. Ask whether to start with Windows.
 

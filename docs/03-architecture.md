@@ -83,6 +83,9 @@ Magnified icons need empty space above the dock, and that space must not swallow
 | Network status | Network List Manager | Sends change events |
 | Now playing | `GlobalSystemMediaTransportControlsSessionManager` | Check the package capability |
 | Wi-Fi and Bluetooth switches | `Windows.Devices.Radios` | Sends change events. Needs the `radios` package capability |
+| List and join Wi-Fi networks | WLAN functions such as `WlanGetAvailableNetworkList` and `WlanSetProfile` | Windows first asks the user whether we may use the location. Sends change events |
+| List and pair Bluetooth devices | `DeviceWatcher` for association endpoints, `DeviceInformationCustomPairing` | Many devices show up twice, once for each kind of Bluetooth |
+| Connect paired headphones | `KSPROPERTY_ONESHOT_RECONNECT` through `IKsControl` | Only for sound. Says that it tried, not that it worked, so we wait for the device's own report |
 | Laptop brightness | WMI brightness methods | Sends change events. Laptop screens only; external monitors are out of scope. A change made about 15 ms after another can be lost although Windows reports success, so we read it back and repeat it |
 | Fullscreen detection | AppBar notifications and foreground window size | Test with games |
 | Accessibility | UI Automation through the AccessKit crate | **(prove in M0)** |
@@ -98,7 +101,12 @@ Store policy 10.2.8 requires supported methods, and the user's consent, for chan
 
 ### Taskbar and dock on the same edge (proven in M0)
 
-An auto-hidden taskbar appears when the pointer touches its screen edge, so it can slide over a dock at the bottom. Extending the input window to the screen edge prevents this. The taskbar still opens when the pointer touches the edge beside the dock.
+An auto-hidden taskbar appears when the pointer touches its screen edge, so it can slide over a dock at the bottom. Extending the input window to the screen edge prevents this. Along the whole edge, `shell::Guard` does the same with an invisible strip, but only if the user lets us hide the taskbar.
+
+- A hidden taskbar leaves 2 physical pixels on the screen, at any scaling, so the strip is that high.
+- Using the taskbar, for example with the Windows key, puts it in front of the strip. The strip goes back whenever another window comes to the front, to the place just in front of the taskbar. A dock that is in front, too, keeps its edge.
+- The taskbar can also end up in front of the dock. The strip then notices the pointer first and brings the dock forward, but not while the taskbar is open.
+- The strip is away while a fullscreen app is in front, and while the taskbar is at another edge.
 
 ### Taskbar at another edge (Windows 11 26H2)
 
