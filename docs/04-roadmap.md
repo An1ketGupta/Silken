@@ -125,6 +125,19 @@ On the desktop, `test-control` 22, `test-cards` 25 and `test-edge` 18 pass on th
 
 **Open after that:** the other desktop tests on the combined version. Joining a network, a wrong password, pairing, connecting headphones, and the package with its new permissions.
 
+### After the merge: everything together
+
+On 26 December 2026 the overview, the cards, the taskbar work and the notes of the long run came together in `main`. The desktop tests ran on the release build, in two parts:
+
+| Version | Tests | Result |
+|---|---|---|
+| `695901d` | `test-overview` 31, `test-dock` 29, `test-bar` 18, `test-panel` 15, `test-taskbar` 37 | All 130 checks pass. While the overview opened, 1.9% of the frames were late |
+| The same, with the trial and licence taken out | `test-settings` 38, `test-looks` 6, `test-status` 4, `test-extras` 12 of 14, `test-launcher` 25, `test-wallpaper` 7, `test-safety` 22, `test-media` 7 | 121 pass, 2 fail |
+
+The two failures are both about dropping a file on an icon, and no file was dropped: the test stalled for about two minutes, and its drag window had closed by then. What stalled isn't known. The test now refuses to drag without that window and says when listing our controls takes long.
+
+**Open:** `test-extras` again, for dropping files. Two more tries stopped after a few seconds, because the test took its own pointer for a person's before its first click. That is fixed, but not proven in a run yet. `test-control`, `test-cards` and `test-edge` last ran before the overview was merged. `test-dock` skipped the dock coming back, because a maximised window covered it.
+
 ### Earlier results
 
 | Measured on the release build | Result | Limit |

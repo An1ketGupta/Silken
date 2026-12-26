@@ -2,9 +2,12 @@
 . "$PSScriptRoot\desk.ps1"
 $data = "$Root\scratch\test-extras"; Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $data | Out-Null
 $script:fail = 0
-function Check($n, $ok, $d = '') { if ($ok) { "PASS $n" } else { $script:fail++; "FAIL $n $d" } }
+$script:last = 'start'
+function Check($n, $ok, $d = '') { $script:last = $n; if ($ok) { "PASS $n" } else { $script:fail++; "FAIL $n $d" } }
 function Wait-For([scriptblock]$t, [int]$ms = 5000) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.ElapsedMilliseconds -lt $ms) { if (& $t) { return $true }; Start-Sleep -Milliseconds 80 }; $false }
-function Find($like, $win = '*', $type = '*') { Get-Controls | Where-Object { $_.Name -like $like -and $_.Window -like $win -and $_.Type -like $type } | Select-Object -First 1 }
+# Listing our controls takes milliseconds. A stall outlives the windows this test opens, so say where the time went.
+function Listed { $w = [Diagnostics.Stopwatch]::StartNew(); $c = @(Get-Controls); if ($w.ElapsedMilliseconds -gt 2000) { Write-Host "NOTE: listing our controls took $($w.ElapsedMilliseconds) ms, after '$last'" }; $c }
+function Find($like, $win = '*', $type = '*') { Listed | Where-Object { $_.Name -like $like -and $_.Window -like $win -and $_.Type -like $type } | Select-Object -First 1 }
 # An icon's place once it has stopped moving. The dock re-centres when an app opens or closes.
 function Need($like) {
   $w = [Diagnostics.Stopwatch]::StartNew(); $x = $null; $since = 0
@@ -17,7 +20,8 @@ function Need($like) {
 }
 $script:at = @(960, 500)
 function Go($x, $y) { [Desk]::Glide($at[0], $at[1], $x, $y, 16); $script:at = @($x, $y); Start-Sleep -Milliseconds 150 }
-function Drag-To($x, $y) { Go 350 330; [Desk]::Button($true); Start-Sleep -Milliseconds 150; Go 380 420; Go $x $y; Start-Sleep -Milliseconds 300 }
+# Without the drag source, the button would go down in whatever window lies there.
+function Drag-To($x, $y) { if ($s.HasExited) { throw 'NOT FOUND: the drag source has closed. Only this test ends' }; Go 350 330; [Desk]::Button($true); Start-Sleep -Milliseconds 150; Go 380 420; Go $x $y; Start-Sleep -Milliseconds 300 }
 function Open-Script($s, $a) { Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\$s`" $a" -PassThru }
 
 # A program that shows what it was given, and a picture to give it.
@@ -62,7 +66,7 @@ try {
   Stop-Process -Id $w.Id
 
   # Dropping files
-  $s = Open-Script 'drag.ps1' "-File `"$file`""; $mine += $s
+  $s = Open-Script 'drag.ps1' "-File `"$file`" -Seconds 120"; $mine += $s
   Check 'drag source opens' (Wait-For { [Desk]::Front() -eq 'Drag source' } 8000)
   $i = Need 'Receiver*'; Drag-To $i.X $i.Y
   [Desk]::Shot(400, 780, 1120, 300, "$Root\scratch\drop.png"); [Desk]::Button($false)

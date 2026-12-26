@@ -34,16 +34,20 @@ public class Desk{
  [DllImport("user32.dll")]public static extern bool GetCursorPos(out P2 p);
  [DllImport("user32.dll")]public static extern bool GetLastInputInfo(ref LI i);
  public static double IdleSeconds(){var i=new LI();i.cb=8;GetLastInputInfo(ref i);return unchecked((uint)Environment.TickCount-i.t)/1000.0;}
- static int mx=-1,my=-1,px=-1,py=-1;public static int Slips=0;static bool stopped=false;static int ours=0;static bool begun=false;
+ static int mx=-1,my=-1,px=-1,py=-1,ax=-1,ay=-1;public static int Slips=0;static bool stopped=false;static int ours=0;static bool begun=false;
  // Our own clicks and keys count as input to Windows, so remember when they happened.
  static void Ours(){ours=Environment.TickCount;begun=true;}
- static bool Typed(){var i=new LI();i.cb=8;GetLastInputInfo(ref i);return begun&&unchecked((int)i.t-ours)>50;}
+ static uint Last(){var i=new LI();i.cb=8;GetLastInputInfo(ref i);return i.t;}static uint first=Last();
+ // Whether Windows has had input that isn't ours. Before our first click that means any at all since this file was loaded.
+ static bool Typed(){return begun?unchecked((int)Last()-ours)>50:Last()!=first;}
  // Once a person moves the mouse, nothing more is clicked, typed or moved.
  // Sometimes the pointer slips back to exactly our previous step by itself. Only then, and only if Windows has had no input but ours, it is put back.
- static bool PutBack(P2 p){if(stopped||!begun||px<0||p.x!=px||p.y!=py||Typed())return false;SetCursorPos(mx,my);System.Threading.Thread.Sleep(12);P2 q;GetCursorPos(out q);if(q.x!=mx||q.y!=my||Typed())return false;Slips++;return true;}
+ static bool PutBack(P2 p){if(stopped||px<0||p.x!=px||p.y!=py||Typed())return false;SetCursorPos(mx,my);System.Threading.Thread.Sleep(12);P2 q;GetCursorPos(out q);if(q.x!=mx||q.y!=my||Typed())return false;Slips++;return true;}
+ // Sometimes Windows still tells the step before, right after the pointer was moved. Only if it is exactly where we last sent it, and Windows has had no input but ours, was it us.
+ static bool Arrived(P2 p){if(stopped||ax<0||p.x!=ax||p.y!=ay||Typed())return false;mx=ax;my=ay;return true;}
  // The last input is measured before the button is released, because the release counts as input too.
- static void Mine(){Aware();P2 p;GetCursorPos(out p);bool moved=mx>=0&&(Math.Abs(p.x-mx)>3||Math.Abs(p.y-my)>3);if(stopped||(moved&&!PutBack(p))||Typed()){double idle=IdleSeconds(),own=unchecked(Environment.TickCount-ours)/1000.0;if(!stopped)mouse_event(4u,0,0,0,IntPtr.Zero);stopped=true;throw new Exception(string.Format("STOPPED: someone else used the mouse or keyboard (pointer expected {0},{1}, found {2},{3}, last input {4:0.00} s ago, the test's own {5})",mx,my,p.x,p.y,idle,begun?own.ToString("0.00")+" s ago":"none"));}}
- public static void Glide(int x0,int y0,int x,int y,int n){if(x<=0&&y<=0)throw new Exception("NOT FOUND: there is nothing to point at. Only this test ends");Mine();for(int i=1;i<=n;i++){if(i>1)Mine();SetCursorPos(x0+(x-x0)*i/n,y0+(y-y0)*i/n);P2 q;GetCursorPos(out q);px=mx;py=my;mx=q.x;my=q.y;System.Threading.Thread.Sleep(12);}}
+ static void Mine(){Aware();P2 p;GetCursorPos(out p);bool moved=mx>=0&&(Math.Abs(p.x-mx)>3||Math.Abs(p.y-my)>3);if(stopped||(moved&&!Arrived(p)&&!PutBack(p))||Typed()){double idle=IdleSeconds(),own=unchecked(Environment.TickCount-ours)/1000.0;if(!stopped)mouse_event(4u,0,0,0,IntPtr.Zero);stopped=true;throw new Exception(string.Format("STOPPED: someone else used the mouse or keyboard (pointer expected {0},{1}, found {2},{3}, last input {4:0.00} s ago, the test's own {5})",mx,my,p.x,p.y,idle,begun?own.ToString("0.00")+" s ago":"none"));}}
+ public static void Glide(int x0,int y0,int x,int y,int n){if(x<=0&&y<=0)throw new Exception("NOT FOUND: there is nothing to point at. Only this test ends");Mine();for(int i=1;i<=n;i++){if(i>1)Mine();ax=x0+(x-x0)*i/n;ay=y0+(y-y0)*i/n;SetCursorPos(ax,ay);P2 q;GetCursorPos(out q);px=mx;py=my;mx=q.x;my=q.y;System.Threading.Thread.Sleep(12);}}
  public static void Click(bool right){Mine();mouse_event(right?8u:2u,0,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(40);mouse_event(right?16u:4u,0,0,0,IntPtr.Zero);Ours();}
  public static void Button(bool down){if(down)Mine();mouse_event(down?2u:4u,0,0,0,IntPtr.Zero);Ours();}
  [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassNameW(IntPtr h,StringBuilder s,int n);
