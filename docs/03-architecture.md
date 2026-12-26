@@ -64,7 +64,7 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 
 Magnified icons need empty space above the dock, and that space must not swallow clicks meant for other apps. We use two windows: a larger **picture window** that ignores all input, and an invisible **input window** that covers only the dock and the icon under the pointer.
 
-The notch does the same. Its picture window always has the size of the largest page, so nothing has to be resized while the shape springs from one size to another, and its input window has the size of the shape. The bar's window reaches across the whole screen, so the notch comes to the front whenever the bar may have.
+The notch does the same. Its picture window always has the size of the largest page, so nothing has to be resized while the shape springs from one size to another, and its input window has the size of the shape. The bar does it, too. Its picture window reaches across the whole screen, so the notch comes to the front whenever the bar may have. Its input window exists only where a group is, up to the edge of the screen. If the bar hides itself, the strip described next stays part of it, so the pointer that brought the bar also keeps it.
 
 While the bar or the notch is hidden, its input window is a strip of 2 px along the edge of the screen. That one feels the pointer, so nothing has to watch where it is. The hidden notch lies over the bar's strip and tells `app` when the pointer is on it, and `app` tells the bar to come.
 

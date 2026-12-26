@@ -1,4 +1,8 @@
 //! The top bar: floating groups for the active app, what's playing, and status.
+//!
+//! Two windows share the work, as in the dock. The *picture* window reaches across the screen, shows everything and
+//! ignores input. The *input* window is invisible and exists only where a group is, so what lies between the groups,
+//! such as the tabs of a browser, takes its own clicks.
 #![forbid(unsafe_code)]
 mod content;
 
@@ -43,8 +47,9 @@ const OVER: f32 = 13.;
 const FEELER: i32 = 2;
 /// How long the pointer rests at the edge before the bar comes, in milliseconds. Passing by on the way to a tab isn't enough.
 const COME_AFTER: u32 = 180;
-/// How long the bar stays after the pointer left it, and when it has just started.
-const GO_AFTER: u32 = 400;
+/// How long the bar stays after the pointer left it, and when it has just started. Between the groups the pointer isn't
+/// on it, so this has to be enough to go from the middle of the edge to a group at its end.
+const GO_AFTER: u32 = 800;
 const FIRST: u32 = 2500;
 /// The buttons of a maximised window lie in the corner. There the bar stays away, so that throwing the pointer there still closes the window.
 const CORNER: f32 = 140.;
@@ -79,16 +84,21 @@ struct Group { side: Side, sheet: Sheet, picture: SpriteVisual, content: Vec<Con
 struct Strip {
     /// Must go before the window it belongs to.
     bar: AppBar,
-    surface: Surface,
+    input: Surface,
+    picture: Surface,
     scene: Scene,
     access: Access,
     monitor: Monitor,
     groups: Vec<Group>,
     buttons: Vec<Button>,
+    /// Where the groups take clicks: up to the edge of the screen, so throwing the pointer there works.
+    solid: Vec<Rect>,
     glow: SpriteVisual,
     lit: Option<usize>,
     pressed: Option<usize>,
     hidden: bool,
+    /// It hides itself while nobody uses it.
+    hides: bool,
     away: Away,
     /// The pointer is on it.
     inside: bool,
@@ -154,7 +164,7 @@ impl Bar {
         let first = self.strips.is_empty();
         self.strips.clear();
         let n = if self.set.bar.all_monitors { monitors.len() } else { 1 };
-        for m in monitors.iter().take(n) { self.strips.push(Strip::new(&self.g, &self.theme, *m)?) }
+        for m in monitors.iter().take(n) { self.strips.push(Strip::new(&self.g, &self.theme, *m, self.set.bar.hide)?) }
         for s in &mut self.strips {
             if self.set.bar.hide && away.contains(&s.monitor.rect) { s.away = Away::Yes; s.scene.root.SetIsVisible(false)? }
             s.place()
@@ -167,7 +177,7 @@ impl Bar {
     }
 
     /// Call after building, and after Explorer restarts, when Windows forgets reserved space.
-    pub fn reserve(&mut self) { for s in &mut self.strips { s.reserve(self.set.bar.hide) } }
+    pub fn reserve(&mut self) { for s in &mut self.strips { s.reserve() } }
 
     fn tick(&mut self) {
         let (text, wait) = clock();
@@ -206,7 +216,7 @@ impl Bar {
         for s in &mut self.strips {
             s.hidden = apps::fullscreen_on(s.monitor.rect);
             if s.hidden { s.inside = false }
-            s.surface.show(!s.hidden);
+            for w in [&s.picture, &s.input] { w.show(!s.hidden) }
         }
     }
 
@@ -282,13 +292,13 @@ impl Bar {
             Event::Hotkey(HOTKEY) if !self.strips.is_empty() => {
                 self.come(0)?;
                 let s = &mut self.strips[0];
-                s.surface.activate();
+                s.input.activate();
                 self.focus = Some(0);
                 return s.light(&self.g, &self.theme, Some(0), true);
             },
             _ => {}
         }
-        let Some(i) = self.strips.iter().position(|s| s.surface.id() == win) else { return Ok(()) };
+        let Some(i) = self.strips.iter().position(|s| s.input.id() == win) else { return Ok(()) };
         let s = &mut self.strips[i];
         // What is on a bar that nobody can see can't be meant.
         if s.away != Away::No {
@@ -413,10 +423,10 @@ impl Bar {
 }
 
 impl Strip {
-    fn new(g: &Gfx, t: &Theme, monitor: Monitor) -> Result<Self> {
-        let surface = Surface::new(Kind::Panel, "Top bar")?;
-        let access = Access::new(&surface);
-        let scene = g.scene(&surface)?;
+    fn new(g: &Gfx, t: &Theme, monitor: Monitor, hides: bool) -> Result<Self> {
+        let (picture, input) = (Surface::new(Kind::Picture, "Top bar picture")?, Surface::new(Kind::Input, "Top bar")?);
+        let access = Access::new(&input);
+        let scene = g.scene(&picture)?;
         let glow = g.comp.CreateSpriteVisual()?;
         glow.SetIsVisible(false)?;
         let mut groups = vec![];
@@ -430,23 +440,43 @@ impl Strip {
             groups.push(Group { side, sheet, picture, content: vec![], empty: true, left: 0., width: 0. });
         }
         scene.root.Children()?.InsertAtTop(&glow)?;
-        let bar = AppBar::new(&surface);
-        Ok(Self { bar, surface, scene, access, monitor, groups, buttons: vec![], glow, lit: None, pressed: None, hidden: false, away: Away::No, inside: false, corner: false })
+        let bar = AppBar::new(&input);
+        Ok(Self { bar, input, picture, scene, access, monitor, groups, buttons: vec![], solid: vec![], glow, lit: None, pressed: None, hidden: false, hides, away: Away::No, inside: false, corner: false })
     }
 
     /// One that hides itself takes no space, so apps get the whole screen.
-    fn reserve(&mut self, hides: bool) {
+    fn reserve(&mut self) {
         let (r, s) = (self.monitor.free, self.monitor.scale);
-        if hides { self.bar.listen() } else { self.bar.reserve(None, r, ((MARGIN + HEIGHT + LOW) * s).ceil() as i32) }
+        if self.hides { self.bar.listen() } else { self.bar.reserve(None, r, ((MARGIN + HEIGHT + LOW) * s).ceil() as i32) }
         // This comes a moment after starting, when the notch already lies in front of the bar. It has to stay there.
-        self.surface.resize(self.area());
+        self.picture.resize(self.whole());
+        self.fit();
     }
-    fn place(&self) { self.surface.place(self.area()) }
+    fn place(&self) {
+        self.picture.place(self.whole());
+        self.input.place(self.area());
+        self.region();
+    }
+    /// After the bar came or went. The picture keeps its size, and stays where it is.
+    fn fit(&self) {
+        self.input.resize(self.area());
+        self.region();
+    }
+    fn whole(&self) -> Rect { let r = self.monitor.free; Rect::new(r.left, r.top, r.right, r.top + self.high()) }
+    /// Around everything that may take input.
     fn area(&self) -> Rect {
         let (r, s) = (self.monitor.free, self.monitor.scale);
         if self.away == Away::Yes { return Rect::new(r.left, r.top, r.right - if self.corner { (CORNER * s) as i32 } else { 0 }, r.top + FEELER) }
-        Rect::new(r.left, r.top, r.right, r.top + self.high())
+        self.whole()
     }
+    /// The parts that do take input. All other clicks reach the window behind.
+    fn parts(&self) -> Vec<Rect> {
+        let edge = Rect::new(0, 0, self.area().width(), FEELER);
+        if self.away == Away::Yes { return vec![edge] }
+        // One that hides itself has to feel the pointer that brought it, or it would go and come again all the time.
+        self.solid.iter().copied().chain(self.hides.then_some(edge)).collect()
+    }
+    fn region(&self) { self.input.region(&self.parts()) }
     fn high(&self) -> i32 { ((MARGIN + HEIGHT + LOW) * self.monitor.scale).ceil() as i32 }
 
     fn go(&mut self, g: &Gfx, time: u32, animate: bool) -> Result<()> {
@@ -458,7 +488,7 @@ impl Strip {
         if self.away != Away::Leaving { return Ok(()) }
         self.away = Away::Yes;
         self.corner = apps::maximized_on(self.monitor.rect);
-        self.surface.resize(self.area());
+        self.fit();
         self.scene.root.SetIsVisible(false)
     }
     fn come(&mut self, g: &Gfx, time: u32, animate: bool) -> Result<()> {
@@ -466,12 +496,12 @@ impl Strip {
         // Built out of sight, it hasn't slid there yet.
         if self.away == Away::Yes { slide(&g.comp, &self.scene.root.cast()?, v3(0., -self.high() as f32), 0, false)? }
         self.away = Away::No;
-        self.surface.resize(self.area());
+        self.fit();
         self.scene.root.SetIsVisible(true)?;
         slide(&g.comp, &self.scene.root.cast()?, v3(0., 0.), time, animate)
     }
     fn in_corner(&self, x: i32) -> bool { x >= self.monitor.free.width() - (CORNER * self.monitor.scale) as i32 }
-    fn leave_corner(&mut self, on: bool) { if std::mem::replace(&mut self.corner, on) != on { self.surface.resize(self.area()) } }
+    fn leave_corner(&mut self, on: bool) { if std::mem::replace(&mut self.corner, on) != on { self.fit() } }
 
     fn at(&self, x: i32, y: i32) -> Option<usize> {
         let (x, y, s) = (x as f32, y as f32, self.monitor.scale);
@@ -513,7 +543,9 @@ impl Strip {
         let roomy = content::fits(l.left + l.width, (m.left, m.width), end + gap, gap);
         m.sheet.glass.root.SetIsVisible(roomy && !m.content.is_empty())?;
         self.buttons.clear();
-        for group in self.groups.iter().filter(|g| roomy || g.side != Side::Middle) {
+        self.solid.clear();
+        for group in self.groups.iter().filter(|g| !g.empty && (roomy || g.side != Side::Middle)) {
+            self.solid.push(Rect::new(group.left as i32, 0, (group.left + group.width).ceil() as i32, ((MARGIN + HEIGHT) * s).ceil() as i32));
             let mut x = group.left + EDGE * s;
             for c in &group.content {
                 let w = c.width(g, t.size.body * s, s);
@@ -521,6 +553,7 @@ impl Strip {
                 x += w;
             }
         }
+        self.region();
         // What was under the pointer may have moved.
         self.lit = None;
         self.glow.SetIsVisible(false)?;
@@ -617,8 +650,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bar-test-{}", std::process::id()));
         let screen = platform::shell::monitors()[0];
         let mut b = Bar::new(Rc::new(Gfx::new().unwrap()), Worker::start(&dir), Watch::start(), session.id(), t, Settings::default(), &[screen]).unwrap();
-        let win = b.strips[0].surface.id();
-        let high = |b: &Bar| b.strips[0].surface.area().height();
+        let win = b.strips[0].input.id();
+        let high = |b: &Bar| b.strips[0].input.area().height();
         let does = |b: &mut Bar, all: &[Event]| { for e in all { b.handle(e).unwrap() } b.strips[0].away };
         let (rests, leaves) = (|| Event::Move { win, x: 300, y: 0 }, || Event::Leave { win });
         let gone = [Event::Timer(TIMER_GO), Event::Timer(TIMER_GONE)];
@@ -641,6 +674,36 @@ mod tests {
         assert_eq!(does(&mut b, &gone), Away::No);
         b.keep(None);
         assert_eq!(does(&mut b, &gone), Away::Yes);
+    }
+
+    #[test]
+    fn between_its_groups_clicks_reach_the_app_behind() {
+        let Some(session) = platform::window::start().unwrap() else { println!("skipped: another copy is running"); return };
+        let t = Theme::new(&System { dark: true, accent: [0, 120, 212], transparency: false, animations: false, energy_saver: false, contrast: None, wall: None }, &Settings::default());
+        let dir = std::env::temp_dir().join(format!("bar-gap-test-{}", std::process::id()));
+        let screen = platform::shell::monitors()[0];
+        for hide in [true, false] {
+            let mut set = Settings::default();
+            set.bar.hide = hide;
+            let mut b = Bar::new(Rc::new(Gfx::new().unwrap()), Worker::start(&dir), Watch::start(), session.id(), t.clone(), set, &[screen]).unwrap();
+            let takes = |b: &Bar, x: i32, y: i32| b.strips[0].input.takes(x, y);
+            let s = &b.strips[0];
+            let (first, last) = (&s.groups[0], &s.groups[4]);
+            let y = ((MARGIN + HEIGHT / 2.) * screen.scale) as i32;
+            let (menu, clock) = ((first.left + first.width / 2.) as i32, (last.left + last.width / 2.) as i32);
+            let gap = (first.left + first.width) as i32 + 40;
+            assert!(takes(&b, menu, y) && takes(&b, clock, y), "the groups take clicks");
+            assert!(takes(&b, menu, 0), "also at the edge above them");
+            assert!(!takes(&b, gap, y), "between them is the app behind");
+            assert!(!takes(&b, menu, s.high() - 1), "the shadow takes nothing");
+            assert_eq!(takes(&b, gap, 0), hide, "only one that hides itself feels the edge");
+            if hide {
+                for e in [Event::Timer(TIMER_GO), Event::Timer(TIMER_GONE)] { b.handle(&e).unwrap() }
+                assert!(takes(&b, gap, 0) && !takes(&b, menu, y), "hidden, it only feels the edge");
+                b.come(0).unwrap();
+                assert!(takes(&b, menu, y) && !takes(&b, gap, y), "back again");
+            }
+        }
     }
 
     /// Draws the bar into `target/pictures`, without a window: cargo test -p bar pictures -- --ignored

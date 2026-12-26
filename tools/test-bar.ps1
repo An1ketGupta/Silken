@@ -1,6 +1,6 @@
 # Drives the real top bar. Takes over the mouse, and mutes then unmutes the sound once.
 . "$PSScriptRoot\desk.ps1"
-Add-Type -Name W -Namespace S -MemberDefinition '[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h,out RECT r);public struct RECT{public int l,t,r,b;}public static string Rect(IntPtr h){RECT r;GetWindowRect(h,out r);return r.l+","+r.t+","+r.r+","+r.b;}' -ErrorAction SilentlyContinue
+Add-Type -Name W -Namespace S -MemberDefinition '[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h,out RECT r);public struct RECT{public int l,t,r,b;}[DllImport("user32.dll")]static extern IntPtr WindowFromPoint(long p);[DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr h,out int p);public static int Owner(int x,int y){int p;GetWindowThreadProcessId(WindowFromPoint(((long)y<<32)|(uint)x),out p);return p;}public static string Rect(IntPtr h){RECT r;GetWindowRect(h,out r);return r.l+","+r.t+","+r.r+","+r.b;}' -ErrorAction SilentlyContinue
 $data = "$Root\scratch\test-bar"; Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
 $script:fail = 0
 function Check($n, $ok, $d = '') { if ($ok) { "PASS $n" } else { $script:fail++; "FAIL $n $d" } }
@@ -84,6 +84,9 @@ try {
   Check 'it stays while a card is open below it' ((High) -gt 30); [Desk]::Keys(0x1B)
   $m = Open-Window '-Titles Max -Maximized -Seconds 30'
   Check 'a maximised window gets the space' (Wait-For { [Desk]::Front() -eq 'Max' -and [int]([S.W]::Rect([Desk]::GetForegroundWindow()) -split ',')[1] -le [int]($work0 -split ',')[1] } 6000)
+  Go 700 0; [void](Wait-For { (High) -gt 30 } 1500); $c = Find 'Main menu'
+  Check 'between its groups clicks reach the window behind' ((High) -gt 30 -and [S.W]::Owner(700, $c.Y) -eq [Desk]::FrontPid() -and [S.W]::Owner($c.X, $c.Y) -eq $Shell.Id) "at the gap $([S.W]::Owner(700, $c.Y)), at the menu $([S.W]::Owner($c.X, $c.Y)), ours $($Shell.Id)"
+  Go 700 500; [void](Wait-For { (High) -le 4 } 3000)
   Go 1910 0; Start-Sleep -Milliseconds 700; Check 'its corner is left to its close button' ((High) -le 4) "$(High) px"
   [Desk]::Keys(0x11, 0x12, 0x42); Check 'Ctrl+Alt+B brings it' (Wait-For { (High) -gt 30 } 1500); [Desk]::Keys(0x1B)
 } finally { Stop-Shell; if ($m -and -not $m.HasExited) { Stop-Process -Id $m.Id -ErrorAction SilentlyContinue } }

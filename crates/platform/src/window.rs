@@ -302,6 +302,15 @@ impl Surface {
             SetWindowRgn(self.h, Some(all), false);
         }
     }
+    /// Whether the window exists at this place inside it, as limited by [`Self::region`].
+    pub fn takes(&self, x: i32, y: i32) -> bool {
+        unsafe {
+            let r = CreateRectRgn(0, 0, 0, 0);
+            let inside = if GetWindowRgn(self.h, r) == RGN_ERROR { let (w, h) = self.inside(); (0..w).contains(&x) && (0..h).contains(&y) } else { PtInRegion(r, x, y).as_bool() };
+            let _ = DeleteObject(r.into());
+            inside
+        }
+    }
 }
 impl Drop for Surface { fn drop(&mut self) { unsafe { let _ = DestroyWindow(self.h); } } }
 

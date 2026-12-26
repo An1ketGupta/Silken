@@ -84,7 +84,7 @@ Text over glass must keep a contrast of at least 4.5:1 on both a white and a bla
 | The launcher's list growing or shrinking | 200 ms |
 | Pressing a button or dock icon | It darkens or shrinks a little at once. An icon springs back |
 | The notch coming, going, opening, closing or saying something | A spring that swings a little past the new size. What is on it fades in on the way and grows along |
-| The top bar coming and going | A slide of 200 ms, after 0.18 seconds at the edge or 0.4 seconds without use |
+| The top bar coming and going | A slide of 200 ms, after 0.18 seconds at the edge or 0.8 seconds without use |
 | Closing the Control Center | 110 ms: it shrinks towards where it came from and fades, and never goes too far |
 | Dock auto-hide | 200 ms slide, after a 300 ms delay, or 800 ms while the taskbar is up |
 | Making way for the Windows taskbar | 200 ms up and 400 ms back, starting with the taskbar's first step |
@@ -114,6 +114,7 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 
 - **Hidden while nobody uses it,** so apps get the whole screen. It slides in when the pointer rests at the top edge for 0.18 seconds or clicks there, and with `Ctrl+Alt+B`. It stays while the pointer or the keyboard is on it, and while one of its menus or a card below it is open.
 - **Beside a maximised window's buttons,** the last 140 px of the edge don't bring it. Throwing the pointer into the corner still closes the window.
+- **Between its groups** clicks go to the app behind, such as the tabs of a browser. The bar then leaves, because the pointer isn't on it.
 - **As a choice it always stays.** Then it reserves its space, and maximised windows end below it.
 
 Separate groups, 8 px apart:
