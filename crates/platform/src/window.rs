@@ -13,7 +13,7 @@ pub(crate) const NOTICE: u32 = WM_APP + 2;
 const CLASS: PCWSTR = w!("ShellLayer.Surface");
 /// The name by which copies find each other. Test builds can have another with `SHELL_COPY`, so that tests with hidden
 /// windows also run while the user's copy does.
-fn ours(name: &str) -> HSTRING { match std::env::var("SHELL_COPY") { Ok(c) if cfg!(debug_assertions) => format!("{name}.{c}"), _ => name.into() }.into() }
+pub(crate) fn ours(name: &str) -> HSTRING { match std::env::var("SHELL_COPY") { Ok(c) if cfg!(debug_assertions) => format!("{name}.{c}"), _ => name.into() }.into() }
 const CONTROL: &str = "ShellLayer.Control";
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static QUIT: AtomicU32 = AtomicU32::new(0);

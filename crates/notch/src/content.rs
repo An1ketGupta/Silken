@@ -2,7 +2,8 @@
 use platform::access::{Role, State};
 use platform::gfx::{Font, Gfx};
 use platform::status::{Cover, Media};
-use shell_core::calendar::ago;
+use shell_core::agents::{Agents, Link, State as Doing};
+use shell_core::calendar::{ago, long_ago};
 use shell_core::clips::{Clips, preview};
 use shell_core::edit::Line;
 use shell_core::notch::News;
@@ -40,7 +41,7 @@ pub enum Part {
     /// The whole closed notch, or the edge where it is hidden.
     Open,
     /// The pages.
-    Music, Files, Clips, Timer,
+    Music, Files, Clips, Timer, Agents,
     /// A file, by its place among them.
     File(u8),
     /// All files at once.
@@ -56,12 +57,16 @@ pub enum Part {
     Focus, FocusReset, Minutes(u8), Shorter, Longer,
     /// The stopwatch.
     Watch, WatchReset,
+    /// Tells Claude Code about us. Then the answers to what it asks, and the window it runs in.
+    Connect, Allow, Deny, Show,
+    /// One of its sessions, by its place among them.
+    Session(u8),
     Seek, Previous, Play, Next, Shuffle, Sound, Repeat,
 }
-const SINGLE: [Part; 24] = [Part::Clips, Part::Timer, Part::Search, Part::TurnOn, Part::Focus, Part::FocusReset, Part::Shorter, Part::Longer, Part::Watch, Part::WatchReset, Part::Music, Part::Files, Part::All, Part::Clear, Part::Earlier, Part::Later, Part::Open, Part::Seek, Part::Previous, Part::Play, Part::Next, Part::Shuffle, Part::Sound, Part::Repeat];
+const SINGLE: [Part; 29] = [Part::Agents, Part::Connect, Part::Allow, Part::Deny, Part::Show, Part::Clips, Part::Timer, Part::Search, Part::TurnOn, Part::Focus, Part::FocusReset, Part::Shorter, Part::Longer, Part::Watch, Part::WatchReset, Part::Music, Part::Files, Part::All, Part::Clear, Part::Earlier, Part::Later, Part::Open, Part::Seek, Part::Previous, Part::Play, Part::Next, Part::Shuffle, Part::Sound, Part::Repeat];
 impl Part {
     /// For assistive tools.
-    pub fn id(self) -> u64 { match self { Self::Said(i) => 100 + i as u64, Self::File(i) => 200 + i as u64, Self::Minutes(i) => 500 + i as u64, Self::Clip(i) => 1000 + (i as u64).min(3999), Self::Pin(i) => 5000 + (i as u64).min(3999), _ => SINGLE.iter().position(|p| *p == self).map_or(0, |i| i as u64 + 1) } }
+    pub fn id(self) -> u64 { match self { Self::Said(i) => 100 + i as u64, Self::File(i) => 200 + i as u64, Self::Session(i) => 700 + i as u64, Self::Minutes(i) => 500 + i as u64, Self::Clip(i) => 1000 + (i as u64).min(3999), Self::Pin(i) => 5000 + (i as u64).min(3999), _ => SINGLE.iter().position(|p| *p == self).map_or(0, |i| i as u64 + 1) } }
 }
 
 /// Which of the theme's colours.
@@ -100,6 +105,10 @@ pub enum Look {
     Clip { text: String, ago: String, pinned: bool },
     /// A place for files, and whether some are being dragged over it.
     Drop { over: bool, icon: &'static str, title: &'static str, more: &'static str },
+    /// What Claude Code asks for, on a card.
+    Asked(String),
+    /// One of its sessions: its project, and what it does.
+    Session { name: String, says: String, ink: Ink },
     /// A sign and a few letters in the middle.
     Count { icon: &'static str, text: String, ink: Ink },
     /// Nothing to see, but it can be pressed.
@@ -150,18 +159,23 @@ fn named(m: &Media) -> String { if m.artist.is_empty() { m.title.clone() } else 
 /// What a running timer says on the closed notch: a few letters, the same in words, and whether it is moving.
 pub type Clock = Option<(String, String, bool)>;
 const WATCH: &str = "\u{E916}";
+const AGENT: &str = "\u{E99A}";
+const WAITS: &str = "Claude waits";
 
 fn whole(w: f32, h: f32, label: String) -> Item { Item { help: "Opens the notch", ..Item::new(Part::Open, [0., 0., w, h], Look::Area, label) } }
 
 /// The hidden notch. Nothing can be seen, but the edge of the screen can still be pressed.
 pub fn away(files: usize) -> Page { (vec![whole(AWAY, HIGH, match files { 0 => "Notch".into(), 1 => "Notch, 1 file".into(), n => format!("Notch, {n} files") })], AWAY, HIGH) }
 
-/// The closed notch with what is playing, or else with the time that runs. `room` is the most width that the bar leaves for it.
-pub fn closed(g: &Gfx, body: f32, media: Option<&Media>, time: &Clock, room: f32) -> Page {
+/// The closed notch with what is playing, or else with the time that runs. `waits` is how many things Claude Code waits for, and `room` the most width that the bar leaves for it.
+pub fn closed(g: &Gfx, body: f32, media: Option<&Media>, waits: usize, time: &Clock, room: f32) -> Page {
+    // Someone who waits matters more than the time.
+    let asked = (waits > 0).then(|| (WAITS.to_string(), "Claude Code waits for you".to_string(), true));
+    let (time, sign) = if asked.is_some() { (&asked, AGENT) } else { (time, WATCH) };
     let Some(m) = media else {
         let (text, said, runs) = time.clone().unwrap_or_default();
         let w = AWAY.min(room.max(60.));
-        return (vec![Item::plain([0., 0., w, HIGH], Look::Count { icon: WATCH, text, ink: if runs { Ink::Strong } else { Ink::Quiet } }), whole(w, HIGH, format!("Notch, {said}"))], w, HIGH);
+        return (vec![Item::plain([0., 0., w, HIGH], Look::Count { icon: sign, text, ink: if runs { Ink::Strong } else { Ink::Quiet } }), whole(w, HIGH, format!("Notch, {said}"))], w, HIGH);
     };
     const LEFT: f32 = 8.;
     const RIGHT: f32 = 14.;
@@ -190,6 +204,7 @@ pub fn closed(g: &Gfx, body: f32, media: Option<&Media>, time: &Clock, room: f32
 }
 
 const DRAG: &str = "Drag or click";
+const FINISHED: &str = "Claude is done";
 fn minutes(n: i64) -> String { format!("{n} minute{}", if n == 1 { "" } else { "s" }) }
 
 /// Something that just happened. `shot` is the picture of a new screenshot.
@@ -199,12 +214,14 @@ pub fn news(g: &Gfx, body: f32, n: &News, shot: Option<Arc<Thumb>>) -> Page {
         News::Low(p) => ("\u{E7BA}", Ink::Alert, "Battery low".into(), Look::Battery { percent: *p, ink: Ink::Alert }),
         News::Headphones(name) => ("\u{E7F6}", Ink::Accent, name.clone(), Look::Text { text: "Connected".into(), font: Font::Text, px: body, ink: Ink::Quiet, right: true }),
         News::Time(n) => (WATCH, Ink::Accent, "Time's up".into(), Look::Text { text: format!("{n} min"), font: Font::Text, px: body, ink: Ink::Quiet, right: true }),
+        News::Waits(p) => (AGENT, Ink::Accent, p.clone(), Look::Text { text: WAITS.into(), font: Font::Text, px: body, ink: Ink::Quiet, right: true }),
+        News::Finished(p) => (AGENT, Ink::Accent, p.clone(), Look::Text { text: FINISHED.into(), font: Font::Text, px: body, ink: Ink::Quiet, right: true }),
         News::Copied => ("\u{E73E}", Ink::Accent, "Copied".into(), Look::Area),
         News::Shot => ("", Ink::Accent, "Screenshot".into(), Look::Text { text: DRAG.into(), font: Font::Text, px: body, ink: Ink::Quiet, right: true }),
     };
-    let said = match n { News::Charging(p) => format!("Charging, {p}%"), News::Low(p) => format!("Battery low, {p}%"), News::Headphones(name) => format!("{name} connected"), News::Shot => "New screenshot".into(), News::Time(n) => format!("Time's up after {}", minutes(*n)), News::Copied => "Copied".into() };
+    let said = match n { News::Charging(p) => format!("Charging, {p}%"), News::Low(p) => format!("Battery low, {p}%"), News::Headphones(name) => format!("{name} connected"), News::Shot => "New screenshot".into(), News::Time(n) => format!("Time's up after {}", minutes(*n)), News::Copied => "Copied".into(), News::Waits(p) => format!("Claude Code waits for you in {p}"), News::Finished(p) => format!("Claude Code is done in {p}") };
     let name = (g.text_width(&what, Font::Bold, body) + 2.).min(190.);
-    let end = match n { News::Headphones(_) => g.text_width("Connected", Font::Text, body) + 2., News::Shot => g.text_width(DRAG, Font::Text, body) + 2., News::Copied => 1., News::Time(n) => g.text_width(&format!("{n} min"), Font::Text, body) + 2., _ => 74. };
+    let end = match n { News::Headphones(_) => g.text_width("Connected", Font::Text, body) + 2., News::Shot => g.text_width(DRAG, Font::Text, body) + 2., News::Copied => 1., News::Waits(_) => g.text_width(WAITS, Font::Text, body) + 2., News::Finished(_) => g.text_width(FINISHED, Font::Text, body) + 2., News::Time(n) => g.text_width(&format!("{n} min"), Font::Text, body) + 2., _ => 74. };
     let w = ((40. + name + 34. + end + 16.) / 2.).ceil().max(if *n == News::Copied { 62. } else { 118. }) * 2.;
     let v = vec![
         if *n == News::Shot { Item::plain([8., 7., 28., 24.], Look::Small(shot)) } else { Item::plain([12., (HIGH - 20.) / 2., 20., 20.], Look::Icon(icon, 15., ink)) },
@@ -249,7 +266,7 @@ fn below_tabs(mut v: Vec<Item>, [w, h]: [f32; 2], on: Part) -> Page {
     const TAB: [f32; 2] = [42., 28.];
     const GAP: f32 = 4.;
     for i in &mut v { i.area[1] += TOP }
-    let all = [(Part::Music, "\u{E8D6}", "Music"), (Part::Files, "\u{E8B7}", "Files"), (Part::Clips, "\u{E77F}", "Clipboard"), (Part::Timer, WATCH, "Timer")];
+    let all = [(Part::Music, "\u{E8D6}", "Music"), (Part::Files, "\u{E8B7}", "Files"), (Part::Clips, "\u{E77F}", "Clipboard"), (Part::Timer, WATCH, "Timer"), (Part::Agents, AGENT, "Claude Code")];
     let left = (w - all.len() as f32 * (TAB[0] + GAP) + GAP) / 2.;
     for (n, (part, icon, name)) in all.into_iter().enumerate() {
         v.insert(n, Item { state: State::Chosen(part == on), ..Item::new(part, [left + n as f32 * (TAB[0] + GAP), 9., TAB[0], TAB[1]], Look::Tab { icon, on: part == on }, name) });
@@ -411,6 +428,70 @@ impl Clocks<'_> {
     }
 }
 
+/// What Claude Code does, and what it waits for.
+pub struct Helpers<'a> {
+    pub agents: &'a Agents,
+    pub link: Link,
+    /// What is asked has been in sight for a moment, so a click is meant for it.
+    pub ready: bool,
+    /// Milliseconds since 1970.
+    pub now: i64,
+}
+/// The most sessions that are shown.
+const ROWS: usize = 4;
+/// What is asked, below the buttons for the pages, and the space around the text inside.
+const ASKED: [f32; 4] = [PAD, 44., BODY[0] - 2. * PAD, 80.];
+pub const ASKED_ROOM: [f32; 2] = [12., 8.];
+pub const ASKED_TEXT: f32 = 12.;
+/// All of it can be read, so it may be allowed.
+fn legible(g: &Gfx, text: &str) -> bool { g.fits(text, Font::Text, ASKED_TEXT, ASKED[2] - 2. * ASKED_ROOM[0], ASKED[3] - 2. * ASKED_ROOM[1]) }
+
+impl Helpers<'_> {
+    pub fn page(&self, g: &Gfx) -> Page {
+        const WIDE: f32 = BODY[0] - 2. * PAD;
+        let right = PAD + WIDE;
+        let empty = |title: &'static str, more: &'static str| below_tabs(vec![Item::new(Part::Said(0), [PAD, PAD, WIDE, BODY[1] - 2. * PAD], Look::Drop { over: false, icon: AGENT, title, more }, format!("{title}. {more}"))], BODY, Part::Agents);
+        if self.link != Link::On {
+            let title = "Know when Claude Code waits";
+            let wrong = matches!(self.link, Link::Failed | Link::Missing);
+            let (more, button) = if self.link == Link::Missing { ("Claude Code wasn't found on this PC. Use it once, then connect it here.", "Try again") }
+                else if self.link == Link::Failed { ("That didn't work. Claude Code's settings file can't be changed, or has something in it that isn't expected. It was left as it is.", "Try again") }
+                else { ("When it asks for permission, you can answer here instead of going to its window. Connecting adds hooks to Claude Code's settings file. You can take them out again in our settings. Nothing leaves this PC.", "Connect") };
+            return below_tabs(vec![
+                Item::new(Part::Said(0), [PAD, 20., WIDE, 26.], text(title, Font::Title, 17., Ink::Strong), title),
+                Item { state: if wrong { State::Live } else { State::None }, ..Item::new(Part::Said(1), [PAD, 50., 480., 56.], Look::Lines(more.into()), more) },
+                Item { help: "Adds hooks to Claude Code's settings file", ..Item::new(Part::Connect, [PAD, 118., 92., 30.], Look::Chip(button, true), button) },
+            ], BODY, Part::Agents);
+        }
+        let all = self.agents.waiting();
+        if let Some(w) = all.first() {
+            let (a, mut v) = (&w.ask, vec![]);
+            let who = if all.len() > 1 { format!("{}, 1 of {}", w.project, all.len()) } else { w.project.clone() };
+            v.push(Item { state: State::Live, ..Item::new(Part::Said(0), [PAD, 12., 330., 26.], text(&a.title, Font::Title, 16., Ink::Strong), a.title.clone()) });
+            v.push(Item::new(Part::Said(1), [right - 210., 12., 210., 26.], Look::Text { text: who.clone(), font: Font::Text, px: 12., ink: Ink::Quiet, right: true }, format!("In {who}")));
+            v.push(Item::new(Part::Said(2), ASKED, Look::Asked(a.text.clone()), if a.text.is_empty() { "No details".into() } else { a.text.clone() }));
+            let mut x = PAD;
+            let mut chip = |part, wide: f32, name, on, off, help| { v.push(Item { disabled: off, help, ..Item::new(part, [x, 132., wide, 28.], Look::Chip(name, on), name) }); x += wide + 8.; };
+            let whole = a.yes_or_no && a.whole && legible(g, &a.text);
+            if whole { chip(Part::Allow, 84., "Allow", true, !self.ready, "Only this once") }
+            if a.yes_or_no { chip(Part::Deny, 84., "Deny", false, !self.ready, "Claude Code asks what to do instead") }
+            if w.window != 0 { chip(Part::Show, 128., "Go to its window", false, false, "Answer there") }
+            let hint = if !a.yes_or_no { "Answer this in Claude Code." } else if !whole { "It can't all be shown here, so allow it in Claude Code." } else { "" };
+            if !hint.is_empty() { v.push(Item::new(Part::Said(3), [x + 4., 132., right - x - 4., 28.], text(hint, Font::Text, 12., Ink::Quiet), hint)) }
+            return below_tabs(v, BODY, Part::Agents);
+        }
+        let all = self.agents.sessions();
+        if all.is_empty() { return empty("Nothing is running", "Claude Code shows up here as soon as you send it something.") }
+        let v = all.iter().take(ROWS).enumerate().map(|(i, s)| {
+            let gone = (self.now - s.since) / 1000;
+            let (says, ink) = match s.state { Doing::Works => ("Working".to_string(), Ink::Quiet), Doing::Needs => ("Waits for you in its window".into(), Ink::Accent), Doing::Done => (format!("Done, {}", long_ago(gone).to_lowercase()), Ink::Strong) };
+            let label = format!("{}, {}", s.project, says);
+            Item { disabled: s.window == 0, help: "Goes to its window", ..Item::new(Part::Session(i as u8), [PAD, 14. + i as f32 * 36., WIDE, 32.], Look::Session { name: s.project.clone(), says, ink }, label) }
+        }).collect();
+        below_tabs(v, BODY, Part::Agents)
+    }
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -473,20 +554,47 @@ pub mod tests {
     fn it_follows_the_keyboard_from_left_to_right() {
         let s = laptop();
         let (v, ..) = music(s.media.as_ref(), None, 0);
-        assert_eq!(v.iter().filter(|i| i.active()).map(|i| i.part).collect::<Vec<_>>(), [Part::Music, Part::Files, Part::Clips, Part::Timer, Part::Previous, Part::Play, Part::Next, Part::Seek, Part::Shuffle, Part::Sound, Part::Repeat]);
+        assert_eq!(v.iter().filter(|i| i.active()).map(|i| i.part).collect::<Vec<_>>(), [Part::Music, Part::Files, Part::Clips, Part::Timer, Part::Agents, Part::Previous, Part::Play, Part::Next, Part::Seek, Part::Shuffle, Part::Sound, Part::Repeat]);
+    }
+    pub fn hook(event: &str, session: &str, folder: &str, tool: &str, input: &str) -> shell_core::agents::Said {
+        let s = shell_core::agents::read(&format!(r#"{{"session_id":"{session}","cwd":"C:/work/{folder}","hook_event_name":"{event}","tool_name":"{tool}","tool_input":{input}}}"#)).unwrap();
+        shell_core::agents::Said { window: 1, ..s }
+    }
+    /// Part of a test that has graphics.
+    pub fn only_what_shows_whole_can_be_allowed(g: &Gfx) {
+        let ask = |tool: &str, input: &str| { let mut a = Agents::default(); a.hear(1, hook("PermissionRequest", "a", "garden", tool, input), 0); a };
+        let page = |a: &Agents, ready| Helpers { agents: a, link: Link::On, ready, now: 0 }.page(g);
+        let can = |a: &Agents, p: Part| page(a, true).0.iter().any(|i| i.part == p && i.active());
+        let short = ask("Bash", r#"{"command":"npm test"}"#);
+        assert!(can(&short, Part::Allow) && can(&short, Part::Deny) && can(&short, Part::Show));
+        assert!(page(&short, false).0.iter().all(|i| !i.active() || !matches!(i.part, Part::Allow | Part::Deny)));
+        for long in [format!(r#"{{"command":"{}"}}"#, "echo one two three; ".repeat(40)), format!(r#"{{"command":"{}"}}"#, "x".repeat(900)), format!(r#"{{"command":"ls{}rm x"}}"#, r"\n;".repeat(9))] {
+            let a = ask("Bash", &long);
+            assert!(!can(&a, Part::Allow) && can(&a, Part::Deny), "{long}");
+        }
+        let plan = ask("ExitPlanMode", "{}");
+        assert!(!can(&plan, Part::Allow) && !can(&plan, Part::Deny) && can(&plan, Part::Show));
+        for a in [&short, &plan, &ask("Bash", &format!(r#"{{"command":"{}"}}"#, "x".repeat(900)))] { for ready in [false, true] { fits(page(a, ready)) } }
+        let mut many = Agents::default();
+        fits(page(&many, true));
+        for i in 0..7 { many.hear(i, hook(["UserPromptSubmit", "Stop", "Notification"][i as usize % 3], &i.to_string(), "garden", "", "0"), 0); }
+        assert_eq!(page(&many, true).0.iter().filter(|i| matches!(i.part, Part::Session(_))).count(), ROWS);
+        fits(page(&many, true));
+        for link in [Link::Off, Link::Missing, Link::Failed] { fits(Helpers { agents: &many, link, ready: true, now: 0 }.page(g)) }
     }
     /// Part of a test that has graphics.
     pub fn the_closed_notch_keeps_to_its_room(g: &Gfx) {
         let mut s = laptop();
         s.media.as_mut().unwrap().title = "A Very Long Title That Goes On And On Until The End".into();
-        for (room, time) in [1000., 300., 200., 120.].into_iter().flat_map(|r| [(r, None), (r, Some(("24 min".into(), "24 minutes left".into(), true)))]) {
-            let (v, w, h) = closed(g, 13., s.media.as_ref(), &time, room);
+        for (room, time, waits) in [1000., 300., 200., 120.].into_iter().flat_map(|r| [(r, None, 0), (r, Some(("24 min".into(), "24 minutes left".into(), true)), 0), (r, None, 2)]) {
+            let (v, w, h) = closed(g, 13., s.media.as_ref(), waits, &time, room);
             // The cover and the sign beside it are the least there can be.
             assert!(w <= room.max(86.) + 1. && h == HIGH, "{room}: {w}");
             assert!(v.iter().all(|i| i.area[0] >= 0. && i.area[0] + i.area[2] <= w + 0.01));
             assert_eq!(v.iter().filter(|i| i.active()).count(), 1);
         }
         let time = Some(("24 min".into(), "24 minutes left".into(), true));
-        assert_eq!(closed(g, 13., None, &time, 1000.).0[1].label, "Notch, 24 minutes left");
+        assert_eq!(closed(g, 13., None, 0, &time, 1000.).0[1].label, "Notch, 24 minutes left");
+        assert_eq!(closed(g, 13., None, 1, &time, 1000.).0[1].label, "Notch, Claude Code waits for you");
     }
 }

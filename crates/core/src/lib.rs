@@ -1,5 +1,6 @@
 //! Pure logic for the shell. No Windows calls, so everything here is unit-tested.
 #![forbid(unsafe_code)]
+pub mod agents;
 pub mod apps;
 pub mod attention;
 pub mod calc;

@@ -45,12 +45,12 @@ impl Mind {
 
 /// Something the notch says for a moment.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum News { Charging(u8), Low(u8), /** Headphones took over the sound. */ Headphones(String), /** A new screenshot, which can be dragged away at once. */ Shot, /** The focus timer of so many minutes ran out. */ Time(i64), /** The user picked a text, and it is on the clipboard now. */ Copied }
+pub enum News { Charging(u8), Low(u8), /** Headphones took over the sound. */ Headphones(String), /** A new screenshot, which can be dragged away at once. */ Shot, /** The focus timer of so many minutes ran out. */ Time(i64), /** The user picked a text, and it is on the clipboard now. */ Copied, /** Claude Code asks for something in this project. */ Waits(String), /** It is done after a long turn. */ Finished(String) }
 impl News {
     /// How long it stays.
-    pub fn time(&self) -> u32 { match self { News::Shot => NEWS + 2000, News::Time(_) => 10_000, News::Copied => 1500, _ => NEWS } }
+    pub fn time(&self) -> u32 { match self { News::Shot => NEWS + 2000, News::Time(_) | News::Waits(_) => 10_000, News::Finished(_) => NEWS + 2000, News::Copied => 1500, _ => NEWS } }
     /// The user asked for it, so it isn't one of those that can be turned off.
-    pub fn asked_for(&self) -> bool { matches!(self, News::Time(_) | News::Copied) }
+    pub fn asked_for(&self) -> bool { matches!(self, News::Time(_) | News::Copied | News::Waits(_) | News::Finished(_)) }
 }
 
 /// The battery is worth a word at these.

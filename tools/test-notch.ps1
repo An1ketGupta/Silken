@@ -2,6 +2,7 @@
 # Plays a silent track. Changes no other setting of Windows. Saves one small picture in the Screenshots folder and deletes it again.
 # Copies three short texts and puts the text back that was on the clipboard, with its formatting. With anything but text there, it skips that part.
 # Its focus timer ends after a minute, with a sound.
+# Connects a made-up Claude Code: its settings are in the test's own folder, and nothing it asks for is ever run.
 . "$PSScriptRoot\desk.ps1"
 $data = "$Root\scratch\test-notch"; Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $data | Out-Null
 $script:fail = 0
@@ -19,6 +20,15 @@ function Go($x, $y) { [Desk]::Glide($at[0], $at[1], $x, $y, 12); $script:at = @(
 function Click($like) { $c = Find $like; if ($c) { Go $c.X $c.Y; [Desk]::Click($false); Start-Sleep -Milliseconds 150 } else { "NOTE: no '$like' to click" } }
 function Shot($name) { Start-Sleep -Milliseconds 500; [Desk]::Shot(560, 0, 800, 540, "$Root\scratch\notch-$name.png") }
 $mid = [int]([Desk]::GetSystemMetrics(0) / 2); $low = @($mid, 760); <# Below the music card at 150%, too. #> $mine = @(); $kept = $null
+$env:CLAUDE_CONFIG_DIR = "$data\claude"; New-Item -ItemType Directory $env:CLAUDE_CONFIG_DIR | Out-Null
+$theirs = "$env:CLAUDE_CONFIG_DIR\settings.json"; [IO.File]::WriteAllText($theirs, '{ "model": "opus" }')
+# What Claude Code does when it asks for something. Its answer goes to a file.
+function Ask($n, $folder, $command) {
+  $say = @{ session_id = $folder; cwd = "C:\work\$folder"; hook_event_name = 'PermissionRequest'; tool_name = 'Bash'; tool_input = @{ command = $command } } | ConvertTo-Json -Compress
+  [IO.File]::WriteAllText("$data\ask$n.txt", $say)
+  $script:mine += Start-Process $Exe '--agent-hook' -RedirectStandardInput "$data\ask$n.txt" -RedirectStandardOutput "$data\answer$n.txt" -PassThru
+}
+function Answer($n) { Get-Content "$data\answer$n.txt" -Raw -ErrorAction SilentlyContinue }
 Start-Shell $data
 try {
   Go @low
@@ -95,6 +105,25 @@ try {
   }
   Click 'Music'; Go @low; [void](Wait-For { -not (Is-Open) } 1500)
 
+  # Claude Code.
+  Go $mid 4; Click 'Claude Code'; Check 'has a page for Claude Code' (Wait-For { Find 'Connect' }) (Notch); Shot 'connect'
+  Click 'Connect'; Check 'connects it' (Wait-For { Find 'Nothing is running*' }) (Notch)
+  $s = Get-Content $theirs -Raw | ConvertFrom-Json
+  Check 'and keeps what was in its settings' ($s.model -eq 'opus' -and $s.hooks.PermissionRequest[0].hooks[0].command -eq (Get-Item $Exe).FullName) (Get-Content $theirs -Raw)
+  Go @low; [void](Wait-For { -not (Is-Open)  } 1500)
+  Ask 1 'garden' 'git status'; Check 'the closed notch says that it waits' (Wait-For { Find '*Claude Code waits for you*' }) (Notch); Shot 'waits'
+  Ask 2 'website' 'git push'; Start-Sleep -Milliseconds 500
+  Go $mid 4; Check 'opens with what it asks for' (Wait-For { (Find 'git status') -and (Find 'Allow') } 2500) (Notch); Start-Sleep -Milliseconds 900; Shot 'asks'
+  if ($c = Find 'Allow') { Go $c.X $c.Y; [Desk]::Click($false); [Desk]::Click($false) }
+  Check 'Allow reaches the one who asked' (Wait-For { (Answer 1) -like '*"behavior":"allow"*' }) (Answer 1)
+  Check 'a second click allows nothing else' ((Wait-For { Find 'git push' }) -and -not (Answer 2)) (Answer 2)
+  Start-Sleep -Milliseconds 800; Click 'Deny'; Check 'Deny does too' (Wait-For { (Answer 2) -like '*"behavior":"deny"*' }) (Answer 2)
+  Check 'and the notch closes after the last one' (Wait-For { -not (Is-Open) } 2000) (Notch); Go @low
+  Ask 3 'garden' ('echo one; ' * 90); [void](Wait-For { Find '*Claude Code waits for you*' }); Go $mid 4
+  Check 'what is too long can only be denied' ((Wait-For { Find 'Deny' }) -and -not (Find 'Allow')) (Notch); Start-Sleep -Milliseconds 900; Shot 'long'
+  Stop-Process -Id $mine[-1].Id; Check 'a request goes away with the one who asked' (Wait-For { -not (Find 'Deny') }) (Notch)
+  Click 'Music'; Go @low; [void](Wait-For { -not (Is-Open) } 1500)
+
   $front = [Desk]::GetForegroundWindow()
   [Desk]::Keys(0x11, 0x12, 0x4E); Check 'opens from the keyboard (Ctrl+Alt+N)' (Wait-For { Is-Open } 1500)
   Shot 'keyboard'; Start-Sleep -Milliseconds 700; Check 'and stays without the pointer' (Is-Open)
@@ -112,7 +141,7 @@ try {
   Check 'hides for a fullscreen app' (Wait-For { [Desk]::Front() -eq 'Full' -and -not (Find '*') } 6000) (Notch)
   Stop-Process -Id $f.Id; Check 'comes back afterwards' (Wait-For { Find '*' })
 } finally {
-  Stop-Shell
+  Stop-Shell; $env:CLAUDE_CONFIG_DIR = $null
   if ($kept) { try { if ($kept.Count) { $d = New-Object Windows.Forms.DataObject; foreach ($k in $kept.Keys) { $d.SetText($kept[$k], $k) }; [Windows.Forms.Clipboard]::SetDataObject($d, $true, 10, 100) } else { [Windows.Forms.Clipboard]::Clear() } } catch { 'NOTE: the text on the clipboard could not be put back' } }
   if ($made) { Remove-Item $made -ErrorAction SilentlyContinue }
   foreach ($p in $mine) { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue } }

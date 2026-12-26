@@ -78,8 +78,8 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | N2 | Say for a moment when the PC charges, the battery is low, or headphones connect | Should |
 | N3 | Take files, show new screenshots, and hand both out again by dragging or copying | Should |
 | N4 | Clipboard history with search and pins, off until the user turns it on, and a focus timer with a stopwatch | Should |
-| N5 | Receive files from a phone over Wi-Fi with a QR code | Should |
-| N6 | Show when an AI agent such as Claude Code waits, and answer it | Should |
+| N5 | Receive files from a phone over Wi-Fi with a QR code. Left out at your request on 26 December 2026 | Could |
+| N6 | Show when Claude Code waits or is done, and allow or deny what it asks for. Only once the user has connected it | Should |
 
 ### Launcher
 
