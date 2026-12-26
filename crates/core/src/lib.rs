@@ -10,6 +10,8 @@ pub mod edit;
 pub mod fullscreen;
 pub mod layout;
 pub mod nearby;
+pub mod notch;
+pub mod shelf;
 pub mod overview;
 pub mod pages;
 pub mod panel;

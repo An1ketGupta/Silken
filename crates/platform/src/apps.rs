@@ -230,6 +230,25 @@ pub fn icon(a: &App, size: u32) -> Option<Vec<u8>> {
     }
 }
 
+/// A picture of what is in a file, or else its icon, in its own shape and at most `most` wide and high.
+pub(crate) fn thumb(path: &str, most: u32) -> Option<((u32, u32), Vec<u8>)> {
+    unsafe {
+        let f: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(wide(path).as_ptr()), None).ok()?;
+        let bmp = f.GetImage(SIZE { cx: most as i32, cy: most as i32 }, SIIGBF_RESIZETOFIT).ok()?;
+        let mut b = BITMAP::default();
+        GetObjectW(bmp.into(), size_of::<BITMAP>() as i32, Some(&mut b as *mut _ as _));
+        let (w, h) = (b.bmWidth.max(0) as u32, b.bmHeight.unsigned_abs());
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        let mut bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: 40, biWidth: w as i32, biHeight: -(h as i32), biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
+        let dc = GetDC(None);
+        let n = GetDIBits(dc, bmp, 0, h, Some(px.as_mut_ptr() as _), &mut bi, DIB_RGB_COLORS);
+        ReleaseDC(None, dc);
+        let _ = DeleteObject(bmp.into());
+        premultiply(&mut px);
+        (n > 0 && n == h as i32 && w > 0).then_some(((w, h), px))
+    }
+}
+
 /// The same app with the program its Start menu entry leads to, by which its windows may be recognised.
 pub(crate) fn whole(mut a: App) -> App {
     if a.exe.is_none() && let Some((_, i)) = shell_item(&a) { a.exe = unsafe { i.GetString(&PKEY_Link_TargetParsingPath) }.ok().and_then(take).filter(|p| p.to_lowercase().ends_with(".exe")) }

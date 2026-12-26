@@ -1,7 +1,8 @@
 use shell_core::{apps::{App, Handle, Window}, search::Found, shortcut::Shortcut};
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::sync::{Mutex, atomic::{AtomicU32, Ordering}};
-use windows::Win32::Foundation::{LPARAM, WPARAM};
+use std::sync::{Mutex, atomic::{AtomicIsize, AtomicU32, Ordering}};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -44,6 +45,12 @@ pub enum Event {
     DragOver { win: WinId, x: i32, y: i32 },
     DragLeave { win: WinId },
     Files { win: WinId, x: i32, y: i32, paths: Vec<String> },
+    /// What was dragged out of a window with [`crate::files::drag`] was dropped somewhere, or not.
+    Dragged { win: WinId, dropped: bool },
+    /// Windows saved a new screenshot. Only sent while someone holds [`crate::shots::Shots`].
+    Screenshot(String),
+    /// A small picture of a file, `w` x `h`, or its icon.
+    Thumb { path: String, size: (u32, u32), pixels: Vec<u8> },
     /// The PC woke up, or its clock or time zone was changed.
     ClockChanged,
     /// The screens were turned off, as they are some time after locking, or on again.
@@ -104,6 +111,16 @@ pub enum Event {
 static QUEUE: Mutex<VecDeque<Event>> = Mutex::new(VecDeque::new());
 static UI_THREAD: AtomicU32 = AtomicU32::new(0);
 pub(crate) const WAKE: u32 = WM_APP;
+/// While something is dragged out of our windows, Windows runs a message loop of its own, which loses messages to the
+/// thread. This window gets them instead.
+static CARRIER: AtomicIsize = AtomicIsize::new(0);
+thread_local!(static CARRY: RefCell<Option<(WinId, Vec<String>)>> = const { RefCell::new(None) });
+thread_local!(static PUMP: Cell<Option<*const dyn Fn()>> = const { Cell::new(None) });
+
+/// Starts a drag as soon as the handler is done.
+pub(crate) fn carry(win: WinId, paths: Vec<String>) { CARRY.with(|c| *c.borrow_mut() = Some((win, paths))) }
+/// Delivers what is waiting during a drag.
+pub(crate) fn pump() { if let Some(f) = PUMP.get() { unsafe { (*f)() } } }
 
 /// Queues an event from any thread.
 pub fn post(e: Event) {
@@ -113,7 +130,8 @@ pub fn post(e: Event) {
     if matches!(e, Event::WindowsChanged | Event::WindowsMoved | Event::Foreground | Event::Displays | Event::Theme | Event::ExplorerRestarted) && q.iter().any(same) { return }
     q.push_back(e);
     if q.len() == 1 {
-        unsafe { let _ = PostThreadMessageW(UI_THREAD.load(Ordering::Relaxed), WAKE, WPARAM(0), LPARAM(0)); }
+        let to = CARRIER.load(Ordering::Relaxed);
+        unsafe { let _ = if to != 0 { PostMessageW(Some(HWND(to as _)), WAKE, WPARAM(0), LPARAM(0)) } else { PostThreadMessageW(UI_THREAD.load(Ordering::Relaxed), WAKE, WPARAM(0), LPARAM(0)) }; }
     }
 }
 
@@ -124,12 +142,35 @@ pub(crate) fn take() -> Option<Event> { QUEUE.lock().unwrap().pop_front() }
 pub(crate) fn attach() { UI_THREAD.store(unsafe { GetCurrentThreadId() }, Ordering::Relaxed) }
 
 /// Runs until the handler returns false.
-pub fn run(mut handle: impl FnMut(Event) -> bool) {
+pub fn run(handle: impl FnMut(Event) -> bool) {
+    let (handle, on) = (RefCell::new(handle), Cell::new(true));
+    let turn = || {
+        // Something the handler called may let messages through. The events then wait for their turn.
+        let Ok(mut handle) = handle.try_borrow_mut() else { return };
+        while on.get() {
+            let next = QUEUE.lock().unwrap().pop_front();
+            match next { Some(e) => on.set(handle(e)), None => break }
+        }
+    };
     let mut m = MSG::default();
     loop {
-        loop {
-            let next = QUEUE.lock().unwrap().pop_front();
-            match next { Some(e) => if !handle(e) { return }, None => break }
+        turn();
+        if !on.get() { return }
+        if let Some((win, paths)) = CARRY.with(|c| c.borrow_mut().take()) {
+            let f: *const (dyn Fn() + '_) = &turn;
+            // It is taken away again below, before `turn` goes.
+            PUMP.set(Some(unsafe { std::mem::transmute::<*const (dyn Fn() + '_), *const dyn Fn()>(f) }));
+            let to = crate::window::control_window();
+            CARRIER.store(to.0 as _, Ordering::Relaxed);
+            // Something may have arrived just before.
+            unsafe { let _ = PostMessageW(Some(to), WAKE, WPARAM(0), LPARAM(0)); }
+            let dropped = crate::files::carry(win, &paths);
+            CARRIER.store(0, Ordering::Relaxed);
+            PUMP.set(None);
+            // A second drag can't begin during the first.
+            CARRY.with(|c| c.borrow_mut().take());
+            post(Event::Dragged { win, dropped });
+            continue;
         }
         unsafe {
             if !GetMessageW(&mut m, None, 0, 0).as_bool() { return }

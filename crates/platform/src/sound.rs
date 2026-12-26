@@ -41,6 +41,9 @@ pub(crate) fn outputs(e: &IMMDeviceEnumerator) -> Vec<Output> {
     read().unwrap_or_default()
 }
 
+/// The name of the output in use, if it is headphones.
+pub(crate) fn headphones(e: &IMMDeviceEnumerator) -> Option<String> { outputs(e).into_iter().find(|o| o.current && o.kind == Kind::Headphones).map(|o| o.name) }
+
 /// Something about a session changed, or there is a new one.
 pub(crate) type Tell = Arc<dyn Fn(bool) + Send + Sync>;
 

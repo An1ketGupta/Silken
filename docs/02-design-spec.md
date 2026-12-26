@@ -83,6 +83,7 @@ Text over glass must keep a contrast of at least 4.5:1 on both a white and a bla
 | Opening the launcher or window previews | The same spring, from 92% of the size |
 | The launcher's list growing or shrinking | 200 ms |
 | Pressing a button or dock icon | It darkens or shrinks a little at once. An icon springs back |
+| The notch opening, closing or saying something | A spring that swings a little past the new size. What is on it fades in on the way and grows along |
 | Closing the Control Center | 110 ms: it shrinks towards where it came from and fades, and never goes too far |
 | Dock auto-hide | 200 ms slide, after a 300 ms delay, or 800 ms while the taskbar is up |
 | Making way for the Windows taskbar | 200 ms up and 400 ms back, starting with the taskbar's first step |
@@ -111,9 +112,25 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 Separate groups, 8 px apart:
 
 - **Left:** menu button and active app name.
-- **Centre:** the cover, title and artist, when something is playing. It opens the music card. The button beside it plays and pauses.
+- **Centre:** the notch, on the main monitor. On the others, or with the notch turned off: the cover, title and artist, when something is playing. It opens the music card. The button beside it plays and pauses.
 - **Right:** notifications (up to three app icons and a count, only while there are any), then network, volume and battery, then date and time. The clock and the notifications open Today.
 - The bar follows the user's Windows regional format for the clock.
+
+### Notch
+
+- **Look:** solid black in both modes, in the middle of the top edge of the main monitor. It hangs from the edge and flares out where it meets it, or floats below it as a pill if the user prefers that. In high contrast it has the system colours and an outline.
+- **Closed, 38 px high:** the cover, title and artist, and a small sign in the colour of the cover: bars while something plays, or a pause sign. The bars don't move. With nothing playing it is empty and 30 px high. It gets narrower when the groups of the bar need the room, first without the artist, then without the title.
+- **Without the top bar** no space is reserved, so only a line of 6 px stays, and it covers no tabs or title bars.
+- **Opening:** resting on it for 0.14 seconds, clicking it, or `Ctrl+Alt+N`. Passing over it doesn't open it. The user can turn off opening under the pointer.
+- **Closing:** 0.3 seconds after the pointer has left, unless something is being dragged. Opened with the keyboard, it stays until Esc, the same shortcut or a click elsewhere, and gives the keyboard back.
+- **Open, 640 x 172 px:** at the far left a button for each page, Home and Files. It opens with the page used last, or with Home if there are no files.
+- **Home:** at the left the cover, title, artist, position, previous, play or pause, and next. At the right the battery, our settings, and up to four switches: Wi-Fi, Bluetooth, mute and our dark look. What the PC doesn't have is left out, and the others take its room.
+- **Files:** up to 30, the latest first, six at once or five with buttons for the others. Files dragged onto the notch, open or closed, are added. Dragging one out copies or links it where it is dropped, and never moves it. "Drag or copy all" does it with all of them. A click opens a file. The menu key or a right-click has Open, Show in folder, Copy and Remove from notch. On the keyboard, Ctrl+C copies a file, Ctrl+V adds copied ones, and Delete takes one off the list.
+- **The files stay where they are.** The notch only keeps their paths, and only until it exits. One that was moved or deleted goes away when the page opens.
+- **New screenshots** come by themselves, and the last six stay. For five seconds the closed notch shows a small picture, which can be dragged away at once. As a choice, they don't.
+- **The closed notch** shows the number of files while nothing plays.
+- **News** for three seconds, on the closed notch: charging, a low battery at 20, 10 and 5%, and headphones that take over the sound. Never while it is open or an app is in full screen. The user can turn it off.
+- **Screen sharing:** as a choice, it stays out of screenshots, recordings and shared screens.
 
 ### Launcher
 
@@ -172,7 +189,7 @@ Separate groups, 8 px apart:
 
 ### Settings
 
-One window with these pages: General, Dock, Top bar, Launcher, Appearance, Privacy and About. Changes apply immediately, with no Save button.
+One window with these pages: General, Dock, Top bar, Notch, Launcher, Appearance, Privacy and About. Changes apply immediately, with no Save button.
 
 It is an ordinary window with a title bar, and is in the dock like any other app. It opens from the bar's menu, the dock's menu, or by starting the program again. The last piece that is on can't be turned off.
 
@@ -223,6 +240,6 @@ The app never asks for money, ratings or donations, and has no countdowns or rep
 ## Accessibility
 
 - Every control has a name, role and state that Narrator can read.
-- A shortcut moves keyboard focus into the dock and the top bar, and focus is always visible.
+- A shortcut moves keyboard focus into the dock, the top bar and the notch, and focus is always visible.
 - Anything done by dragging also has a menu item, such as **Move left** for a pinned app.
 - Nothing is conveyed by colour alone: the active app has a wider pill as well as an accent colour, and one that wants attention the widest. Narrator says "wants attention".

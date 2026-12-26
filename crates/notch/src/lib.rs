@@ -1,0 +1,720 @@
+//! The notch: a black shape in the middle of the top edge. Closed, it shows what is playing. It opens under the pointer
+//! for the track, the battery and a few switches, and says for a moment when the battery or the headphones change.
+//! Its second page keeps files at hand: they are dropped on it, and dragged out where they are needed.
+#![forbid(unsafe_code)]
+mod content;
+mod draw;
+mod shape;
+
+use content::{FIT_MORE, Facts, HOME, Item, Look, Page, Part, THUMB, Thumb, Thumbs, Waiting};
+use platform::access::{Access, Control, Role};
+use platform::comp::*;
+use platform::files::{self, Drops};
+use platform::finder::Finder;
+use platform::gfx::{Gfx, Scene};
+use platform::radio::{Air, Radio};
+use platform::shell::{AppBar, Monitor};
+use platform::shots::Shots;
+use platform::status::{Status, Watch, Who};
+use platform::window::{Keys, Kind, Surface, cancel_timer, timer};
+use platform::worker::{Job, Worker};
+use platform::{Event, Interface, Key, Rect, Result, Value, WinId, apps, system};
+use shape::{CLOSED_ROUND, EAR, Form, Shape};
+use shell_core::apps::Handle;
+use shell_core::notch::{Mind, News, power};
+use shell_core::panel::{step, value_at};
+use shell_core::pointer::Pointer;
+use shell_core::settings::Notch as Set;
+use shell_core::shelf::{Shelf, window};
+use std::{rc::Rc, sync::Arc};
+use ui::menu::From;
+use ui::motion::{fade, fade_later, settle, v2, v3};
+use ui::{Menu, Outcome, Row, Theme, glass::ROOM, paint};
+
+/// Before it opens or closes under the pointer.
+const TIMER_MIND: usize = 80;
+/// News goes away.
+const TIMER_NEWS: usize = 81;
+/// Moves the time of the track. Runs only while the notch is open and something plays.
+const TIMER_SECOND: usize = 82;
+const TIMER_SETTLE: usize = 83;
+const TIMER_WARM: usize = 84;
+pub const HOTKEY: i32 = 8;
+/// A floating notch is this far from the edge, like the bar.
+const MARGIN: f32 = 8.;
+/// Room for swinging past the final size.
+const SWING: f32 = 24.;
+/// How much one key press moves the track, in percent.
+const STEP: i32 = 2;
+/// The pointer has to go this far before a press becomes a drag.
+const FAR: f32 = 6.;
+
+/// Something only the app can do.
+pub enum Request { /** Our own look, dark or light. */ Dark(bool), OpenSettings }
+
+/// What the notch is showing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shown { Closed, News, Home, Files }
+impl Shown { fn open(self) -> bool { matches!(self, Shown::Home | Shown::Files) } }
+
+/// What the menu of a file does.
+#[derive(Clone, Copy)]
+enum Act { Open, Folder, Copy, Remove }
+
+/// One page on the shape. All pages are there all the time, and only one can be seen.
+struct Layer { root: ContainerVisual, /** The highlight, on top of the rest. */ glow: SpriteVisual, items: Vec<Item>, pictures: Vec<SpriteVisual>, wide: f32, high: f32 }
+
+/// The windows and what is on them.
+struct Stage {
+    /// Hears about fullscreen apps where there is no bar to do so. Must go before the window it belongs to.
+    _news: Option<AppBar>,
+    access: Access,
+    /// Must go before the window it belongs to, too.
+    drops: Drops,
+    picture: Surface,
+    _scene: Scene,
+    /// Invisible, and only as large as the notch. It takes the pointer and the keyboard.
+    input: Surface,
+    monitor: Monitor,
+    shape: Shape,
+    layers: [Layer; 4],
+    shown: Option<Shown>,
+    /// Where the page begins inside the input window, in pixels.
+    at: (f32, f32),
+    hidden: bool,
+}
+
+pub struct Notch {
+    g: Rc<Gfx>,
+    worker: Worker,
+    finder: Finder,
+    watch: Watch,
+    control: WinId,
+    theme: Theme,
+    set: Set,
+    /// The look of the other pieces.
+    dark: bool,
+    /// There is a bar behind it.
+    bar: bool,
+    /// The most width that the bar leaves, at 100% scaling.
+    room: f32,
+    /// None until Windows has told us, as the first state is no news.
+    status: Option<Status>,
+    stage: Stage,
+    mind: Mind,
+    news: Option<News>,
+    lit: Option<Part>,
+    keyboard: bool,
+    pressed: Option<Part>,
+    pointer: Pointer,
+    /// The track's position is being dragged.
+    drag: bool,
+    /// Where the user went in the track, in percent, until the player confirms it.
+    held: Option<u8>,
+    /// Files that wait here.
+    shelf: Shelf,
+    thumbs: Thumbs,
+    /// The Files page was open last.
+    on_files: bool,
+    /// The first file that is shown.
+    first_file: usize,
+    /// Files are being dragged over the notch.
+    over: bool,
+    /// What was pressed that can be dragged away, and where.
+    grab: Option<(Vec<String>, i32, i32)>,
+    /// Files from here are being dragged.
+    carrying: bool,
+    menu: Option<(Menu<Act>, String)>,
+    _shots: Option<Shots>,
+    /// The app that gets the keyboard back.
+    back: Handle,
+    out: Vec<Request>,
+}
+
+/// What the app decides about the notch.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Looks { /** Made with [`Theme::black`]. */ pub theme: Theme, pub set: Set, /** The look of the other pieces. */ pub dark: bool, pub bar: bool, pub monitor: Monitor }
+
+impl Notch {
+    pub fn new(g: Rc<Gfx>, worker: Worker, finder: Finder, watch: Watch, control: WinId, l: Looks) -> Result<Self> {
+        watch.notch(Some(false));
+        watch.resend();
+        // Finding radios can wait until everything is up.
+        timer(control, TIMER_WARM, 1500);
+        let stage = Stage::new(&g, &l)?;
+        let shots = l.set.shots.then(Shots::watch).flatten();
+        let mut n = Self { g, worker, finder, watch, control, theme: l.theme, set: l.set, dark: l.dark, bar: l.bar, room: f32::MAX, status: None, stage, mind: Mind::default(), news: None, lit: None, keyboard: false, pressed: None, pointer: Pointer::default(), drag: false, held: None, shelf: Shelf::default(), thumbs: Thumbs::new(), on_files: false, first_file: 0, over: false, grab: None, carrying: false, menu: None, _shots: shots, back: 0, out: vec![] };
+        n.show()?;
+        n.refresh_fullscreen();
+        n.raise();
+        Ok(n)
+    }
+    pub fn requests(&mut self) -> Vec<Request> { std::mem::take(&mut self.out) }
+
+    /// Call when a setting, the look or the monitors changed.
+    pub fn update(&mut self, l: Looks) -> Result<()> {
+        let rebuild = self.theme != l.theme || self.bar != l.bar || !self.stage.monitor.same(&l.monitor) || (self.set.floating, self.set.private) != (l.set.floating, l.set.private);
+        if rebuild {
+            self.stage = Stage::new(&self.g, &l)?;
+            // The pointer has to come into the new window first.
+            self.forget();
+            self.room = f32::MAX;
+            // Another scaling needs other pictures.
+            self.thumbs.clear();
+            self.look_at_files();
+        }
+        if self.set.shots != l.set.shots { self._shots = l.set.shots.then(Shots::watch).flatten() }
+        (self.theme, self.set, self.dark, self.bar) = (l.theme, l.set, l.dark, l.bar);
+        self.show()?;
+        if rebuild { self.refresh_fullscreen() }
+        // The bar may have been made again.
+        self.raise();
+        Ok(())
+    }
+
+    /// The middle of the bar that its other groups leave free, in pixels.
+    pub fn beside(&mut self, room: f32) -> Result<()> {
+        let room = (room / self.stage.monitor.scale).floor();
+        if room == self.room { return Ok(()) }
+        self.room = room;
+        self.show()
+    }
+
+    fn refresh_fullscreen(&mut self) {
+        let hidden = apps::fullscreen_on(self.stage.monitor.rect);
+        if hidden && !self.stage.hidden { self.forget(); let _ = self.show(); }
+        if hidden != self.stage.hidden {
+            self.stage.hidden = hidden;
+            self.stage.picture.show(!hidden);
+            self.stage.input.show(!hidden);
+        }
+        // Our own panels and the overview belong in front of it.
+        if apps::front().is_some() { self.raise() }
+    }
+    /// Closed, with no pointer near it and nothing to say.
+    fn forget(&mut self) {
+        self.wait(None);
+        if self.mind.is_open() { self.closed() }
+        (self.mind, self.news, self.pointer, self.over, self.grab, self.menu) = (Mind::default(), None, Pointer::default(), false, None, None);
+    }
+    /// The bar reaches across the whole screen and takes clicks, so the notch has to be in front of it.
+    pub fn raise(&self) { if !self.stage.hidden { self.stage.picture.raise(); self.stage.input.raise() } }
+
+    fn page(&self, what: Shown) -> Page {
+        let none = Status::default();
+        let s = self.status.as_ref().unwrap_or(&none);
+        let body = self.theme.size.body;
+        // Pixels at this scaling are close enough to measure text by.
+        match (what, &self.news) {
+            (Shown::Home, _) => Facts { status: s, held: self.held, now: system::now_ms(), dark: self.dark }.home(),
+            (Shown::Files, _) => Waiting { shelf: &self.shelf, thumbs: &self.thumbs, first: self.first_file, over: self.over, shots: self.set.shots }.page(),
+            (Shown::News, Some(n)) => content::news(&self.g, body, n, self.shelf.all().first().and_then(|e| self.thumbs.get(&e.path)).cloned()),
+            _ => content::closed(&self.g, body, s, self.shelf.len(), self.room, !self.bar),
+        }
+    }
+
+    /// Shows the current state. Draws only what changed.
+    fn show(&mut self) -> Result<()> {
+        let shown = if self.mind.is_open() { if self.on_files { Shown::Files } else { Shown::Home } } else if self.news.is_some() { Shown::News } else { Shown::Closed };
+        let page = self.page(shown);
+        let (t, set) = (self.theme.clone(), self.set.clone());
+        self.stage.show(&self.g, &t, &set, shown, page)?;
+        let gone = self.lit.filter(|l| !self.items().iter().any(|i| i.active() && i.part == *l));
+        if gone.is_some() { self.lit = if self.keyboard { self.first() } else { None } }
+        self.shine()?;
+        self.tell();
+        let runs = shown == Shown::Home && self.status.as_ref().and_then(|s| s.media.as_ref()).is_some_and(|m| m.playing && m.time.is_some());
+        if runs { timer(self.control, TIMER_SECOND, 1000) } else { cancel_timer(self.control, TIMER_SECOND) }
+        Ok(())
+    }
+
+    fn items(&self) -> &[Item] { self.stage.shown.map_or(&[], |s| &self.stage.layers[s as usize].items) }
+    /// Where the keyboard starts: on play, or else on the first switch.
+    fn first(&self) -> Option<Part> {
+        let has = |p: Part| self.items().iter().any(|i| i.active() && i.part == p);
+        [Part::Play, Part::File(self.first_file as u8), Part::Wifi].into_iter().find(|p| has(*p)).or(self.items().iter().find(|i| i.active()).map(|i| i.part))
+    }
+    /// The control after or before the one that has the keyboard.
+    fn next(&self, by: isize) -> Option<Part> {
+        let all: Vec<Part> = self.items().iter().filter(|i| i.active()).map(|i| i.part).collect();
+        let n = all.len() as isize;
+        let at = self.lit.and_then(|l| all.iter().position(|p| *p == l)).map_or(if by > 0 { -1 } else { n }, |i| i as isize);
+        (n > 0).then(|| all[(at + by).rem_euclid(n) as usize])
+    }
+
+    /// Goes from one state of mind to the next, and does what comes with opening and closing.
+    fn think(&mut self, f: impl FnOnce(&mut Mind)) -> Result<()> {
+        let was = self.mind;
+        f(&mut self.mind);
+        if was == self.mind { return Ok(()) }
+        if self.mind.is_open() != was.is_open() {
+            if self.mind.is_open() {
+                self.watch.notch(Some(true));
+                // An empty page is no use, unless something is on its way there.
+                self.on_files = self.over || !self.shelf.is_empty() && (self.on_files || self.news == Some(News::Shot));
+                if self.on_files { self.check_files() }
+                self.news = None;
+                cancel_timer(self.control, TIMER_NEWS);
+            } else { self.closed() }
+        }
+        self.show()
+    }
+    fn closed(&mut self) {
+        self.watch.notch(Some(false));
+        (self.lit, self.keyboard, self.pressed, self.drag, self.held, self.first_file) = (None, false, None, false, None, 0);
+    }
+    /// Closes, and gives the keyboard back if the notch had it.
+    fn leave(&mut self) -> Result<()> {
+        let back = self.back;
+        if self.mind.has_keys() && back != 0 && !apps::minimized(back) { apps::focus(back) }
+        self.think(Mind::close)
+    }
+    fn wait(&self, ms: Option<u32>) { match ms { Some(ms) => timer(self.control, TIMER_MIND, ms), None => cancel_timer(self.control, TIMER_MIND) } }
+    /// Opens or closes for the keyboard.
+    fn toggle(&mut self) -> Result<()> {
+        if self.stage.hidden { return Ok(()) }
+        if self.mind.has_keys() { return self.leave() }
+        self.back = apps::front().map_or(0, |f| f.0);
+        self.wait(None);
+        self.think(Mind::toggle)?;
+        self.stage.input.activate();
+        self.raise();
+        let first = self.first();
+        self.light(first, true)
+    }
+
+    fn say(&mut self, n: News) -> Result<()> {
+        // An open notch already shows it, and nobody sees a hidden one.
+        if !self.set.news || self.mind.is_open() || self.stage.hidden { return Ok(()) }
+        timer(self.control, TIMER_NEWS, n.time());
+        self.news = Some(n);
+        self.show()
+    }
+    fn learn(&mut self, s: &Status) -> Result<()> {
+        let was = self.status.replace(s.clone());
+        // Where the track is now, within what one step of the slider is.
+        if !self.drag && let (Some(h), Some(now)) = (self.held, self.track()) && now.abs_diff(h) <= 1 { self.held = None }
+        if let Some(was) = was {
+            let charge = |s: &Status| s.battery.map(|b| (b.percent, b.plugged_in));
+            if let (Some(a), Some(b)) = (charge(&was), charge(s)) && let Some(n) = power(a, b) { return self.say(n) }
+            if let Some(name) = s.headphones.clone().filter(|_| was.headphones != s.headphones) { return self.say(News::Headphones(name)) }
+        }
+        self.show()
+    }
+    /// How much of the track has played, in percent, as the player says.
+    fn track(&self) -> Option<u8> { let m = self.status.as_ref()?.media.as_ref().filter(|m| m.seek)?; Some((m.time?.part(m.playing, system::now_ms()) * 100.).round() as u8) }
+
+    /// Files that were moved or deleted meanwhile go away.
+    fn check_files(&self) { if !self.shelf.is_empty() { self.finder.missing(self.shelf.paths()) } }
+    /// Asks for pictures that aren't there yet, and forgets those of files that are gone.
+    fn look_at_files(&mut self) {
+        let paths = self.shelf.paths();
+        self.thumbs.retain(|p, _| paths.contains(p));
+        let size = (THUMB * self.stage.monitor.scale).round() as u32;
+        for p in paths.iter().filter(|p| !self.thumbs.contains_key(*p)) { self.finder.thumb(p, size) }
+    }
+    /// The files changed.
+    fn filed(&mut self) -> Result<()> {
+        let all = self.shelf.len();
+        self.first_file = if all <= FIT_MORE + 1 { 0 } else { window(self.first_file, all, FIT_MORE).start };
+        self.look_at_files();
+        self.show()
+    }
+    /// The files that a part stands for.
+    fn paths(&self, p: Part) -> Vec<String> {
+        match p {
+            Part::File(i) => self.shelf.all().get(i as usize).map(|e| vec![e.path.clone()]).unwrap_or_default(),
+            Part::All => self.shelf.paths(),
+            Part::Open if self.news == Some(News::Shot) => self.shelf.all().first().map(|e| vec![e.path.clone()]).unwrap_or_default(),
+            _ => vec![],
+        }
+    }
+    fn take(&mut self, paths: &[String]) -> Result<()> {
+        self.shelf.add(paths);
+        self.first_file = 0;
+        self.filed()
+    }
+    fn turn(&mut self, files: bool) -> Result<()> {
+        if self.on_files == files { return Ok(()) }
+        self.on_files = files;
+        self.first_file = 0;
+        if files { self.check_files() }
+        let keyboard = self.keyboard;
+        self.show()?;
+        // The keyboard stays on the button that was pressed.
+        if keyboard { self.light(Some(if files { Part::Files } else { Part::Home }), true) } else { Ok(()) }
+    }
+    fn page_files(&mut self, by: isize) -> Result<()> {
+        let all = self.shelf.len();
+        let to = window(self.first_file.saturating_add_signed(by), all, FIT_MORE).start;
+        if !self.on_files || all <= FIT_MORE + 1 || to == self.first_file { return Ok(()) }
+        self.first_file = to;
+        self.show()
+    }
+
+    fn open_menu(&mut self, part: Part, keyboard: bool) -> Result<()> {
+        let (Some(path), Some(i)) = (self.paths(part).pop(), self.items().iter().find(|i| i.part == part)) else { return Ok(()) };
+        let s = self.stage.monitor.scale;
+        let r = self.monitor_middle();
+        let at = (r + ((i.area[0] - HOME[0] / 2. + 8.) * s) as i32, self.stage.monitor.free.top + (self.stage.at.1 + (i.area[1] + i.area[3] - 20.) * s) as i32);
+        // Opened with the pointer, the notch doesn't have the keyboard, so another app has.
+        if !self.mind.has_keys() { self.back = apps::front().map_or(0, |f| f.0) }
+        // The notch stays while its menu is open.
+        let ms = self.mind.hold(true);
+        self.wait(ms);
+        let rows = vec![Row::new("Open", Act::Open), Row::new("Show in folder", Act::Folder), Row::new("Copy", Act::Copy), Row::Line, Row::new("Remove from notch", Act::Remove)];
+        self.menu = Some((Menu::open(&self.g, &self.theme, s, "File", at, From::Below, self.stage.monitor.free, rows, keyboard)?, path));
+        Ok(())
+    }
+    fn monitor_middle(&self) -> i32 { let r = self.stage.monitor.free; (r.left + r.right) / 2 }
+    fn close_menu(&mut self, give_back: bool) -> Result<()> {
+        self.menu = None;
+        if self.mind.has_keys() { if give_back { self.stage.input.activate(); } else { return self.think(Mind::close) } }
+        else if give_back && self.back != 0 && !apps::minimized(self.back) { apps::focus(self.back) }
+        let ms = self.mind.hold(false);
+        self.wait(ms);
+        Ok(())
+    }
+    fn act(&mut self, a: Act, path: String) -> Result<()> {
+        match a {
+            Act::Open => { self.worker.send(Job::Open(path)); self.think(Mind::close) }
+            Act::Folder => { self.finder.show(&path); self.think(Mind::close) }
+            Act::Copy => { files::copy(&[path]); Ok(()) }
+            Act::Remove => { self.shelf.remove(&path); self.filed() }
+        }
+    }
+
+    pub fn handle(&mut self, e: &Event) -> Result<()> {
+        if let Some((m, _)) = &mut self.menu {
+            let ours = match e {
+                Event::Move { win, .. } | Event::Leave { win } | Event::Down { win, .. } | Event::Up { win, .. } | Event::Key { win, .. } | Event::Deactivated { win } | Event::Access { win, .. } => *win == m.id(),
+                _ => false,
+            };
+            if ours {
+                match m.handle(&self.g, e)? {
+                    Outcome::Open => return Ok(()),
+                    Outcome::Closed => return self.close_menu(!matches!(e, Event::Deactivated { .. })),
+                    Outcome::Picked(a) => { let path = self.menu.take().map(|m| m.1).unwrap_or_default(); self.close_menu(true)?; return self.act(a, path) }
+                }
+            }
+        }
+        let win = match *e {
+            Event::Status(ref s) => return self.learn(s),
+            Event::Timer(TIMER_MIND) => return self.think(Mind::due),
+            Event::Timer(TIMER_NEWS) => { self.news = None; return self.show() }
+            Event::Timer(TIMER_SECOND) => return self.show(),
+            Event::Timer(TIMER_SETTLE) => { if !self.drag { self.held = None } return self.show() }
+            Event::Timer(TIMER_WARM) => { self.watch.controls(Who::Notch, true); return Ok(()) }
+            Event::Screenshot(ref path) => {
+                self.shelf.shot(path);
+                self.filed()?;
+                return self.say(News::Shot);
+            }
+            Event::Thumb { ref path, size, ref pixels } => {
+                if !self.shelf.all().iter().any(|e| e.path == *path) { return Ok(()) }
+                self.thumbs.insert(path.clone(), Arc::new(Thumb { size, pixels: pixels.clone() }));
+                return self.show();
+            }
+            Event::Missing(ref gone) => {
+                let was = self.shelf.len();
+                for p in gone { self.shelf.remove(p) }
+                return if self.shelf.len() == was { Ok(()) } else { self.filed() };
+            }
+            Event::Hotkey(HOTKEY) => return self.toggle(),
+            Event::Foreground | Event::Fullscreen { .. } => { self.refresh_fullscreen(); return Ok(()) }
+            Event::Move { win, .. } | Event::Leave { win } | Event::Down { win, .. } | Event::Up { win, .. } | Event::Key { win, .. } | Event::Deactivated { win } | Event::Access { win, .. } | Event::Set { win, .. } => win,
+            Event::RightUp { win, .. } | Event::Wheel { win, .. } | Event::Typed { win, .. } | Event::DragOver { win, .. } | Event::DragLeave { win } | Event::Files { win, .. } | Event::Dragged { win, .. } => win,
+            _ => return Ok(()),
+        };
+        if win != self.stage.input.id() { return Ok(()) }
+        match *e {
+            Event::Move { x, y, .. } => {
+                let far = FAR * self.stage.monitor.scale;
+                if let Some((paths, ..)) = self.grab.take_if(|g| ((x - g.1) as f32).hypot((y - g.2) as f32) > far) {
+                    (self.pressed, self.carrying) = (None, true);
+                    files::drag(win, paths);
+                    return self.shine();
+                }
+                if !self.mind.inside() { let ms = self.mind.enter(self.set.hover); self.wait(ms) }
+                if self.drag { let v = self.value(x); return self.choose(v) }
+                // It may open under a resting pointer. Only real movement takes over from the keyboard.
+                if self.pointer.moved(x, y) { let at = self.at(x, y); self.light(at, false)? }
+                Ok(())
+            }
+            // During a drag, the drag says where the pointer is.
+            Event::Leave { .. } if self.over || self.carrying => Ok(()),
+            // Files from here go somewhere else, so the notch gets out of the way.
+            Event::DragOver { .. } if self.carrying => Ok(()),
+            Event::DragOver { .. } => {
+                self.stage.drops.accept(true);
+                if self.over { return Ok(()) }
+                self.over = true;
+                self.wait(None);
+                if self.mind.is_open() { self.on_files = true; self.mind.enter(true); return self.show() }
+                self.think(|m| { m.enter(true); m.press() })
+            }
+            Event::DragLeave { .. } => {
+                let was = std::mem::take(&mut self.over);
+                let ms = self.mind.leave();
+                self.wait(ms);
+                if was { self.show() } else { Ok(()) }
+            }
+            Event::Files { ref paths, .. } => { self.over = false; self.take(paths) }
+            Event::Dragged { .. } => {
+                self.carrying = false;
+                // Whether the pointer is still here comes next.
+                Ok(())
+            }
+            Event::RightUp { x, y, .. } => match self.at(x, y) { Some(p @ Part::File(_)) => self.open_menu(p, false), _ => Ok(()) },
+            Event::Wheel { by, .. } => self.page_files(if by > 0. { -1 } else { 1 }),
+            // The space bar.
+            Event::Typed { ref text, .. } if text == " " => self.lit.map_or(Ok(()), |p| self.press(p)),
+            Event::Leave { .. } => {
+                let ms = self.mind.leave();
+                self.wait(ms);
+                if self.drag { return Ok(()) }
+                self.pressed = None;
+                if self.keyboard { Ok(()) } else { self.light(None, false) }
+            }
+            Event::Down { x, y, .. } => {
+                let at = self.at(x, y);
+                if at == Some(Part::Seek) {
+                    self.drag = true;
+                    let ms = self.mind.hold(true);
+                    self.wait(ms);
+                    let v = self.value(x);
+                    return self.choose(v);
+                }
+                self.pressed = at;
+                self.grab = at.map(|p| (self.paths(p), x, y)).filter(|g| !g.0.is_empty());
+                self.light(at, false)?;
+                self.shine()
+            }
+            Event::Up { x, y, .. } => {
+                self.grab = None;
+                if std::mem::take(&mut self.drag) {
+                    // The track jumps once, to where the pointer lets go.
+                    if let Some(v) = self.held { self.seek(v) }
+                    timer(self.control, TIMER_SETTLE, 700);
+                    let ms = self.mind.hold(false);
+                    self.wait(ms);
+                    return Ok(());
+                }
+                let (at, was) = (self.at(x, y), self.pressed.take());
+                self.shine()?;
+                match at.filter(|_| at == was) { Some(p) => self.press(p), None => Ok(()) }
+            }
+            // Another app has the keyboard now, so there is nothing to give back.
+            Event::Deactivated { .. } => if self.mind.has_keys() && self.menu.is_none() { self.think(Mind::close) } else { Ok(()) },
+            Event::Access { id, focus, .. } => match self.items().iter().find(|i| i.part.id() == id && i.active()).map(|i| i.part) {
+                // From a screen reader, so the keyboard goes along.
+                Some(Part::Open) => if focus { Ok(()) } else { self.toggle() },
+                Some(p) => if focus { self.light(Some(p), true) } else { self.press(p) },
+                None => Ok(()),
+            },
+            Event::Set { ref value, id, .. } if id == Part::Seek.id() => match value {
+                Value::Step(n) => self.nudge(n * STEP),
+                Value::Number(v) => self.choose(v.round().clamp(0., 100.) as u8),
+                Value::Text(_) => Ok(()),
+            },
+            Event::Key { key: Key::Escape, .. } => self.leave(),
+            Event::Key { key, with, .. } => {
+                let slider = self.lit == Some(Part::Seek);
+                let by = match key {
+                    Key::Left if slider => return self.nudge(-STEP),
+                    Key::Right if slider => return self.nudge(STEP),
+                    Key::Home if slider => return self.choose(0),
+                    Key::End if slider => return self.choose(100),
+                    Key::Menu => return match self.lit { Some(p @ Part::File(_)) => self.open_menu(p, true), _ => Ok(()) },
+                    Key::Copy => { let p = self.lit.map(|p| self.paths(p)).unwrap_or_default(); if !p.is_empty() { files::copy(&p); } return Ok(()) }
+                    Key::Paste => { let p = files::paste(); if !p.is_empty() { self.on_files = true; self.take(&p)?; let first = self.first(); return self.light(first, true) } return Ok(()) }
+                    Key::Delete | Key::Back => { if let Some(p @ Part::File(_)) = self.lit { for path in self.paths(p) { self.shelf.remove(&path) } return self.filed() } return Ok(()) }
+                    Key::Enter => return self.lit.map_or(Ok(()), |p| self.press(p)),
+                    Key::Tab if with.shift => -1,
+                    Key::Tab | Key::Right | Key::Down => 1,
+                    Key::Left | Key::Up => -1,
+                    _ => return Ok(()),
+                };
+                let to = self.next(by);
+                self.light(to, true)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn at(&self, x: i32, y: i32) -> Option<Part> {
+        let s = self.stage.monitor.scale;
+        let (x, y) = ((x as f32 - self.stage.at.0) / s, (y as f32 - self.stage.at.1) / s);
+        let hit = self.items().iter().find(|i| i.active() && i.contains(x, y)).map(|i| i.part);
+        // The closed notch is one button, up to the edge of the screen.
+        hit.or((!self.stage.shown.is_some_and(Shown::open)).then_some(Part::Open))
+    }
+    fn value(&self, x: i32) -> u8 {
+        let area = self.items().iter().find(|i| i.part == Part::Seek).map_or([0.; 4], |i| i.area);
+        value_at((x as f32 - self.stage.at.0) / self.stage.monitor.scale, area[0] + content::HANDLE, area[2] - 2. * content::HANDLE)
+    }
+    fn nudge(&mut self, by: i32) -> Result<()> { match self.held.or(self.track()) { Some(v) => self.choose(step(v, by)), None => Ok(()) } }
+    /// Shows a position in the track. Unless it is being dragged, the player goes there at once.
+    fn choose(&mut self, v: u8) -> Result<()> {
+        if self.held == Some(v) || self.track().is_none() { return Ok(()) }
+        self.held = Some(v);
+        if !self.drag { self.seek(v); timer(self.control, TIMER_SETTLE, 700) }
+        self.show()
+    }
+    fn seek(&self, percent: u8) { if let Some(t) = self.status.as_ref().and_then(|s| s.media.as_ref()).and_then(|m| m.time) { self.watch.seek(t.length * percent as i64 / 100) } }
+
+    fn press(&mut self, part: Part) -> Result<()> {
+        let s = self.status.clone().unwrap_or_default();
+        let radio = |kind, r: Option<Radio>| if let Some(r) = r.filter(|r| !r.changing && !r.locked) { self.watch.set_radio(kind, !r.on) };
+        match part {
+            Part::None | Part::Said(_) | Part::Seek => {}
+            Part::Open => { self.wait(None); return self.think(Mind::press) }
+            Part::Home | Part::Files => return self.turn(part == Part::Files),
+            Part::File(_) => { if let Some(p) = self.paths(part).pop() { self.worker.send(Job::Open(p)) } return self.think(Mind::close) }
+            Part::All => { files::copy(&self.shelf.paths()); }
+            Part::Clear => { self.shelf.clear(); return self.filed() }
+            Part::Earlier | Part::Later => return self.page_files(if part == Part::Later { FIT_MORE as isize } else { -(FIT_MORE as isize) }),
+            Part::Previous | Part::Next => self.watch.skip(part == Part::Next),
+            Part::Play => self.watch.toggle_play(),
+            Part::Wifi => radio(Air::Wifi, s.wifi),
+            Part::Bluetooth => radio(Air::Bluetooth, s.bluetooth),
+            Part::Mute => self.watch.toggle_mute(),
+            Part::Dark => self.out.push(Request::Dark(!self.dark)),
+            // A window opens and takes the keyboard, so nothing is given back.
+            Part::Battery => { self.worker.send(Job::Open("ms-settings:powersleep".into())); return self.think(Mind::close) }
+            Part::Settings => { self.out.push(Request::OpenSettings); return self.think(Mind::close) }
+        }
+        Ok(())
+    }
+
+    fn light(&mut self, to: Option<Part>, keyboard: bool) -> Result<()> {
+        if to == self.lit && keyboard == self.keyboard { return Ok(()) }
+        let told = self.keyboard || keyboard;
+        (self.lit, self.keyboard) = (to, keyboard);
+        self.shine()?;
+        if told { self.tell() }
+        Ok(())
+    }
+    fn shine(&self) -> Result<()> {
+        // The slider's handle and the closed notch itself are enough under the pointer.
+        let item = self.lit.and_then(|p| self.items().iter().find(|i| i.part == p)).filter(|i| i.part != Part::Open && (self.keyboard || i.part != Part::Seek));
+        for (n, l) in self.stage.layers.iter().enumerate() { l.glow.SetIsVisible(item.is_some() && self.stage.shown.is_some_and(|s| s as usize == n))? }
+        let (Some(i), Some(shown)) = (item, self.stage.shown) else { return Ok(()) };
+        let glow = &self.stage.layers[shown as usize].glow;
+        let (t, s) = (&self.theme, self.stage.monitor.scale);
+        let ([l, top, w, h], r) = draw::glow(i, self.keyboard, s);
+        glow.SetOffset(v3(l, top))?;
+        glow.SetSize(v2(w, h))?;
+        glow.SetBrush(&self.g.draw(w, h, |c| if self.keyboard { paint::ring(c, t, [0., 0., w, h], r, s) } else { paint::lit(c, t, [0., 0., w, h], r, self.pressed == Some(i.part), s) })?)
+    }
+
+    fn tell(&mut self) {
+        let (s, at) = (self.stage.monitor.scale, self.stage.at);
+        let c: Vec<_> = self.items().iter().filter(|i| i.part != Part::None).map(|i| {
+            let [l, t, w, h] = i.area;
+            let r = Rect::new((at.0 + l * s) as i32, (at.1 + t * s) as i32, (at.0 + (l + w) * s) as i32, (at.1 + (t + h) * s) as i32);
+            Control::new(i.part.id(), i.label.clone(), i.role(), r).state(i.state.clone()).help(i.help).disabled(i.disabled)
+        }).collect();
+        let focus = self.lit.filter(|_| self.keyboard).map_or(0, |p| p.id());
+        self.stage.access.set("Notch", Role::Toolbar, &c, focus);
+    }
+}
+impl Drop for Notch { fn drop(&mut self) { for t in [TIMER_MIND, TIMER_NEWS, TIMER_SECOND, TIMER_SETTLE, TIMER_WARM] { cancel_timer(self.control, t) } self.watch.controls(Who::Notch, false); self.watch.notch(None) } }
+
+impl Layer {
+    fn new(g: &Gfx) -> Result<Self> {
+        let root = g.comp.CreateContainerVisual()?;
+        root.SetOpacity(0.)?;
+        let glow = g.comp.CreateSpriteVisual()?;
+        glow.SetIsVisible(false)?;
+        root.Children()?.InsertAtTop(&glow)?;
+        Ok(Self { root, glow, items: vec![], pictures: vec![], wide: 0., high: 0. })
+    }
+    /// Shows these items, reusing what is already there.
+    fn fill(&mut self, g: &Gfx, t: &Theme, shape: &Shape, s: f32, (items, wide, high): Page) -> Result<()> {
+        if (wide, high) != (self.wide, self.high) {
+            (self.wide, self.high) = (wide, high);
+            shape.hold(g, &self.root, wide * s)?;
+            self.root.SetSize(v2((wide * s).round(), (high * s).round()))?;
+            self.root.SetCenterPoint(v3((wide * s / 2.).round(), 0.))?;
+        }
+        if items == self.items { return Ok(()) }
+        if items.len() == self.items.len() && items.iter().zip(&self.items).all(|(a, b)| a.same_place(b)) {
+            for ((new, old), v) in items.iter().zip(&self.items).zip(&self.pictures) { if !new.same_look(old) { v.SetBrush(&draw::item(g, t, new, s)?)? } }
+        } else {
+            let all = self.root.Children()?;
+            for p in self.pictures.drain(..) { all.Remove(&p)? }
+            for i in &items {
+                let v = g.comp.CreateSpriteVisual()?;
+                let [l, top, w, h] = i.area.map(|n| (n * s).round());
+                v.SetOffset(v3(l, top))?;
+                v.SetSize(v2(w, h))?;
+                if i.look != Look::Area { v.SetBrush(&draw::item(g, t, i, s)?)? }
+                // The highlight stays on top.
+                all.InsertAtBottom(&v)?;
+                self.pictures.push(v);
+            }
+        }
+        self.items = items;
+        Ok(())
+    }
+}
+
+impl Stage {
+    fn new(g: &Gfx, l: &Looks) -> Result<Self> {
+        let (picture, input) = (Surface::new(Kind::Picture, "Notch picture")?, Surface::new(Kind::Input, "Notch")?);
+        // For copying and pasting files. Nothing can be typed.
+        input.keys(Keys::Typing);
+        let (access, drops) = (Access::new(&input), Drops::new(&input)?);
+        let news = (!l.bar).then(|| AppBar::new(&input));
+        if let Some(n) = &news { n.listen() }
+        picture.private(l.set.private);
+        let scene = g.scene(&picture)?;
+        let (s, r) = (l.monitor.scale, l.monitor.free);
+        let shape = Shape::new(g, &l.theme, l.set.floating, s)?;
+        let half = ((HOME[0] / 2. + ROOM + SWING) * s).ceil() as i32;
+        let mid = (r.left + r.right) / 2;
+        picture.place(Rect::new(mid - half, r.top, mid + half, r.top + ((MARGIN + HOME[1] + ROOM + SWING) * s).ceil() as i32));
+        shape.root.SetOffset(v3(half as f32, 0.))?;
+        scene.root.Children()?.InsertAtTop(&shape.root)?;
+        let layers = [Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?];
+        Ok(Self { _news: news, access, drops, picture, _scene: scene, input, monitor: l.monitor, shape, layers, shown: None, at: (0., 0.), hidden: true })
+    }
+
+    fn show(&mut self, g: &Gfx, t: &Theme, set: &Set, shown: Shown, page: Page) -> Result<()> {
+        let s = self.monitor.scale;
+        let (wide, high) = (page.1, page.2);
+        self.layers[shown as usize].fill(g, t, &self.shape, s, page)?;
+        let open = shown.open();
+        let r = if open && !t.contrast { t.radius.panel } else { CLOSED_ROUND };
+        let r = if set.floating && !open { high / 2. } else { r.min(high / 2.) };
+        // A thin line lies closer to the edge.
+        let top = if !set.floating { 0. } else if high < 10. { 3. } else { MARGIN };
+        self.shape.go(g, t, Form { w: wide * s, h: high * s, r: r * s, top: top * s })?;
+
+        // Up to the edge of the screen, so throwing the pointer there works.
+        let (r, ear) = (self.monitor.free, if open { 0. } else { EAR });
+        let mid = (r.left + r.right) / 2;
+        let half = ((wide / 2. + ear) * s).round() as i32;
+        self.input.place(Rect::new(mid - half, r.top, mid + half, r.top + ((top + high) * s).round() as i32));
+        self.at = (half as f32 - (wide * s / 2.).round(), (top * s).round());
+
+        let was = self.shown.replace(shown);
+        if was == Some(shown) { return Ok(()) }
+        let time = t.time;
+        for (n, l) in self.layers.iter().enumerate() {
+            let v: Visual = l.root.cast()?;
+            let on = n == shown as usize;
+            if !t.animate || was.is_none() { v.SetOpacity(if on { 1. } else { 0. })? }
+            else if on {
+                // It appears while the shape is on its way, and grows along with it.
+                fade_later(&g.comp, &v, 1., time.open * 2 / 3, time.open / 3)?;
+                if open && !was.is_some_and(Shown::open) { settle(&g.comp, &v, 0.93, t.springs.notch)? }
+            } else if was.is_some_and(|w| w as usize == n) { fade(&g.comp, &v, 0., time.quick)? }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

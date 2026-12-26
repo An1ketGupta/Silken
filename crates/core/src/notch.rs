@@ -1,0 +1,136 @@
+//! When the notch at the top of the screen opens and closes, and when it says something by itself.
+
+/// Resting on the notch this long opens it. Passing over it on the way to a window's title bar doesn't.
+pub const OPEN_AFTER: u32 = 140;
+/// It stays this long after the pointer has left, so missing its edge isn't punished.
+pub const CLOSE_AFTER: u32 = 320;
+/// How long news stays.
+pub const NEWS: u32 = 3000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum By { Pointer, Keys }
+
+/// Decides whether the notch is open. Whoever calls it runs one timer: each answer says how long to wait before
+/// calling [`Mind::due`], or None to stop waiting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mind { open: Option<By>, inside: bool, /** Something is being dragged, so the pointer may be anywhere. */ held: bool }
+
+impl Mind {
+    pub fn is_open(&self) -> bool { self.open.is_some() }
+    pub fn inside(&self) -> bool { self.inside }
+    /// It has the keyboard, and gives it back when it closes.
+    pub fn has_keys(&self) -> bool { self.open == Some(By::Keys) }
+    /// The pointer came in. `hover` is the user's choice that this is enough to open it.
+    pub fn enter(&mut self, hover: bool) -> Option<u32> { self.inside = true; (hover && self.open.is_none()).then_some(OPEN_AFTER) }
+    pub fn leave(&mut self) -> Option<u32> { self.inside = false; self.wait() }
+    pub fn hold(&mut self, on: bool) -> Option<u32> { self.held = on; self.wait() }
+    fn wait(&self) -> Option<u32> { (self.open == Some(By::Pointer) && !self.inside && !self.held).then_some(CLOSE_AFTER) }
+    /// The time is up.
+    pub fn due(&mut self) {
+        match self.open {
+            None if self.inside => self.open = Some(By::Pointer),
+            Some(By::Pointer) if !self.inside && !self.held => self.open = None,
+            _ => {}
+        }
+    }
+    pub fn press(&mut self) { if self.open.is_none() { self.open = Some(By::Pointer) } }
+    /// The shortcut opens it for the keyboard, and closes it again.
+    pub fn toggle(&mut self) { self.open = if self.open == Some(By::Keys) { None } else { Some(By::Keys) } }
+    pub fn close(&mut self) { (self.open, self.held) = (None, false) }
+}
+
+/// Something the notch says for a moment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum News { Charging(u8), Low(u8), /** Headphones took over the sound. */ Headphones(String), /** A new screenshot, which can be dragged away at once. */ Shot }
+impl News { /** How long it stays. */ pub fn time(&self) -> u32 { if *self == News::Shot { NEWS + 2000 } else { NEWS } } }
+
+/// The battery is worth a word at these.
+const LOW: [u8; 3] = [20, 10, 5];
+
+/// What changed about the battery that the user wants to know. Percent, and whether it is plugged in.
+pub fn power(was: (u8, bool), now: (u8, bool)) -> Option<News> {
+    if now.1 { return (!was.1).then_some(News::Charging(now.0)) }
+    // Pulling the plug below a mark counts as reaching it.
+    let from = if was.1 { 100 } else { was.0 };
+    LOW.iter().any(|l| from > *l && now.0 <= *l).then_some(News::Low(now.0))
+}
+
+/// The most room for the closed notch between what is left and right of it on the bar, with `gap` on both sides.
+/// It stays in the middle of the screen, so the nearer neighbour decides.
+pub fn room(wide: f32, left_end: f32, right_start: f32, gap: f32) -> f32 { (2. * ((wide / 2. - left_end).min(right_start - wide / 2.) - gap)).max(0.) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resting_opens_and_passing_does_not() {
+        let mut m = Mind::default();
+        assert_eq!(m.enter(true), Some(OPEN_AFTER));
+        assert_eq!(m.leave(), None);
+        m.due();
+        assert!(!m.is_open());
+        m.enter(true);
+        m.due();
+        assert!(m.is_open() && !m.has_keys());
+        assert_eq!(m.leave(), Some(CLOSE_AFTER));
+        // Back in time, so it stays.
+        assert_eq!(m.enter(true), None);
+        m.due();
+        assert!(m.is_open());
+        m.leave();
+        m.due();
+        assert!(!m.is_open());
+    }
+    #[test]
+    fn without_hover_it_takes_a_click() {
+        let mut m = Mind::default();
+        assert_eq!(m.enter(false), None);
+        assert!(!m.is_open());
+        m.press();
+        assert!(m.is_open());
+        assert_eq!(m.leave(), Some(CLOSE_AFTER));
+    }
+    #[test]
+    fn the_pointer_does_not_close_what_the_keyboard_opened() {
+        let mut m = Mind::default();
+        m.toggle();
+        assert!(m.has_keys());
+        assert_eq!((m.enter(true), m.leave()), (None, None));
+        m.due();
+        assert!(m.is_open());
+        m.toggle();
+        assert!(!m.is_open());
+        // Opened by the pointer, the shortcut hands it to the keyboard first.
+        m.press();
+        m.toggle();
+        assert!(m.has_keys());
+    }
+    #[test]
+    fn dragging_a_slider_outside_keeps_it_open() {
+        let mut m = Mind::default();
+        m.enter(true);
+        m.press();
+        assert_eq!(m.hold(true), None);
+        assert_eq!(m.leave(), None);
+        m.due();
+        assert!(m.is_open());
+        assert_eq!(m.hold(false), Some(CLOSE_AFTER));
+        m.due();
+        assert!(!m.is_open());
+    }
+    #[test]
+    fn the_battery_speaks_once_at_each_mark() {
+        assert_eq!(power((64, false), (64, true)), Some(News::Charging(64)));
+        assert_eq!(power((64, true), (65, true)), None);
+        assert_eq!(power((64, true), (64, false)), None);
+        assert_eq!([(21, 20), (20, 19), (12, 9), (6, 5), (5, 4)].map(|(a, b)| power((a, false), (b, false))), [Some(News::Low(20)), None, Some(News::Low(9)), Some(News::Low(5)), None]);
+        assert_eq!(power((15, true), (15, false)), Some(News::Low(15)));
+    }
+    #[test]
+    fn the_nearer_neighbour_limits_the_width() {
+        assert_eq!(room(1000., 200., 900., 10.), 580.);
+        assert_eq!(room(1000., 100., 650., 10.), 280.);
+        assert_eq!(room(1000., 600., 900., 10.), 0.);
+    }
+}

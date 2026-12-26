@@ -9,7 +9,7 @@ use windows::Win32::System::{Com::*, Search::*};
 use windows::Win32::UI::Shell::*;
 use windows::core::*;
 
-enum Ask { Picture(App, u32), Show(String) }
+enum Ask { Picture(App, u32), Thumb(String, u32), Show(String) }
 
 #[derive(Clone)]
 pub struct Finder { quick: Sender<Ask>, files: Sender<String> }
@@ -22,6 +22,7 @@ impl Finder {
             for a in asks {
                 match a {
                     Ask::Picture(app, size) => if let Some(pixels) = apps::icon(&app, size) { post(Event::Picture { key: app.key, size, pixels }) },
+                    Ask::Thumb(path, size) => if let Some((size, pixels)) = apps::thumb(&path, size) { post(Event::Thumb { path, size, pixels }) },
                     Ask::Show(path) => show(&path),
                 }
             }
@@ -75,6 +76,8 @@ impl Finder {
     }
     /// Answers with [`Event::Picture`], if there is one. For a file, use an app whose `exe` is its path.
     pub fn picture(&self, a: App, size: u32) { let _ = self.quick.send(Ask::Picture(a, size)); }
+    /// Answers with [`Event::Thumb`]: what is in the file, or its icon, at most `size` wide and high.
+    pub fn thumb(&self, path: &str, size: u32) { let _ = self.quick.send(Ask::Thumb(path.into(), size)); }
     /// Opens the folder a file is in, with the file selected.
     pub fn show(&self, path: &str) { let _ = self.quick.send(Ask::Show(path.into())); }
     pub fn files(&self, query: &str) { let _ = self.files.send(query.into()); }

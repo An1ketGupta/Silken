@@ -21,6 +21,7 @@ pub mod paired;
 pub mod picture;
 pub mod radio;
 pub mod shell;
+pub mod shots;
 pub mod sound;
 pub mod startup;
 pub mod status;

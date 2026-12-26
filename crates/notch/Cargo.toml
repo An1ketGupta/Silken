@@ -1,0 +1,11 @@
+[package]
+name = "notch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+shell-core.workspace = true
+platform.workspace = true
+ui.workspace = true

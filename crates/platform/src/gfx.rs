@@ -15,7 +15,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 pub type Rgba = [f32; 4];
 fn color(c: Rgba) -> D2D1_COLOR_F { D2D1_COLOR_F { r: c[0], g: c[1], b: c[2], a: c[3] } }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Font { Text, Bold, /** Large text: titles and big numbers. */ Title, Icon }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Align { Left, Center, Right }

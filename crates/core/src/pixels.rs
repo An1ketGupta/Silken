@@ -77,6 +77,24 @@ fn content(px: &[u8], side: usize) -> Option<([usize; 4], f32)> {
     Some(([*l, *t, w, h], full as f32 / 255. / (w * h) as f32))
 }
 
+/// Makes a picture of any shape smaller. Every new pixel is the mean of those it covers.
+pub fn shrink(px: &[u8], (w, h): (u32, u32), (nw, nh): (u32, u32)) -> Vec<u8> {
+    let span = |i: u32, from: u32, to: u32| { let a = i * from / to; a..((i + 1) * from).div_ceil(to).clamp(a + 1, from.max(a + 1)) };
+    let mut out = Vec::with_capacity((nw * nh * 4) as usize);
+    for y in 0..nh {
+        for x in 0..nw {
+            let (mut sum, mut n) = ([0u32; 4], 0);
+            for v in span(y, h, nh) { for u in span(x, w, nw) {
+                let at = ((v * w + u) * 4) as usize;
+                for (s, p) in sum.iter_mut().zip(&px[at..at + 4]) { *s += *p as u32 }
+                n += 1;
+            } }
+            out.extend(sum.map(|s| (s / n) as u8));
+        }
+    }
+    out
+}
+
 /// Gives an icon the same visual size as the others, a soft shadow and, if wanted, the shared tile.
 /// `from` and `to` are the widths of the square pictures.
 pub fn dress(px: &[u8], from: usize, to: usize, how: &Dress) -> Vec<u8> {
@@ -163,5 +181,12 @@ mod tests {
         let d = dress(&picture(100, |_, _| true), 100, 58, &BARE);
         let mid = (29 * 58 + 29) * 4;
         assert_eq!(&d[mid..mid + 4], [10, 100, 200, 255]);
+    }
+    #[test]
+    fn shrinking_keeps_the_mean_and_any_shape() {
+        let px: Vec<u8> = (0..4 * 2).flat_map(|i| [if i % 4 < 2 { 0 } else { 200 }, 10, 20, 255]).collect();
+        assert_eq!(shrink(&px, (4, 2), (2, 1)), [0, 10, 20, 255, 200, 10, 20, 255]);
+        assert_eq!(shrink(&px, (4, 2), (3, 2)).len(), 24);
+        assert_eq!(shrink(&px, (4, 2), (1, 1)), [100, 10, 20, 255]);
     }
 }

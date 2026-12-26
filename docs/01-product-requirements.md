@@ -66,8 +66,19 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | B4 | Clicking a status item opens our Control Center, the clock our calendar, and what's playing our music card. With the Control Center turned off, the matching Windows control opens instead | Must |
 | B5 | Menu with Settings, Lock, Sleep, Restart, Shut down and Exit | Must |
 | B6 | Show on the main monitor or on all monitors | Must |
-| B7 | Show the current track with play and pause | Should |
+| B7 | Show the current track with play and pause. On the main monitor the notch does this while it is on | Should |
 | B8 | Show which apps have notifications, if the user allows it | Should |
+
+### Notch
+
+| ID | Requirement | Priority |
+|---|---|---|
+| N1 | A notch in the middle of the top edge that shows what is playing and opens for the track, the battery and a few switches | Should |
+| N2 | Say for a moment when the PC charges, the battery is low, or headphones connect | Should |
+| N3 | Take files, show new screenshots, and hand both out again by dragging or copying | Should |
+| N4 | Clipboard history with search and pins, off until the user turns it on, and a focus timer | Should |
+| N5 | Receive files from a phone over Wi-Fi with a QR code | Should |
+| N6 | Show when an AI agent such as Claude Code waits, and answer it | Should |
 
 ### Launcher
 

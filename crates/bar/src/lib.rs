@@ -14,6 +14,7 @@ use platform::window::{Kind, Surface, cancel_timer, timer};
 use platform::worker::{Job, Worker};
 use platform::{Event, Key, Rect, Result, WinId, apps};
 use shell_core::apps::{Handle, Window};
+use shell_core::notch::room;
 use shell_core::settings::Settings;
 use std::rc::Rc;
 use ui::menu::From;
@@ -114,7 +115,7 @@ impl Bar {
 
     pub fn update(&mut self, theme: Theme, set: Settings, monitors: &[Monitor]) -> Result<()> {
         let wanted = if set.bar.all_monitors { monitors.len() } else { 1 };
-        if self.theme == theme && self.set.bar == set.bar && self.set.control_center.enabled == set.control_center.enabled && self.strips.len() == wanted && self.strips.iter().zip(monitors).all(|(s, m)| s.monitor.same(m)) { self.set = set; return Ok(()) }
+        if self.theme == theme && self.set.bar == set.bar && self.set.notch.enabled == set.notch.enabled && self.set.control_center.enabled == set.control_center.enabled && self.strips.len() == wanted && self.strips.iter().zip(monitors).all(|(s, m)| s.monitor.same(m)) { self.set = set; return Ok(()) }
         if set.bar.now_playing != self.set.bar.now_playing { self.watch.show_media(set.bar.now_playing) }
         (self.theme, self.set, self.menu, self.focus) = (theme, set, None, None);
         self.build(monitors)
@@ -148,10 +149,23 @@ impl Bar {
         if self.desktop { self.name = "Desktop".into() }
         // A new window isn't in the list yet; keep the old name until it is.
         else if let Some(w) = self.windows.iter().find(|w| w.handle == self.front) { self.name = w.app.name.clone() }
-        let g = groups(&self.name, &self.status, &self.clock, self.set.bar.now_playing, &self.notes);
         let cards = self.set.control_center.enabled;
-        for s in &mut self.strips { s.draw(&self.g, &self.theme, &g, cards)? }
+        for (i, s) in self.strips.iter_mut().enumerate() {
+            // On the main screen the notch shows what's playing.
+            let playing = self.set.bar.now_playing && !(i == 0 && self.set.notch.enabled);
+            s.draw(&self.g, &self.theme, &groups(&self.name, &self.status, &self.clock, playing, &self.notes), cards)?
+        }
         Ok(())
+    }
+
+    /// How wide something in the middle of the main screen can be without touching the groups at its sides, in pixels.
+    pub fn middle(&self) -> f32 {
+        let Some(s) = self.strips.first() else { return f32::MAX };
+        let (full, gap) = (s.monitor.free.width() as f32, MARGIN * s.monitor.scale);
+        let end = |side: fn(Side) -> bool| s.groups.iter().filter(move |g| side(g.side) && !g.empty);
+        let left = end(|s| s == Side::Left).map(|g| g.left + g.width).fold(0., f32::max);
+        let right = end(|s| !matches!(s, Side::Left | Side::Middle)).map(|g| g.left).fold(full, f32::min);
+        room(full, left, right, gap)
     }
 
     fn refresh_fullscreen(&mut self) {

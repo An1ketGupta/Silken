@@ -1,7 +1,7 @@
-use crate::events::{Event, Key, WinId, With, attach, post};
+use crate::events::{Event, Key, WAKE, WinId, With, attach, post, pump};
 use shell_core::{fullscreen::Rect, shortcut::Shortcut};
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
 use windows::Win32::System::{LibraryLoader::GetModuleHandleW, Power::{POWERBROADCAST_SETTING, RegisterPowerSettingNotification}, SystemServices::GUID_CONSOLE_DISPLAY_STATE, WinRT::*};
@@ -19,6 +19,13 @@ static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static QUIT: AtomicU32 = AtomicU32::new(0);
 static SETTINGS: AtomicU32 = AtomicU32::new(0);
 static SHELL: AtomicU32 = AtomicU32::new(0);
+static CONTROL_WINDOW: AtomicIsize = AtomicIsize::new(0);
+pub(crate) fn control_window() -> HWND { HWND(CONTROL_WINDOW.load(Ordering::Relaxed) as _) }
+/// Asks for [`Event::Leave`], which comes at once if the pointer isn't on the window.
+pub(crate) fn watch_pointer(h: HWND) {
+    let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
+    unsafe { let _ = TrackMouseEvent(&mut t); }
+}
 thread_local!(static ON_END: RefCell<Option<Box<dyn FnMut()>>> = const { RefCell::new(None) });
 // The first half of a character that arrives in two messages, such as an emoji.
 thread_local!(static HALF: Cell<u16> = const { Cell::new(0) });
@@ -47,6 +54,7 @@ pub fn start() -> Result<Option<Session>> {
         }
         // A real, never-shown top-level window: message-only windows don't receive broadcasts.
         let control = CreateWindowExW(WS_EX_TOOLWINDOW, &name, &HSTRING::from(shell_core::product::NAME), WS_POPUP, 0, 0, 0, 0, None, None, Some(hi), None)?;
+        CONTROL_WINDOW.store(control.0 as _, Ordering::Relaxed);
         // Windows ends this with the window.
         let _ = RegisterPowerSettingNotification(control.into(), &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
         // Tells which windows flash. Without it, the dock only misses that. Windows ends this one, too.
@@ -89,6 +97,7 @@ extern "system" fn control(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         }
         WM_TIMECHANGE => post(Event::ClockChanged),
         WM_ENDSESSION if w.0 != 0 => ON_END.with(|o| if let Some(f) = o.borrow_mut().as_mut() { f() }),
+        WAKE => pump(),
         NOTICE => crate::notice::heard(h, l.0 as u32),
         WM_TIMER => { unsafe { let _ = KillTimer(Some(h), w.0); } post(Event::Timer(w.0)) }
         // Without the high bit it is a new title or the dark half of a blink.
@@ -112,8 +121,7 @@ extern "system" fn surface(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         }
         match m {
             WM_MOUSEMOVE => {
-                let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
-                let _ = TrackMouseEvent(&mut t);
+                watch_pointer(h);
                 post(Event::Move { win, x, y });
             }
             WM_MOUSELEAVE => post(Event::Leave { win }),
@@ -257,6 +265,10 @@ impl Surface {
             let _ = ImmReleaseContext(self.h, c);
         }
     }
+    /// Leaves it out of screenshots, recordings and screen sharing.
+    pub fn private(&self, on: bool) -> bool { unsafe { SetWindowDisplayAffinity(self.h, if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }).is_ok() } }
+    /// In front of our other windows too, without becoming active.
+    pub fn raise(&self) { unsafe { let _ = SetWindowPos(self.h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
     pub fn show(&self, on: bool) { unsafe { let _ = ShowWindow(self.h, if on { SW_SHOWNOACTIVATE } else { SW_HIDE }); } }
     pub fn activate(&self) -> bool {
         unsafe {

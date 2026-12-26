@@ -60,6 +60,7 @@ pub struct Settings {
     pub control_center: ControlCenter,
     pub overview: Overview,
     pub start: Start,
+    pub notch: Notch,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -87,19 +88,25 @@ pub struct Overview { pub enabled: bool }
 #[serde(default)]
 pub struct Start { pub enabled: bool, /** Files that were opened lately, as Windows keeps them. */ pub files: bool }
 
+/// The black shape in the middle of the top edge.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Notch { pub enabled: bool, /** New screenshots appear in it. */ pub shots: bool, /** A pill below the edge instead of a shape that hangs from it. */ pub floating: bool, /** Resting on it is enough to open it. */ pub hover: bool, /** It says for a moment when the battery or the headphones change. */ pub news: bool, /** Leaves it out of screenshots and screen sharing. */ pub private: bool }
+
 pub const VERSION: u32 = 1;
 pub const WINDOWS_ACCENT: &str = "windows";
 /// The main colour of the wallpaper, which the glass then takes a little of too.
 pub const WALL_ACCENT: &str = "wallpaper";
 
 impl Default for Settings {
-    fn default() -> Self { Self { version: VERSION, welcomed: false, hide_taskbar: false, mode: Mode::Auto, accent: None, wallpaper: false, crash_reports: false, dock: Dock::default(), bar: Bar::default(), launcher: Launcher::default(), control_center: ControlCenter::default(), overview: Overview::default(), start: Start::default() } }
+    fn default() -> Self { Self { version: VERSION, welcomed: false, hide_taskbar: false, mode: Mode::Auto, accent: None, wallpaper: false, crash_reports: false, dock: Dock::default(), bar: Bar::default(), launcher: Launcher::default(), control_center: ControlCenter::default(), overview: Overview::default(), start: Start::default(), notch: Notch::default() } }
 }
 impl Default for Dock { fn default() -> Self { Self { enabled: true, edge: Edge::Bottom, size: 48., magnify: true, hide: Hide::Never, previews: true, tiles: true } } }
 impl Default for Bar { fn default() -> Self { Self { enabled: true, all_monitors: true, now_playing: true } } }
 impl Default for ControlCenter { fn default() -> Self { Self { enabled: true, notifications: false } } }
 impl ControlCenter { pub fn listens(&self) -> bool { self.enabled && self.notifications } }
 impl Default for Start { fn default() -> Self { Self { enabled: true, files: true } } }
+impl Default for Notch { fn default() -> Self { Self { enabled: true, shots: true, floating: false, hover: true, news: true, private: false } } }
 impl Default for Overview { fn default() -> Self { Self { enabled: true } } }
 impl Default for Launcher { fn default() -> Self { Self { enabled: true, shortcut: shortcut::DEFAULT.into(), files: true, recent: true, engine: Engine::Google } } }
 
@@ -130,7 +137,7 @@ mod tests {
     fn missing_fields_use_defaults() {
         let s: Settings = toml::from_str("[dock]\nedge = \"left\"").unwrap();
         assert_eq!(s.dock.edge, Edge::Left);
-        assert!(s.dock.magnify && s.bar.enabled && s.control_center.enabled && !s.control_center.notifications && s.overview.enabled && s.start.enabled && s.start.files && s.launcher.recent && !s.hide_taskbar && !s.crash_reports);
+        assert!(s.dock.magnify && s.bar.enabled && s.control_center.enabled && !s.control_center.notifications && s.overview.enabled && s.start.enabled && s.start.files && s.launcher.recent && s.notch.enabled && s.notch.hover && !s.notch.private && !s.hide_taskbar && !s.crash_reports);
     }
     #[test]
     fn hiding_reads_old_and_new_words() {
