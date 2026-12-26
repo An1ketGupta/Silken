@@ -15,22 +15,14 @@ def rounded(picture, radius):
 for look in "light", "dark":
     page = ImageOps.fit(Image.open(root / f"crates/ui/src/wall/tide-{look}.jpg").convert("RGB"), size, Image.LANCZOS)
     x = 150
-    for name in "Panel", "Notch-agents-asks", "Today":
+    for name, width in ("Panel", 520), ("Music", 500), ("Today", 500):
         panel = Image.open(root / f"target/pictures/{name}-{look}.bmp").convert("RGB")
-        width = {"Panel": 520, "Notch-agents-asks": 0, "Today": 500}[name] or 500
         panel = panel.resize((width, round(panel.height * width / panel.width)), Image.LANCZOS)
-        parts = [panel]
-        if name.startswith("Notch"):
-            music = Image.open(root / f"target/pictures/Music-{look}.bmp").convert("RGB")
-            parts = [music.resize((500, round(music.height * 500 / music.width)), Image.LANCZOS), panel]
-        high = sum(p.height for p in parts) + 40 * (len(parts) - 1)
-        y = (size[1] - high) // 2
-        for p in parts:
-            mask = rounded(p, 32)
-            shade = Image.new("L", size)
-            shade.paste(mask.point(lambda v: v * 90 // 255), (x, y + 18))
-            page.paste((4, 24, 32), (0, 0), shade.filter(ImageFilter.GaussianBlur(26)))
-            page.paste(p, (x, y), mask)
-            y += p.height + 40
+        y = (size[1] - panel.height) // 2
+        mask = rounded(panel, 32)
+        shade = Image.new("L", size)
+        shade.paste(mask.point(lambda v: v * 90 // 255), (x, y + 18))
+        page.paste((4, 24, 32), (0, 0), shade.filter(ImageFilter.GaussianBlur(26)))
+        page.paste(panel, (x, y), mask)
         x += width + 50
     page.resize((1600, 900), Image.LANCZOS).save(root / f"docs/pictures/panels-{look}.png", optimize=True)

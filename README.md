@@ -6,7 +6,7 @@ A calm, polished desktop for Windows 11: a dock, a top bar, a notch, Start, a la
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/panels-dark.png">
-  <img alt="The Control Center, the music card, a question from Claude Code in the notch, and the calendar with notifications" src="docs/pictures/panels-light.png">
+  <img alt="The Control Center, the music card, and the calendar with notifications" src="docs/pictures/panels-light.png">
 </picture>
 
 ## What you get
