@@ -103,7 +103,9 @@ On the desktop, 137 checks pass in all eight tests: `test-cards` 23, `test-bar` 
 
 The memory test of the panels compared only two rounds, which differ by up to 13 MB by chance, so it failed now and then. It now takes the trend through 22 rounds, with the same limit of 20 KB. It gives 1.5 KB for opening and 6.6 KB for changing, and 31 KB for a copy that leaves 30 KB behind on purpose.
 
-**Open after that:** the desktop tests on the combined version, above all `test-control`, `test-cards` and `test-edge`. Joining a network, a wrong password, pairing, connecting headphones, and the package with its new permissions.
+On the desktop, `test-control` 22, `test-cards` 25 and `test-edge` 18 pass on the combined version. `test-cards` needed a second try, because the pointer slipped back a step by itself.
+
+**Open after that:** the other desktop tests on the combined version. Joining a network, a wrong password, pairing, connecting headphones, and the package with its new permissions.
 
 ### Earlier results
 
