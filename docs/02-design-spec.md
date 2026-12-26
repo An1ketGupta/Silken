@@ -100,7 +100,8 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 
 - **Order:** the Start button, a divider, pinned apps, a divider, running apps that aren't pinned, a divider, then the Recycle Bin.
 - **Start button:** four shapes in the accent colour, one of them round, on the same tile as the apps. It isn't Microsoft's logo. A click opens or closes Start, and the dock stays while it is open. Right-click for tools such as Task Manager, and for "Show Windows taskbar". It can't be moved, only turned off together with Start.
-- **Taskbar button:** a screen with a bar at its bottom, in the accent colour, beside the bin. It is there while the user lets us hide the Windows taskbar. A click shows the taskbar, another hides it, and it is marked while the taskbar is up. Its menu leads to the Windows page for the taskbar and can remove the button, which Settings brings back.
+- **Background apps:** an arrow in the accent colour, beside the bin. It is there while the user lets us hide the Windows taskbar. A click lists the apps with an icon on that taskbar, with "Show Windows taskbar" below them. Choosing an app leads to "Open" and "Quit"; Esc goes back to the list. Parts of Windows can only be opened. Right-click the arrow for the Windows page for the taskbar, or to remove the button, which Settings brings back.
+- **Quit:** also in the menu of an app in the dock, if it has such an icon, as closing its windows leaves it running. If the app is still there after 6 seconds, the arrow hops and gets the amber mark until the list is opened. The app is then marked "didn't quit", and its menu offers "Force quit...", which asks first.
 - **Click:** not running → launch. In the background → focus. Already in front → minimise. Several windows → show the window list.
 - **Too many icons:** shrink to 32 px first, then scroll.
 - **Neighbours:** magnification affects about two icons on each side of the pointer.

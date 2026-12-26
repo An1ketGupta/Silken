@@ -5,6 +5,7 @@
 pub mod access;
 pub mod agents;
 pub mod apps;
+pub mod background;
 mod bluetooth;
 mod brightness;
 pub mod clipboard;

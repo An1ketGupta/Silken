@@ -1,11 +1,11 @@
 //! Slow work, kept off the UI thread. Answers come back as events.
-use crate::{apps, icons::{self, Wanted}, events::{Event, post}, startup::startup, wallpaper};
+use crate::{apps, background, icons::{self, Wanted}, events::{Event, post}, startup::startup, wallpaper};
 use shell_core::{apps::App, fullscreen::Rect, pixels::Dress};
 use std::path::Path;
 use std::sync::mpsc::{Sender, channel};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
 
-pub enum Job { ListWindows, Icon(App, u32), /** An icon with something around it. */ Dressed(App, u32, Dress), Launch(App), /** Is a window in this area? */ Covered(Rect), /** Shows our wallpaper or the user's own. Nothing means only finding out whether we could. */ Wallpaper(Option<wallpaper::Ask>), /** Minimises everything, or brings it back. */ Desktop, /** Finds the main colour of the wallpaper. */ WallColour, /** Finds what the dock needs to know about an app, and has it pinned there. */ PinToDock(App), Open(String), OpenWith(App, Vec<String>), /** Reads or changes starting with Windows. The flag is for tests. */ Startup(Option<bool>, bool) }
+pub enum Job { ListWindows, /** Finds the apps with an icon beside the clock. */ ListBackground, Icon(App, u32), /** An icon with something around it. */ Dressed(App, u32, Dress), Launch(App), /** Is a window in this area? */ Covered(Rect), /** Shows our wallpaper or the user's own. Nothing means only finding out whether we could. */ Wallpaper(Option<wallpaper::Ask>), /** Minimises everything, or brings it back. */ Desktop, /** Finds the main colour of the wallpaper. */ WallColour, /** Finds what the dock needs to know about an app, and has it pinned there. */ PinToDock(App), Open(String), OpenWith(App, Vec<String>), /** Reads or changes starting with Windows. The flag is for tests. */ Startup(Option<bool>, bool) }
 
 #[derive(Clone)]
 pub struct Worker { jobs: Sender<Job>, icons: Sender<Wanted> }
@@ -20,6 +20,7 @@ impl Worker {
             while let Ok(job) = rx.recv() {
                 match job {
                     Job::ListWindows => post(Event::WindowList(known.list())),
+                    Job::ListBackground => post(Event::Background(background::list())),
                     Job::Icon(app, size) => if let Some(pixels) = apps::icon(&app, size) { post(Event::Icon { app, size, pixels, dressed: false }) },
                     Job::Dressed(..) => {} // See `send`.
                     Job::Covered(r) => post(Event::Covered(apps::covered(r))),

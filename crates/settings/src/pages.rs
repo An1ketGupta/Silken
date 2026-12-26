@@ -17,7 +17,7 @@ pub const STEPS: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
-    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchAgents, NotchSound, NotchShots, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, TaskbarButton, Wallpaper, AllMonitors, BarHides, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
+    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchAgents, NotchSound, NotchShots, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, BackgroundButton, Wallpaper, AllMonitors, BarHides, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
     Files, Engine(Engine), Record, Forget, Startup, StartupApps, TaskbarPage, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
     CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens the source code. */ Source, /** Opens a page of the website. */ Site(&'static str),
 }
@@ -118,7 +118,7 @@ impl Facts<'_> {
                 }
                 v.extend(self.pieces());
                 let blocked = self.known.aside && !s.hide_taskbar;
-                let help = if self.known.aside { ASIDE } else if s.dock.enabled && s.dock.taskbar { "A button in the dock brings it up. Exiting puts it back the way it was" } else { "\"Show Windows taskbar\", in the menu of the Start button or of the top bar, brings it up. Exiting puts it back the way it was" };
+                let help = if self.known.aside { ASIDE } else if s.dock.enabled && s.dock.background { "The menu of the arrow in the dock brings it up. Exiting puts it back the way it was" } else { "\"Show Windows taskbar\", in the menu of the Start button or of the top bar, brings it up. Exiting puts it back the way it was" };
                 v.push(Item::Switch { label: "Hide the Windows taskbar", help: help.into(), on: s.hide_taskbar, disabled: blocked, act: Act::Taskbar(!s.hide_taskbar) });
                 v.push(self.startup());
                 let mut b = vec![("Startup apps in Windows", Act::StartupApps)];
@@ -137,7 +137,7 @@ impl Facts<'_> {
                 v.push(switch("Magnification", "Icons grow under the pointer", d.magnify, Act::Magnify));
                 v.push(choice("Hide the dock", d.hide, vec![("Never", Hide::Never, Act::Hide(Hide::Never)), ("When covered", Hide::Covered, Act::Hide(Hide::Covered)), ("Always", Hide::Always, Act::Hide(Hide::Always))]));
                 v.push(switch("Window previews", "Shown while the pointer rests on an icon", d.previews, Act::Previews));
-                if s.hide_taskbar && !self.known.aside { v.push(switch("Button for the Windows taskbar", "Shows the hidden taskbar, and hides it again", d.taskbar, Act::TaskbarButton)) }
+                if s.hide_taskbar && !self.known.aside { v.push(switch("Button for background apps", "Lists the apps that have an icon on the hidden taskbar, and quits them", d.background, Act::BackgroundButton)) }
                 v.push(Item::Text("Press Ctrl+Alt+D to use the dock from the keyboard.".into()));
             }
             Page::Bar => {
@@ -221,7 +221,7 @@ impl Facts<'_> {
             2 => { let mut v = vec![Item::Title("What would you like to use?")]; v.extend(self.pieces()); v }
             3 => vec![
                 Item::Title("Hide the Windows taskbar?"),
-                Item::Text(format!("It no longer slides in at the screen edge.{} To see the taskbar, use its button in the dock, or choose \"Show Windows taskbar\" in the menu of the top bar. Exiting puts it back the way it was.", if self.set.start.enabled { " The Windows key opens our Start instead of Windows' own." } else { "" })),
+                Item::Text(format!("It no longer slides in at the screen edge.{} To see the taskbar, or an app that only has an icon there, use the arrow in the dock, or choose \"Show Windows taskbar\" in the menu of the top bar. Exiting puts it back the way it was.", if self.set.start.enabled { " The Windows key opens our Start instead of Windows' own." } else { "" })),
                 choice("Taskbar", self.set.hide_taskbar, vec![("Yes, hide it", true, Act::Taskbar(true)), ("Keep it visible", false, Act::Taskbar(false))]),
             ],
             4 => { let mut v = vec![Item::Title("Open the launcher with a shortcut"), Item::Text("Choose the box, then press the keys you want.".into())]; v.extend(self.shortcut()); v }
@@ -258,7 +258,7 @@ pub fn apply(s: &mut Settings, a: Act) -> bool {
         Act::Magnify => s.dock.magnify ^= true,
         Act::Hide(h) => s.dock.hide = h,
         Act::Tiles => s.dock.tiles ^= true,
-        Act::TaskbarButton => s.dock.taskbar ^= true,
+        Act::BackgroundButton => s.dock.background ^= true,
         Act::Wallpaper => s.wallpaper ^= true,
         Act::Previews => s.dock.previews ^= true,
         Act::BarHides => s.bar.hide ^= true,
@@ -313,11 +313,11 @@ mod tests {
         assert!(!s.hide_taskbar && matches!(&f.step(3)[2], Item::Choice { chosen: 1, .. }));
     }
     #[test]
-    fn the_taskbars_button_is_offered_only_while_the_taskbar_hides() {
-        let offers = |hide_taskbar, aside| { let (s, known) = (Settings { hide_taskbar, ..Settings::default() }, Known { aside, ..Known::default() }); acts(&Facts { set: &s, startup: None, recording: false, known: &known }.page(Page::Dock)).contains(&Act::TaskbarButton) };
+    fn the_button_for_background_apps_is_offered_only_while_the_taskbar_hides() {
+        let offers = |hide_taskbar, aside| { let (s, known) = (Settings { hide_taskbar, ..Settings::default() }, Known { aside, ..Known::default() }); acts(&Facts { set: &s, startup: None, recording: false, known: &known }.page(Page::Dock)).contains(&Act::BackgroundButton) };
         assert_eq!([offers(true, false), offers(false, false), offers(true, true)], [true, false, false]);
         let mut s = Settings::default();
-        assert!(apply(&mut s, Act::TaskbarButton) && !s.dock.taskbar);
+        assert!(apply(&mut s, Act::BackgroundButton) && !s.dock.background);
     }
     #[test]
     fn safe_mode_offers_a_way_out() {

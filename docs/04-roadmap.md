@@ -170,6 +170,16 @@ Both came together on 27 December 2026: the page for Claude Code has its button 
 
 **Open for stage 1:** the short messages about the battery and headphones and the floating shape on a real screen, and a second monitor. `test-bar` and `test-cards` now turn the notch off first and haven't run since.
 
+### After the notch: background apps
+
+Built on 27 December 2026, because apps such as WhatsApp and Tailscale could only be closed from the hidden taskbar. An arrow in the dock lists them (D14), and they can be quit from there or from their menu in the dock (D15).
+
+Unit tests start small programs that quit when asked, only hide, refuse, or hang: the first is gone in 0.05 s, and the others stay until they are ended by force.
+
+`test-edge` ran twice on 27 December with the release build. The first run failed a check about Ctrl+Esc and stopped before it reached the arrow. In the second, all 10 checks of the arrow pass, 5 with the dock at the left and 5 at the bottom, and 3 about Ctrl+Esc fail. From the log, our Start seems to have come back once after Windows reported its own late, and once the second press of Win+. seems to have opened ours, so the next presses did the opposite. Neither cause is confirmed.
+
+**Open:** those two, in the code for the Windows key, and quitting real apps.
+
 ### Earlier results
 
 | Measured on the release build | Result | Limit |
@@ -454,7 +464,7 @@ If time runs short, V9, V10, F9, F10 and F11 move to 1.1. The other items stay.
 - More languages
 - Themes that users make and share
 - Desktop widgets
-- Tray icons in the bar, if Windows ever offers a supported way
+- The own menus of tray icons, if Windows ever offers a supported way
 
 ## Who does what
 
