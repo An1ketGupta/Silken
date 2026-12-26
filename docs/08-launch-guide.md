@@ -51,7 +51,8 @@ Partner Center asks for these:
 | Why does it need `runFullTrust`? | It is a desktop program that draws a dock and a top bar, lists open windows and reserves screen space through documented Windows functions |
 | Why `radios`? | The Control Center has switches for Wi-Fi and Bluetooth |
 | Why `userNotificationListener`? | If the user turns it on, the calendar panel lists their notifications and offers to copy a sign-in code. They stay in memory on the PC |
-| Notes for the testers | It asks before setting the taskbar to auto-hide, and restores it on Exit, which is in the menu at the top left. It injects no code, hooks no keyboard and changes no system file |
+| Why `wiFiControl` and `bluetooth`? | It lists Wi-Fi networks and Bluetooth devices, and connects to the one the user chooses. Windows asks for the location, because networks could reveal it. We don't use it for anything else |
+| Notes for the testers | It asks before setting the taskbar to auto-hide and keeping it from sliding in at the screen edge. The Windows key still shows it. It restores the taskbar on Exit, which is in the menu at the top left. It injects no code, hooks no keyboard and changes no system file |
 | Price in the Store | Free. The description must say: "Free for 7 days. After that, a licence costs $3.99 once, bought on our website." Microsoft's policies 10.8.1 and 10.8.4 allow this if it is stated clearly |
 | Privacy policy | The address of `privacy.html` on your website |
 

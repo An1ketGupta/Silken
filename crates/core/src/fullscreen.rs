@@ -16,6 +16,8 @@ impl Rect {
         } else if bar.left - r.left < r.right - bar.right { r.left = bar.right } else { r.right = bar.left }
         r
     }
+    /// The lowest `deep` pixels.
+    pub fn foot(&self, deep: i32) -> Rect { Rect::new(self.left, self.bottom - deep, self.right, self.bottom) }
     pub fn covers(&self, o: &Rect) -> bool { self.left <= o.left && self.top <= o.top && self.right >= o.right && self.bottom >= o.bottom }
 }
 

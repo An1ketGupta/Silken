@@ -258,6 +258,12 @@ impl Dock {
         self.input.place(strip(deep, self.origin() as i32, (self.origin() + self.rest.length) as i32, self.raised()));
     }
 
+    /// Comes in front of the taskbar again, if the pointer reached the dock's part of the bottom edge.
+    pub fn touched(&self, (x, y): (i32, i32)) {
+        let r = self.resting();
+        if self.set.dock.edge == Edge::Bottom && (r.left..r.right).contains(&x) && (r.top..r.bottom).contains(&y) { self.place() }
+    }
+
     /// Where the dock is on the screen when it isn't hidden.
     fn resting(&self) -> Rect {
         let (r, far) = (self.monitor.free, (self.m.thickness() + MARGIN * self.monitor.scale) as i32);

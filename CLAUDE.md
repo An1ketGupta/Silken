@@ -10,7 +10,8 @@ A desktop layer for Windows 11 in native Rust. Requirements, design, limits and 
 | Quick build for trying things | `cargo build --profile fast` |
 | Run | `target\release\shell-layer.exe` |
 | Stop, and restore the desktop | `target\release\shell-layer.exe --quit` |
-| Desktop tests | `tools\test-dock.ps1`, `test-bar.ps1`, `test-looks.ps1`, `test-safety.ps1`, `test-status.ps1`, `test-extras.ps1`, `test-media.ps1`, `test-launcher.ps1`, `test-settings.ps1`, `test-panel.ps1`, `test-overview.ps1`, `test-wallpaper.ps1` (changes the wallpaper for a few seconds), `test-taskbar.ps1` (moves the Windows taskbar and puts it back), `test-control.ps1` (`-Bluetooth` also switches Bluetooth), `test-cards.ps1` (sends itself a silent notification) |
+| Desktop tests | `tools\test-dock.ps1`, `test-bar.ps1`, `test-looks.ps1`, `test-safety.ps1`, `test-status.ps1`, `test-extras.ps1`, `test-media.ps1`, `test-launcher.ps1`, `test-settings.ps1`, `test-panel.ps1`, `test-overview.ps1`, `test-wallpaper.ps1` (changes the wallpaper for a few seconds), `test-taskbar.ps1` (moves the Windows taskbar and puts it back), `test-control.ps1` (`-Bluetooth` also switches Bluetooth), `test-cards.ps1` (sends itself a silent notification), `test-edge.ps1` (the hidden taskbar stays away) |
+| Reads the Wi-Fi networks and Bluetooth devices around, prints no names | `cargo test -p platform nearby_live -- --ignored --nocapture` |
 | Radios, brightness and volume without the desktop; moves the last two by 1% and back | `cargo test -p platform live -- --ignored --nocapture` |
 | Tracks, apps' volume, sound devices and Bluetooth without the desktop; plays a silent track | `cargo test -p platform live_lists -- --ignored --nocapture` |
 | Pictures of the bar and every panel in `target\pictures`, without showing a window | `cargo test -p bar -p control-center pictures -- --ignored` |
@@ -21,7 +22,7 @@ A desktop layer for Windows 11 in native Rust. Requirements, design, limits and 
 | What still stands in the way of a release | `tools\check-release.ps1` |
 | Source lines for a crash report | `tools\read-crash.ps1 <report.txt>` |
 | After changing a dependency: the licence list in the app | `tools\make-licences.ps1` |
-| Memory left behind by closed windows (about a minute, shows nothing on screen) | `cargo test --profile fast -p settings leaks -- --ignored --nocapture`, or `-p control-center`, or `-p overview` |
+| Memory left behind by closed windows (about a minute, up to three for the control center, shows nothing on screen) | `cargo test --profile fast -p settings leaks -- --ignored --nocapture`, or `-p control-center`, or `-p overview` |
 | Cost of idling and hovering | `tools\stress-dock.ps1` |
 | Memory after opening Settings again and again on screen; takes the focus | `tools\leak-settings.ps1` |
 | What the glass costs in graphics and power | `tools\measure-glass.ps1` |

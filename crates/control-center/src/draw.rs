@@ -4,10 +4,16 @@ use platform::comp::CompositionBrush;
 use platform::gfx::{Align, Canvas, Font, Gfx, Rgba};
 use platform::status::Cover;
 use platform::{Interface, Result};
+use shell_core::edit::Line;
 use ui::{Theme, paint::{outline, soft}, theme::blend};
 
 /// Corners of the square switches.
 pub const TILE_ROUND: f32 = 20.;
+
+/// Between the edge of a text field and its text.
+pub const INSET: f32 = 12.;
+/// How far long text in a field moves to the left, so its cursor can be seen.
+pub fn shift(g: &Gfx, t: &Theme, l: &Line, wide: f32, s: f32) -> f32 { (g.text_at(l.text(), Font::Text, t.size.body * s, l.cursor()) - (wide - 2. * INSET) * s).max(0.) }
 
 fn faint(c: Rgba, by: f32) -> Rgba { [c[0], c[1], c[2], c[3] * by] }
 
@@ -140,11 +146,12 @@ fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
                 Pic::Strong(what) => { icon(c, what, 16., room, t.accent)?; 46. }
                 Pic::App(p) => { let d = (28. * s).round(); if let Some(p) = p { c.picture(&p.pixels, p.size, [(11. * s).round(), ((h - d) / 2.).round(), d], 0.)? } else { soft(c, t, [11. * s, (h - d) / 2., d, d], t.radius.small * s, t.fill, s)? } 50. }
             };
-            let used = match end { End::Nothing => 14., End::Arrow => 32., End::Check => 46. } + if aside.is_empty() { 0. } else { 44. };
+            let used = match end { End::Nothing => 14., End::Arrow => 32., End::Check => 46., End::Lock => 40. } + if aside.is_empty() { 0. } else { 44. };
             lines(c, from, wide - from - used, name, detail)?;
             if !aside.is_empty() { c.text(aside, Font::Text, t.size.small * s, [w - 60. * s, 0., 46. * s, h], Align::Right, ink2)? }
             match end {
                 End::Nothing => Ok(()),
+                End::Lock => icon(c, "\u{E72E}", 12., [w - 35. * s, 0., 20. * s, h], ink2),
                 End::Arrow => icon(c, "\u{E76C}", 10., [w - 32. * s, 0., 20. * s, h], ink2),
                 End::Check => { let d = 22. * s; let a = [w - 36. * s, (h - d) / 2., d, d]; c.fill(a, d / 2., t.accent)?; icon(c, "\u{E73E}", 11., a, t.on_accent) }
             }
@@ -187,7 +194,26 @@ fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
             }
             Ok(())
         }
-        Look::Button(text) => { c.fill(all, h / 2., t.accent)?; c.text(text, Font::Bold, t.size.body * s, all, Align::Center, t.on_accent) }
+        Look::Button(text, main) => {
+            let strong = *main && !i.disabled;
+            if strong { c.fill(all, h / 2., t.accent)? } else { soft(c, t, all, h / 2., t.fill, s)? }
+            c.text(text, Font::Bold, t.size.body * s, all, Align::Center, if strong { t.on_accent } else { ink })
+        }
+        Look::Field { line: l, hint, typing, .. } => {
+            outline(c, all, h / 2., if *typing { 2. } else { 1. } * s, if *typing { t.accent } else { ink2 })?;
+            let (px, inner) = (t.size.body * s, w - 2. * INSET * s);
+            let left = INSET * s - shift(g, t, l, wide, s);
+            let along = |byte| left + g.text_at(l.text(), Font::Text, px, byte);
+            c.within([INSET * s - 1., 0., inner + 3. * s, h], |c| {
+                let (from, to) = l.selection();
+                if from != to && *typing { c.fill([along(from), 7. * s, along(to) - along(from), h - 14. * s], 3. * s, faint(t.accent, 0.45))? }
+                if l.is_empty() { c.text(hint, Font::Text, px, [INSET * s, 0., inner, h], Align::Left, ink2)? } else { c.text(l.text(), Font::Text, px, [left, 0., 100_000., h], Align::Left, ink)? }
+                // It doesn't blink, because each blink would mean drawing it all again.
+                if *typing { c.fill([along(l.cursor()).round(), 9. * s, (1.5 * s).max(1.).round(), h - 18. * s], 0., ink)? }
+                Ok(())
+            })
+        }
+        Look::Bar => c.fill(all, w / 2., t.press),
     }
 }
 
@@ -214,7 +240,8 @@ mod tests {
     #[test]
     #[ignore = "makes pictures to look at"]
     fn pictures() {
-        use crate::content::{View, tests::{laptop, notes, show}};
+        use crate::content::{Part, View, tests::{VIEWS, around, laptop, notes, show}};
+        use shell_core::nearby::{Problem, Question};
         let _session = platform::window::start().unwrap().expect("another copy is running");
         let (g, s) = (Gfx::new().unwrap(), 1.5);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
@@ -226,12 +253,18 @@ mod tests {
         for dark in [true, false] {
             let sys = System { dark, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None };
             let t = Theme::new(&sys, &Settings::default());
-            for view in [View::Panel, View::Sound, View::Devices, View::Music, View::Today] {
+            for view in VIEWS {
                 let mut st = laptop();
                 if let Some(m) = &mut st.media { m.cover = Some(cover.clone()) }
                 let ns = notes(3);
-                for (name, ns) in [("", &ns), ("-ask", &platform::notes::Notes::Off)].into_iter().take(if view == View::Today { 2 } else { 1 }) {
-                    let (items, w, h) = show(view, &st, ns, None, |f| crate::content::Facts { dark, ..*f }.layout());
+                // Some have a second picture: before the user allowed notifications, with a password, and with a question.
+                for (name, ns) in [("", &ns), ("-ask", &platform::notes::Notes::Off)].into_iter().take(if matches!(view, View::Today | View::Networks | View::Devices) { 2 } else { 1 }) {
+                    let mut list = around(view);
+                    if let Some(l) = list.as_mut().filter(|_| !name.is_empty()) {
+                        if view == View::Networks { l.press(Part::Row(3)); l.line.insert("low tide at nine") }
+                        else { let mut a = l.around.clone(); a.question = Some(("Keyboard".into(), Question::Same("482913".into()))); a.problem = Some(("Speaker".into(), Problem::Connect)); l.update(a); }
+                    }
+                    let (items, w, h) = show(view, &st, ns, None, |f| crate::content::Facts { dark, list: list.as_ref(), typing: true, ..*f }.layout());
                     let (w, h) = ((w * s) as u32, (h * s) as u32);
                     let px = g.pixels(w, h, |c| {
                         c.fill([0., 0., w as f32, h as f32], 0., t.solid)?;
