@@ -147,12 +147,18 @@ Built on the branch `notch` on 26 December 2026. You asked for it after seeing [
 | **1. The notch** | The shape, opening and closing, its first page with music, battery and switches, news about the battery and headphones, and its page in Settings | Built. Its look is waiting for approval |
 | **2. Files and screenshots** | Drop files in and drag them out, and new screenshots appear. PDFs, converting, resizing and shrinking pictures were left out at your request | Built |
 | **3. Clipboard and timer** | History with search and pins, a focus timer and a stopwatch | Built |
-| **4. Files from a phone** | A QR code opens a page on the phone, which sends files over Wi-Fi | - |
-| **5. AI agents** | See when Claude Code waits, and allow or deny from the notch | - |
+| **4. Files from a phone** | A QR code opens a page on the phone, which sends files over Wi-Fi | Left out at your request |
+| **5. AI agents** | See when Claude Code waits, and allow or deny from the notch | Built |
 
 `tools\test-notch.ps1` ran on 26 December 2026 with the `fast` build: all 18 checks pass. Its pictures showed that the ring for the keyboard couldn't be seen on the white play button. It now lies around it, and in the music card and the Control Center too. The second run, with the files, passed all 26 checks and showed that ring on the screen. It dragged a file out to another window and one in from there, and noticed a new picture in the Screenshots folder.
 
 The third run, with the timer, passed 33 of 34 checks. While the timer counted, the notch came in front of the overview each second and took the pointer there. It now keeps its place among the windows, which a unit test checks; the fourth run stopped before it got there. It stopped early at the search field: after the click, another window still had the keyboard. The field now takes it the way the launcher does. The run also showed that the bar came in front of the notch just after starting, so the notch didn't open; the bar keeps its place now. The fifth run passed all 41 checks, with all three fixes and the copied texts.
+
+Stage 5 was tried with a real Claude Code 2.1.354 on 26 December 2026, without the notch on screen: its request came in, "deny" went back, and it didn't run the command. That session had our hooks only on its command line, so the user's settings weren't touched.
+
+The sixth run, on 27 December 2026 with the new page, passed all 45 checks. A made-up Claude Code got "allow" and "deny" from real clicks, and a double click didn't allow the next request. The part with copied texts was skipped, because the clipboard held more than text; it passed in the fifth run.
+
+**Open for stage 5:** "allow" with a real Claude Code; whether its own question can be answered in the terminal while the notch shows it, which its documentation doesn't say; and finding its window in Windows Terminal and VS Code.
 
 **Open for stage 3:** the menu of a copied text, and a timer that ends while the PC sleeps. The test for noticing copies runs on a hidden clipboard of its own, so it never touches the user's. Pinned texts are gone after exiting, because nothing copied is stored; whether they should stay is up to you.
 

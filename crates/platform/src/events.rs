@@ -51,6 +51,10 @@ pub enum Event {
     Screenshot(String),
     /// A text was copied in some app. Only sent while someone holds [`crate::clipboard::Copies`], and never for private ones.
     Copied(String),
+    /// Claude Code said something, on this connection. Only sent while someone holds [`crate::agents::Agents`].
+    Agent(u64, shell_core::agents::Said),
+    /// Whoever asked on this connection no longer waits for an answer.
+    AgentGone(u64),
     /// A small picture of a file, `w` x `h`, or its icon.
     Thumb { path: String, size: (u32, u32), pixels: Vec<u8> },
     /// The PC woke up, or its clock or time zone was changed.

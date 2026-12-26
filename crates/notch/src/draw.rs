@@ -1,5 +1,5 @@
 //! How each thing on the notch looks.
-use crate::content::{FIELD_TEXT, FIELD_WIDE, HANDLE, Ink, Item, Look, Part, THUMB, Thumb};
+use crate::content::{ASKED_ROOM, ASKED_TEXT, FIELD_TEXT, FIELD_WIDE, HANDLE, Ink, Item, Look, Part, THUMB, Thumb};
 use platform::Result;
 use platform::comp::CompositionSurfaceBrush;
 use shell_core::edit::Line;
@@ -136,6 +136,17 @@ pub fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
             c.text(title, Font::Title, 16. * s, [0., mid - 12. * s, w, 24. * s], Align::Center, t.text)?;
             c.text(more, Font::Text, 12. * s, [8. * s, mid + 14. * s, w - 16. * s, 20. * s], Align::Center, t.text2)
         }
+        Look::Asked(text) => {
+            soft(c, t, all, TILE * s, t.card, s)?;
+            let [x, y] = ASKED_ROOM.map(|n| n * s);
+            c.within([x, y, w - 2. * x, h - 2. * y], |c| c.paragraph(text, Font::Text, ASKED_TEXT * s, [x, y, w - 2. * x, h - 2. * y], t.text))
+        }
+        Look::Session { name, says, ink: i2 } => {
+            soft(c, t, all, h / 2., t.card, s)?;
+            let x = 14. * s;
+            c.text(name, Font::Bold, t.size.body * s, [x, 0., w * 0.55 - x, h], Align::Left, t.text)?;
+            c.text(says, Font::Text, 12. * s, [w * 0.55, 0., w * 0.45 - x, h], Align::Right, colour(t, *i2))
+        }
         Look::Count { icon, text, ink: i2 } => {
             let (px, sign, gap) = (t.size.body * s, 14. * s, 7. * s);
             let wide = g.text_width(text, Font::Bold, px) + 1.;
@@ -201,6 +212,21 @@ mod tests {
             let line = Line::new(find);
             crate::content::Copied { clips: &c, found: &c.find(find), first: 0, line: &line, typing, on, now: 1_000_000 }.page()
         };
+        let agents = |how: u8| {
+            use crate::content::{Helpers, tests::hook};
+            use shell_core::agents::{Agents, Link};
+            let mut a = Agents::default();
+            let mut say = |id, e: &str, who: &str, tool: &str, input: &str, at| { a.hear(id, hook(e, who, who, tool, input), at); };
+            if how >= 3 { say(1, "Stop", "website", "", "0", -500_000); say(2, "Notification", "holiday-planner", "", "0", 0); say(3, "UserPromptSubmit", "garden", "", "0", 0); }
+            match how {
+                4 => { say(4, "PermissionRequest", "garden", "Bash", r#"{"command":"git push origin main\nnpm publish --access public"}"#, 0); say(5, "PermissionRequest", "website", "Bash", r#"{"command":"ls"}"#, 0) }
+                5 => say(4, "PermissionRequest", "garden", "Edit", r#"{"file_path":"C:\\work\\garden\\src\\plants\\watering.rs","old_string":"a\nb","new_string":"c"}"#, 0),
+                6 => say(4, "PermissionRequest", "garden", "PowerShell", &format!(r#"{{"command":"{}"}}"#, "Get-ChildItem C:/work/garden -Recurse | Remove-Item -Force; ".repeat(12)), 0),
+                7 => say(4, "PermissionRequest", "garden", "AskUserQuestion", r#"{"questions":[{"question":"Should the watering plan repeat every week or every month?"}]}"#, 0),
+                _ => {}
+            }
+            Helpers { agents: &a, link: [Link::Off, Link::Failed, Link::On, Link::On][how.min(3) as usize], ready: true, now: 0 }.page(&g)
+        };
         let times = |how: u8, now: i64| {
             let mut t = shell_core::timer::Times::default();
             if how > 0 { t.focus.toggle(0); t.watch.toggle(-3_000_000) }
@@ -208,13 +234,15 @@ mod tests {
             crate::content::Clocks { times: &t, now }.page()
         };
         let pages: Vec<(&str, Page)> = vec![
-            ("idle", closed(&g, 13., &quiet, 0, &None, 900., false)), ("playing", closed(&g, 13., &st, 0, &None, 900., false)), ("paused", closed(&g, 13., &paused, 0, &None, 180., false)),
+            ("idle", closed(&g, 13., &quiet, [0, 0], &None, 900., false)), ("playing", closed(&g, 13., &st, [0, 0], &None, 900., false)), ("paused", closed(&g, 13., &paused, [0, 0], &None, 180., false)),
             ("charging", news(&g, 13., &News::Charging(64), None)), ("low", news(&g, 13., &News::Low(20), None)), ("headphones", news(&g, 13., &News::Headphones("WH-1000XM5".into()), None)),
             ("home", page(&st)), ("home-plugged", page(&plugged)), ("home-quiet", page(&quiet)), ("home-keys", page(&st)),
-            ("idle-files", closed(&g, 13., &quiet, 3, &None, 900., false)), ("shot", news(&g, 13., &News::Shot, Some(wide.clone()))),
-            ("idle-timer", closed(&g, 13., &quiet, 3, &clock, 900., false)), ("playing-timer", closed(&g, 13., &st, 0, &clock, 900., false)), ("time", news(&g, 13., &News::Time(25), None)), ("copied", news(&g, 13., &News::Copied, None)),
+            ("idle-files", closed(&g, 13., &quiet, [3, 0], &None, 900., false)), ("shot", news(&g, 13., &News::Shot, Some(wide.clone()))),
+            ("idle-timer", closed(&g, 13., &quiet, [3, 0], &clock, 900., false)), ("playing-timer", closed(&g, 13., &st, [0, 0], &clock, 900., false)), ("time", news(&g, 13., &News::Time(25), None)), ("copied", news(&g, 13., &News::Copied, None)),
             ("clips-off", clips(0, "", false, false)), ("clips-none", clips(0, "", false, true)), ("clips", clips(23, "", false, true)), ("clips-find", clips(23, "meet", true, true)), ("clips-nothing", clips(23, "xyz", true, true)), ("clips-keys", clips(3, "", false, true)),
             ("timer", times(0, 0)), ("timer-runs", times(1, 754_000)), ("timer-over", times(2, 0)), ("timer-keys", times(1, 754_000)), ("timer-over-keys", times(2, 0)),
+            ("agents-off", agents(0)), ("agents-failed", agents(1)), ("agents-none", agents(2)), ("agents", agents(3)), ("agents-asks", agents(4)), ("agents-asks-keys", agents(4)), ("agents-edit", agents(5)), ("agents-long", agents(6)), ("agents-question", agents(7)),
+            ("idle-waits", closed(&g, 13., &quiet, [3, 1], &clock, 900., false)), ("playing-waits", closed(&g, 13., &st, [0, 1], &None, 900., false)), ("waits", news(&g, 13., &News::Waits("garden".into()), None)), ("finished", news(&g, 13., &News::Finished("holiday-planner".into()), None)),
             ("files-none", files(0, false)), ("files-over", files(3, true)), ("files", files(4, false)), ("files-many", files(12, false)), ("files-keys", files(4, false)),
         ];
         let sys = System { dark: true, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None };

@@ -8,9 +8,11 @@
 //!   shell-layer --no-setup     skip the first-run questions, for testing
 //!   shell-layer --only <text>  show only windows whose title starts with this in the overview, for testing
 //!   shell-layer --crash <how>  crash after starting, by `panic` or `fault`, for testing
+//!   shell-layer --agent-hook   what Claude Code starts to tell the running copy what it does
 //!   shell-layer --timing       log how long each step of starting took
 #![windows_subsystem = "windows"]
 #![forbid(unsafe_code)]
+mod claude;
 
 use bar::Bar;
 use control_center::{ControlCenter, Place, View};
@@ -28,7 +30,7 @@ use platform::{Event, Rect, Result, WinId, clipboard, crash, gfx::Gfx, notice};
 use serde::{Deserialize, Serialize};
 use platform::wallpaper::{self, Ask, Wall};
 use settings::{Known, Page, Start};
-use shell_core::{apps::{App, Handle}, product, runs::Runs, search::History, settings::{Mode, Settings, WALL_ACCENT}, shortcut::Shortcut, store};
+use shell_core::{agents::Link, apps::{App, Handle}, product, runs::Runs, search::History, settings::{Mode, Settings, WALL_ACCENT}, shortcut::Shortcut, store};
 use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
 use ui::Theme;
 
@@ -88,6 +90,8 @@ impl Taskbar {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Claude Code waits for this one, so it does nothing else.
+    if args.first().is_some_and(|a| a == shell_core::agents::FLAG) { return platform::agents::hook() }
     if args.iter().any(|a| a == "--quit") { std::process::exit(!ask_to_quit() as i32) }
     let dir = args.iter().position(|a| a == "--data").and_then(|i| args.get(i + 1)).map(PathBuf::from)
         .or_else(|| std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("ShellLayer"))).unwrap_or_else(|| PathBuf::from("."));
@@ -158,6 +162,8 @@ struct Shell<'a> {
     overview: Option<Overview>,
     launcher: Option<Launcher>,
     notch: Option<Notch>,
+    /// How things stand with Claude Code.
+    link: Link,
     start: Option<start::Start>,
     finder: Finder,
     /// None if this Windows can't tell. Its own Start then stays.
@@ -201,7 +207,7 @@ impl Shell<'_> {
             (_, false) => self.bar = None,
         }
         // After the bar, because it lies on it.
-        let looks = notch::Looks { theme: Theme::black(&self.system, &self.set), set: self.set.notch.clone(), dark: theme.dark, bar: self.set.bar.enabled, monitor: main };
+        let looks = notch::Looks { theme: Theme::black(&self.system, &self.set), set: self.set.notch.clone(), dark: theme.dark, bar: self.set.bar.enabled, link: self.link, monitor: main };
         match (&mut self.notch, self.set.notch.enabled) {
             (Some(n), true) => n.update(looks)?,
             (None, true) => self.notch = Some(Notch::new(self.g.clone(), self.worker.clone(), self.finder.clone(), self.watch.clone(), self.control, looks)?),
@@ -249,7 +255,7 @@ impl Shell<'_> {
     }
     fn known(&self) -> Known {
         let report = self.set.crash_reports.then(|| std::fs::read_to_string(self.dir.join(LAST_CRASH)).ok()).flatten();
-        Known { safe: self.safe, aside: !taskbar::at_bottom(), flashes: self.flashes, above_tab: above_tab().map(|k| k.1), problem: self.problem.clone(), report, wall: self.fixed_wall.then_some("Your wallpaper changes by itself, so we couldn't put it back. Choose a picture in Windows first") }
+        Known { safe: self.safe, agents: self.link, aside: !taskbar::at_bottom(), flashes: self.flashes, above_tab: above_tab().map(|k| k.1), problem: self.problem.clone(), report, wall: self.fixed_wall.then_some("Your wallpaper changes by itself, so we couldn't put it back. Choose a picture in Windows first") }
     }
     /// The parts that can wait until the dock and bar are visible.
     fn finish(&mut self) -> Result<()> {
@@ -429,7 +435,10 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     let setup = !std::env::args().any(|a| a == "--no-setup");
     let Some(session) = platform::window::start()? else { if setup { ask_for_settings(); } return Ok(()) };
     let pins_file = dir.join("pins.toml");
-    let set = store::load::<Settings>(&dir.join("settings.toml")).tidy();
+    let mut set = store::load::<Settings>(&dir.join("settings.toml")).tidy();
+    let link = claude::look(set.notch.agents);
+    // Only until the settings change, in case the file is back next time.
+    set.notch.agents &= link == Link::On;
     let mut pins: Pins = store::load(&pins_file);
     if !pins.chosen { pins = Pins { pins: platform::apps::default_pins(), chosen: true }; let _ = store::save(&pins_file, &pins); }
 
@@ -449,7 +458,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     step("settings read");
     let g = Rc::new(Gfx::new()?);
     step("graphics ready");
-    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, notch: None, start: None, finder: Finder::start(), start_watch: StartWatch::new().ok(), instead: None, taskbar_asked: false, window: None, dir: dir.into(), problem: String::new(), guard: Guard::default(), safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), note };
+    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), link, system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, notch: None, start: None, finder: Finder::start(), start_watch: StartWatch::new().ok(), instead: None, taskbar_asked: false, window: None, dir: dir.into(), problem: String::new(), guard: Guard::default(), safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), note };
     s.build()?;
     if s.set.control_center.listens() { s.listen() }
     step("on screen");
@@ -584,6 +593,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 match r {
                     notch::Request::OpenSettings => show = true,
                     notch::Request::KeepCopies => { let mut n = s.set.clone(); n.notch.clips = true; wanted = Some(n) }
+                    notch::Request::Connect => { let mut n = s.set.clone(); n.notch.agents = true; wanted = Some(n) }
                     notch::Request::Dark(on) => { let mut n = s.set.clone(); n.mode = mode(on, s.system.dark); wanted = Some(n) }
                 }
             }
@@ -693,6 +703,8 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             let mut n = n.tidy();
             n.welcomed |= s.set.welcomed;
             if n.hide_taskbar != s.set.hide_taskbar { taskbar.borrow_mut().hide(n.hide_taskbar && !s.safe) }
+            // Claude Code's settings change with ours. If that fails, the switch goes back.
+            if n.notch.agents != s.set.notch.agents { s.link = claude::set(n.notch.agents); n.notch.agents &= s.link == Link::On }
             // A dock at the side starts below the bar, so both have to ask for space again, in order.
             if n.bar.enabled != s.set.bar.enabled { platform::shell::ask_again() }
             let old = std::mem::replace(&mut s.set, n);

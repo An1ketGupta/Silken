@@ -155,5 +155,10 @@ Questions 2 and 4 were about selling and are gone.
 | 2026-12-26 | Pinned texts are gone after exiting, too | Storing them would put copied text on the disk | Proposed |
 | 2026-12-26 | Choosing a copied text puts it on the clipboard, and the user pastes it | Pasting for them means sending keys to another app, which may be the wrong one by then | Proposed |
 | 2026-12-26 | A timer for the focus timer and the stopwatch, once a minute on the closed notch and once a second on their page and in the last minute | The time would stand still otherwise. It runs only while one of them does | Proposed |
+| 2026-12-26 | No files from a phone for now | You asked to skip stage 4 | Agreed |
+| 2026-12-26 | Claude Code's hooks start our own program, which uses a named pipe | The plan was a small web server on this PC. That needs a port and a secret in Claude Code's settings, and any program or web page could try to reach it. Only the same user can open the pipe | Proposed |
+| 2026-12-26 | We change Claude Code's settings file only when the user connects or disconnects it, or when our program has moved | It belongs to another program, and also decides what Claude Code may do | Proposed |
+| 2026-12-26 | Allow only for what shows whole, only once, and only after 0.7 seconds in sight. Changes to files can be allowed without seeing the text, and the page says so | What a click allows can't be undone. A lasting permission belongs in Claude Code | Proposed |
+| 2026-12-26 | Use `serde_json` | Editing someone else's settings file needs a complete JSON library that keeps the order. It is under the MIT licence | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

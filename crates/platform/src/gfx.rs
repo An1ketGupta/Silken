@@ -166,6 +166,17 @@ impl Gfx {
         let mut m = DWRITE_TEXT_METRICS::default();
         match self.layout(s, font, px, 10_000., 100.) { Ok(l) if unsafe { l.GetMetrics(&mut m) }.is_ok() => m.widthIncludingTrailingWhitespace.ceil(), _ => 0. }
     }
+    /// Whether a paragraph shows whole in this width and height.
+    pub fn fits(&self, s: &str, font: Font, px: f32, w: f32, h: f32) -> bool {
+        let mut m = DWRITE_TEXT_METRICS::default();
+        // With the real height, what is cut off wouldn't be counted.
+        let Ok(l) = self.layout(s, font, px, w, 100_000.) else { return false };
+        unsafe {
+            if l.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP).is_err() || l.GetMetrics(&mut m).is_err() || m.height > h || m.width > w { return false }
+            let (mut lines, mut n) = (vec![DWRITE_LINE_METRICS::default(); m.lineCount as usize], 0);
+            l.GetLineMetrics(Some(&mut lines), &mut n).is_ok() && lines.iter().all(|l| !l.isTrimmed.as_bool())
+        }
+    }
 }
 
 pub struct Canvas<'a> { dc: ID2D1DeviceContext, gfx: &'a Gfx }

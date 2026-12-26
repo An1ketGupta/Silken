@@ -1,13 +1,15 @@
 //! The notch: a black shape in the middle of the top edge. Closed, it shows what is playing. It opens under the pointer
 //! for the track, the battery and a few switches, and says for a moment when the battery or the headphones change.
 //! Another page keeps files at hand: they are dropped on it, and dragged out where they are needed. A third one keeps
-//! the texts that were copied, if the user wants that, and the last has a focus timer and a stopwatch.
+//! the texts that were copied, if the user wants that, one has a focus timer and a stopwatch, and the last shows what
+//! Claude Code waits for, once the user has connected it.
 #![forbid(unsafe_code)]
 mod content;
 mod draw;
 mod shape;
 
-use content::{CLIPS, Clocks, Copied, FIELD_TEXT, FIT_MORE, Facts, HOME, Item, Look, Page, Part, THUMB, Thumb, Thumbs, Waiting};
+use content::{CLIPS, Clocks, Copied, FIELD_TEXT, FIT_MORE, Facts, HOME, Helpers, Item, Look, Page, Part, THUMB, Thumb, Thumbs, Waiting};
+use platform::agents;
 use platform::access::{Access, Control, Role};
 use platform::clipboard::{self, Copies};
 use platform::comp::*;
@@ -22,6 +24,7 @@ use platform::window::{Keys, Kind, Surface, cancel_timer, timer};
 use platform::worker::{Job, Worker};
 use platform::{Event, Interface, Key, Rect, Result, Value, WinId, apps, system};
 use shape::{CLOSED_ROUND, EAR, Form, Shape};
+use shell_core::agents::{Agents, Link, What};
 use shell_core::apps::Handle;
 use shell_core::clips::Clips;
 use shell_core::edit::Line;
@@ -46,6 +49,10 @@ const TIMER_SETTLE: usize = 83;
 const TIMER_WARM: usize = 84;
 /// The focus timer is over, or a time that is shown changes. Runs only while one of them does.
 const TIMER_TIMES: usize = 85;
+/// What is asked has been in sight long enough.
+const TIMER_READY: usize = 86;
+/// A click this soon after a request came into sight was meant for something else, in milliseconds.
+const GLANCE: i64 = 700;
 pub const HOTKEY: i32 = 8;
 /// A floating notch is this far from the edge, like the bar.
 const MARGIN: f32 = 8.;
@@ -57,13 +64,13 @@ const STEP: i32 = 2;
 const FAR: f32 = 6.;
 
 /// Something only the app can do.
-pub enum Request { /** Our own look, dark or light. */ Dark(bool), /** Keep what is copied from now on. */ KeepCopies, OpenSettings }
+pub enum Request { /** Our own look, dark or light. */ Dark(bool), /** Keep what is copied from now on. */ KeepCopies, /** Connect Claude Code. */ Connect, OpenSettings }
 
 /// What the notch is showing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Shown { Closed, News, Home, Files, Clips, Timer }
+enum Shown { Closed, News, Home, Files, Clips, Timer, Agents }
 /// The pages, from top to bottom.
-const PAGES: [(Shown, Part); 4] = [(Shown::Home, Part::Home), (Shown::Files, Part::Files), (Shown::Clips, Part::Clips), (Shown::Timer, Part::Timer)];
+const PAGES: [(Shown, Part); 5] = [(Shown::Home, Part::Home), (Shown::Files, Part::Files), (Shown::Clips, Part::Clips), (Shown::Timer, Part::Timer), (Shown::Agents, Part::Agents)];
 impl Shown { fn open(self) -> bool { !matches!(self, Shown::Closed | Shown::News) } }
 
 /// What the menu of a file or of a copied text does.
@@ -86,7 +93,7 @@ struct Stage {
     input: Surface,
     monitor: Monitor,
     shape: Shape,
-    layers: [Layer; 6],
+    layers: [Layer; 7],
     shown: Option<Shown>,
     /// Where the page begins inside the input window, in pixels.
     at: (f32, f32),
@@ -146,6 +153,12 @@ pub struct Notch {
     times: Times,
     /// The menu, and the file or text it belongs to.
     menu: Option<(Menu<Act>, String)>,
+    /// What Claude Code does, and where its requests come in and are answered.
+    agents: Agents,
+    link: Link,
+    ears: Option<agents::Agents>,
+    /// The request that is in sight, and since when.
+    seen: Option<(u64, i64)>,
     _shots: Option<Shots>,
     _copies: Option<Copies>,
     /// The app that gets the keyboard back.
@@ -155,7 +168,7 @@ pub struct Notch {
 
 /// What the app decides about the notch.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Looks { /** Made with [`Theme::black`]. */ pub theme: Theme, pub set: Set, /** The look of the other pieces. */ pub dark: bool, pub bar: bool, pub monitor: Monitor }
+pub struct Looks { /** Made with [`Theme::black`]. */ pub theme: Theme, pub set: Set, /** The look of the other pieces. */ pub dark: bool, pub bar: bool, /** How things stand with Claude Code. */ pub link: Link, pub monitor: Monitor }
 
 impl Notch {
     pub fn new(g: Rc<Gfx>, worker: Worker, finder: Finder, watch: Watch, control: WinId, l: Looks) -> Result<Self> {
@@ -166,7 +179,8 @@ impl Notch {
         let stage = Stage::new(&g, &l)?;
         let shots = l.set.shots.then(Shots::watch).flatten();
         let copies = l.set.clips.then(Copies::watch).flatten();
-        let mut n = Self { g, worker, finder, watch, control, theme: l.theme, set: l.set, dark: l.dark, bar: l.bar, room: f32::MAX, status: None, stage, mind: Mind::default(), news: None, lit: None, keyboard: false, pressed: None, pointer: Pointer::default(), drag: false, held: None, shelf: Shelf::default(), thumbs: Thumbs::new(), tab: Shown::Home, first_file: 0, over: false, grab: None, carrying: false, clips: Clips::default(), found: vec![], first_clip: 0, line: Line::default(), typing: false, selecting: false, times: Times::default(), menu: None, _shots: shots, _copies: copies, back: 0, out: vec![] };
+        let mut n = Self { g, worker, finder, watch, control, theme: l.theme, set: l.set, dark: l.dark, bar: l.bar, room: f32::MAX, status: None, stage, mind: Mind::default(), news: None, lit: None, keyboard: false, pressed: None, pointer: Pointer::default(), drag: false, held: None, shelf: Shelf::default(), thumbs: Thumbs::new(), tab: Shown::Home, first_file: 0, over: false, grab: None, carrying: false, clips: Clips::default(), found: vec![], first_clip: 0, line: Line::default(), typing: false, selecting: false, times: Times::default(), menu: None, agents: Agents::default(), link: Link::Off, ears: None, seen: None, _shots: shots, _copies: copies, back: 0, out: vec![] };
+        n.connect(l.link);
         n.show()?;
         n.refresh_fullscreen();
         n.raise();
@@ -193,11 +207,61 @@ impl Notch {
             if !l.set.clips { self.clips = Clips::default(); self.line.clear(); self.find() }
         }
         (self.theme, self.set, self.dark, self.bar) = (l.theme, l.set, l.dark, l.bar);
+        self.connect(l.link);
         self.show()?;
         if rebuild { self.refresh_fullscreen() }
         // The bar may have been made again.
         self.raise();
         Ok(())
+    }
+
+    /// Hears Claude Code while it is connected, and forgets all about it otherwise.
+    fn connect(&mut self, link: Link) {
+        self.link = link;
+        if link != Link::On { (self.ears, self.agents) = (None, Agents::default()) }
+        else if self.ears.is_none() { self.ears = agents::Agents::listen().ok(); if self.ears.is_none() { self.link = Link::Failed } }
+    }
+    /// Claude Code said something.
+    fn hear(&mut self, id: u64, said: &shell_core::agents::Said) -> Result<()> {
+        let Some(ears) = &self.ears else { return Ok(()) };
+        let (project, before) = (said.project.clone(), self.agents.waiting().len());
+        let done = self.agents.hear(id, said.clone(), system::now_ms());
+        ears.keep(&self.waiting_ids());
+        self.hush();
+        // Who looks at its window knows already.
+        let seen = said.window != 0 && apps::foreground() == said.window;
+        match said.what {
+            // This comes with everything it does, and mostly changes nothing.
+            What::Did(_) if before == self.agents.waiting().len() && self.stage.shown != Some(Shown::Agents) => return Ok(()),
+            What::Ask(_) if !seen => self.say(News::Waits(project))?,
+            What::Needs if !seen && before == 0 => self.say(News::Waits(project))?,
+            _ => if let Some(p) = done.filter(|_| !seen) { self.say(News::Finished(p))? },
+        }
+        self.show()
+    }
+    fn waiting_ids(&self) -> Vec<u64> { self.agents.waiting().iter().map(|w| w.id).collect() }
+    /// Nothing waits any more, so nothing says so.
+    fn hush(&mut self) { if self.agents.waiting().is_empty() && matches!(self.news, Some(News::Waits(_))) { self.news = None } }
+    /// The user's answer to the request that is in sight.
+    fn answer(&mut self, allow: bool) -> Result<()> {
+        // Only what can be pressed right now, whoever says so.
+        let part = if allow { Part::Allow } else { Part::Deny };
+        if !self.items().iter().any(|i| i.part == part && i.active()) { return Ok(()) }
+        let (Some(id), Some(ears)) = (self.agents.waiting().first().map(|w| w.id), &self.ears) else { return Ok(()) };
+        ears.answer(id, allow);
+        self.agents.answered(id);
+        self.hush();
+        if self.agents.waiting().is_empty() { self.leave() } else { self.show() }
+    }
+    /// Another request has to be in sight for a moment before it can be answered.
+    fn glance(&mut self, shown: Shown) -> bool {
+        let id = self.agents.waiting().first().map(|w| w.id).filter(|_| shown == Shown::Agents);
+        if self.seen.map(|s| s.0) != id { self.seen = id.map(|id| (id, system::ticks())); if id.is_some() { timer(self.control, TIMER_READY, GLANCE as u32 + 20) } }
+        self.seen.is_some_and(|s| system::ticks() - s.1 >= GLANCE)
+    }
+    fn go_to(&mut self, window: isize) -> Result<()> {
+        if agents::there(window) { apps::focus(window as Handle) }
+        self.think(Mind::close)
     }
 
     /// The middle of the bar that its other groups leave free, in pixels.
@@ -229,7 +293,7 @@ impl Notch {
     /// The bar reaches across the whole screen and takes clicks, so the notch has to be in front of it.
     pub fn raise(&self) { if !self.stage.hidden { self.stage.picture.raise(); self.stage.input.raise() } }
 
-    fn page(&self, what: Shown) -> Page {
+    fn page(&self, what: Shown, ready: bool) -> Page {
         let none = Status::default();
         let s = self.status.as_ref().unwrap_or(&none);
         let body = self.theme.size.body;
@@ -240,14 +304,16 @@ impl Notch {
             (Shown::News, Some(n)) => content::news(&self.g, body, n, self.shelf.all().first().and_then(|e| self.thumbs.get(&e.path)).cloned()),
             (Shown::Clips, _) => Copied { clips: &self.clips, found: &self.found, first: self.first_clip, line: &self.line, typing: self.typing, on: self.set.clips, now: system::now_ms() }.page(),
             (Shown::Timer, _) => Clocks { times: &self.times, now: system::ticks() }.page(),
-            _ => content::closed(&self.g, body, s, self.shelf.len(), &self.times.short(system::ticks()), self.room, !self.bar),
+            (Shown::Agents, _) => Helpers { agents: &self.agents, link: self.link, ready, now: system::now_ms() }.page(&self.g),
+            _ => content::closed(&self.g, body, s, [self.shelf.len(), self.agents.waiting().len()], &self.times.short(system::ticks()), self.room, !self.bar),
         }
     }
 
     /// Shows the current state. Draws only what changed.
     fn show(&mut self) -> Result<()> {
         let shown = if self.mind.is_open() { self.tab } else if self.news.is_some() { Shown::News } else { Shown::Closed };
-        let page = self.page(shown);
+        let ready = self.glance(shown);
+        let page = self.page(shown, ready);
         let (t, set) = (self.theme.clone(), self.set.clone());
         self.stage.show(&self.g, &t, &set, shown, page)?;
         let gone = self.lit.filter(|l| !self.items().iter().any(|i| i.active() && i.part == *l));
@@ -313,6 +379,8 @@ impl Notch {
     /// Where the keyboard starts: on play, or else on the first switch.
     fn first(&self) -> Option<Part> {
         let has = |p: Part| self.items().iter().any(|i| i.active() && i.part == p);
+        // Never on an answer, so that one more press of Enter doesn't give it.
+        if self.stage.shown == Some(Shown::Agents) { return Some(Part::Agents) }
         [Part::Play, Part::Search, Part::File(self.first_file as u8), Part::Focus, Part::Wifi].into_iter().find(|p| has(*p)).or(self.items().iter().find(|i| i.active()).map(|i| i.part))
     }
     /// The control after or before the one that has the keyboard.
@@ -331,11 +399,12 @@ impl Notch {
         if self.mind.is_open() != was.is_open() {
             if self.mind.is_open() {
                 self.watch.notch(Some(true));
-                let to = match self.news { _ if self.over => Shown::Files, Some(News::Shot) => Shown::Files, Some(News::Time(_)) => Shown::Timer, _ => self.tab };
+                let to = match self.news { _ if self.over => Shown::Files, Some(News::Shot) => Shown::Files, Some(News::Time(_)) => Shown::Timer, Some(News::Waits(_) | News::Finished(_)) => Shown::Agents, _ if !self.agents.waiting().is_empty() => Shown::Agents, _ => self.tab };
                 // An empty page is no use, unless something is on its way there.
                 let useful = match to { Shown::Files => self.over || !self.shelf.is_empty(), Shown::Clips => !self.clips.is_empty(), Shown::Timer => self.times.focus.started() || self.times.watch.started(), _ => true };
                 self.tab = if useful { to } else { Shown::Home };
                 if self.tab == Shown::Files { self.check_files() }
+                self.agents.tidy(agents::there);
                 self.news = None;
                 cancel_timer(self.control, TIMER_NEWS);
             } else { self.closed() }
@@ -537,6 +606,9 @@ impl Notch {
                 for p in gone { self.shelf.remove(p) }
                 return if self.shelf.len() == was { Ok(()) } else { self.filed() };
             }
+            Event::Agent(id, ref said) => return self.hear(id, said),
+            Event::AgentGone(id) => return if self.agents.gone(id) { self.hush(); self.show() } else { Ok(()) },
+            Event::Timer(TIMER_READY) => return self.show(),
             Event::Hotkey(HOTKEY) => return self.toggle(),
             Event::Foreground | Event::Fullscreen { .. } => { self.refresh_fullscreen(); return Ok(()) }
             Event::Move { win, .. } | Event::Leave { win } | Event::Down { win, .. } | Event::Up { win, .. } | Event::Key { win, .. } | Event::Deactivated { win } | Event::Access { win, .. } | Event::Set { win, .. } => win,
@@ -726,9 +798,13 @@ impl Notch {
         match part {
             Part::None | Part::Said(_) | Part::Seek => {}
             Part::Open => { self.wait(None); return self.think(Mind::press) }
-            Part::Home | Part::Files | Part::Clips | Part::Timer => if let Some(p) = PAGES.iter().find(|p| p.1 == part) { return self.turn(p.0) },
+            Part::Home | Part::Files | Part::Clips | Part::Timer | Part::Agents => if let Some(p) = PAGES.iter().find(|p| p.1 == part) { return self.turn(p.0) },
             Part::Search => { self.take_keys()?; return self.light(Some(part), true) }
             Part::TurnOn => self.out.push(Request::KeepCopies),
+            Part::Connect => self.out.push(Request::Connect),
+            Part::Allow | Part::Deny => return self.answer(part == Part::Allow),
+            Part::Show => if let Some(w) = self.agents.waiting().first().map(|w| w.window) { return self.go_to(w) },
+            Part::Session(i) => if let Some(w) = self.agents.sessions().get(i as usize).map(|s| s.window) { return self.go_to(w) },
             Part::Clip(i) => if let Some(t) = self.clip(i).and_then(|c| self.clips.get(c)).map(|c| c.text.clone()) { return self.copy_text(&t) },
             Part::Pin(i) => if let Some(c) = self.clip(i) { return self.pin(c) },
             Part::Clear if self.tab == Shown::Clips => { self.clips.clear(); self.find(); return self.show() }
@@ -789,7 +865,7 @@ impl Notch {
         self.stage.access.set("Notch", Role::Toolbar, &c, focus);
     }
 }
-impl Drop for Notch { fn drop(&mut self) { for t in [TIMER_MIND, TIMER_NEWS, TIMER_SECOND, TIMER_SETTLE, TIMER_WARM, TIMER_TIMES] { cancel_timer(self.control, t) } self.watch.controls(Who::Notch, false); self.watch.notch(None) } }
+impl Drop for Notch { fn drop(&mut self) { for t in [TIMER_MIND, TIMER_NEWS, TIMER_SECOND, TIMER_SETTLE, TIMER_WARM, TIMER_TIMES, TIMER_READY] { cancel_timer(self.control, t) } self.watch.controls(Who::Notch, false); self.watch.notch(None) } }
 
 impl Layer {
     fn new(g: &Gfx) -> Result<Self> {
@@ -847,7 +923,7 @@ impl Stage {
         picture.place(Rect::new(mid - half, r.top, mid + half, r.top + ((MARGIN + HOME[1] + ROOM + SWING) * s).ceil() as i32));
         shape.root.SetOffset(v3(half as f32, 0.))?;
         scene.root.Children()?.InsertAtTop(&shape.root)?;
-        let layers = [Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?];
+        let layers = [Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?];
         Ok(Self { _news: news, access, drops, picture, _scene: scene, input, monitor: l.monitor, shape, layers, shown: None, at: (0., 0.), hidden: true })
     }
 
