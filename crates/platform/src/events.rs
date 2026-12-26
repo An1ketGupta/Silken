@@ -1,4 +1,4 @@
-use shell_core::{apps::{App, Handle, Window}, licence::{Ask, Reply}, search::Found, shortcut::Shortcut};
+use shell_core::{apps::{App, Handle, Window}, search::Found, shortcut::Shortcut};
 use std::collections::VecDeque;
 use std::sync::{Mutex, atomic::{AtomicU32, Ordering}};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
@@ -84,8 +84,6 @@ pub enum Event {
     Picture { key: String, size: u32, pixels: Vec<u8> },
     /// The networks or devices around us. Only sent while someone holds a [`crate::nearby::Nearby`].
     Nearby(crate::radio::Air, shell_core::nearby::Around),
-    /// The shop answered.
-    Licence(Ask, Reply),
     /// Our notification was chosen.
     Notice,
     /// The program was started again while running.

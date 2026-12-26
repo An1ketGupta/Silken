@@ -6,11 +6,14 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot; $script:open = 0
 function Check($what, $problem) { if ($problem) { $script:open++; "OPEN $what`: $problem" } else { "OK   $what" } }
 
-$need = 'site', 'support', 'seller', 'country', 'shop_business', 'shop_product', 'store_identity', 'store_publisher', 'store_link' | Where-Object { -not $Info[$_] }
+$need = 'site', 'source', 'support', 'author', 'store_identity', 'store_publisher', 'store_link' | Where-Object { -not $Info[$_] }
 Check 'product.toml is filled in' $(if ($need) { "missing $($need -join ', ')" })
-Check 'the real shop is used' $(if ($Info.shop_mode -ne 'live') { "shop_mode is $($Info.shop_mode)" })
 Check 'the name is final' $(if ($Info.name_final -ne 'yes') { "$($Info.name) is only for now" })
 Check 'the version suits the Store' $(if ($Info.version.StartsWith('0.')) { "$($Info.version) starts with 0" })
+
+[Net.ServicePointManager]::SecurityProtocol = 'Tls12'
+# Without signing in, as anyone else would see it.
+Check 'the source code is public' $(try { [void](Invoke-WebRequest "$($Info.source)/blob/main/LICENSE" -Method Head -UseBasicParsing -TimeoutSec 30) } catch { "$($Info.source) has no LICENSE that anyone can open" })
 
 $out = & "$PSScriptRoot\make-licences.ps1" -Check *>&1 | Out-String
 Check 'the licence list in the app is up to date' $(if ($LASTEXITCODE -or $out -match 'out of date|differ') { $out.Trim() })
@@ -18,7 +21,7 @@ Check 'the licence list in the app is up to date' $(if ($LASTEXITCODE -or $out -
 Push-Location $root
 try { $meta = cargo metadata --format-version 1 --locked --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json; $changed = git status --porcelain } finally { Pop-Location }
 $others = @($meta.packages | Where-Object { $_.source })
-# Licences that allow a paid, closed product if the notice is kept. Each crate needs at least one of them.
+# Licences that ask for no more than our own does: keep the notice. Each crate needs at least one of them.
 $fine = 'MIT', 'MIT-0', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', 'Zlib', 'Unlicense', 'CC0-1.0', 'BSL-1.0', '0BSD'
 $also = 'Unicode-3.0', 'LLVM-exception' # Only ever joined to one of the others with AND or WITH
 $odd = @($others | Where-Object { $c = $_; -not ($c.license -split '\s+OR\s+|/' | Where-Object { -not (($_ -replace '[()]', '') -split '\s+(?:AND|WITH)\s+' | Where-Object { $_.Trim() -notin $fine + $also }) }) } | ForEach-Object { "$($_.name) ($($_.license))" })
@@ -26,7 +29,6 @@ Check "$($others.Count) crates have licences we may use" ($odd -join ', ')
 
 $ask = @{ queries = @($others | ForEach-Object { @{ package = @{ name = $_.name; ecosystem = 'crates.io' }; version = $_.version } }) } | ConvertTo-Json -Depth 5 -Compress
 try {
-  [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
   $answer = (Invoke-RestMethod 'https://api.osv.dev/v1/querybatch' -Method Post -Body $ask -ContentType 'application/json' -TimeoutSec 30).results
   if (@($answer).Count -ne $others.Count) { throw 'the answer is incomplete' }
   $holes = @(for ($i = 0; $i -lt $others.Count; $i++) { foreach ($v in $answer[$i].vulns) { "$($others[$i].name) $($others[$i].version) has $($v.id)" } })

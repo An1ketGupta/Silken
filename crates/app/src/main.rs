@@ -7,8 +7,6 @@
 //!   shell-layer --look <list>  pretend Windows uses `contrast` and/or `still` (no animations), for testing
 //!   shell-layer --no-setup     skip the first-run questions, for testing
 //!   shell-layer --only <text>  show only windows whose title starts with this in the overview, for testing
-//!   shell-layer --trial-day <n> pretend this is day n of the trial or later, for testing
-//!   shell-layer --shop <url>   use a pretend shop on this PC, for testing. Not in release builds
 //!   shell-layer --crash <how>  crash after starting, by `panic` or `fault`, for testing
 //!   shell-layer --timing       log how long each step of starting took
 #![windows_subsystem = "windows"]
@@ -18,7 +16,6 @@ use bar::Bar;
 use control_center::{ControlCenter, Place, View};
 use dock::Dock;
 use launcher::Launcher;
-use licence::Licence;
 use overview::Overview;
 use platform::shell::{Guard, Monitor, Watcher, here, taskbar};
 use platform::notes::{Listener, Notes};
@@ -29,7 +26,7 @@ use platform::{Event, Rect, Result, WinId, clipboard, crash, gfx::Gfx, notice};
 use serde::{Deserialize, Serialize};
 use platform::wallpaper::{self, Ask, Wall};
 use settings::{Known, Page, Start};
-use shell_core::{apps::{App, Handle}, licence::Stand, product, runs::Runs, search::History, settings::{Mode, Settings, WALL_ACCENT}, shortcut::Shortcut, store};
+use shell_core::{apps::{App, Handle}, product, runs::Runs, search::History, settings::{Mode, Settings, WALL_ACCENT}, shortcut::Shortcut, store};
 use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
 use ui::Theme;
 
@@ -38,7 +35,6 @@ const FIXED: [(i32, char); 4] = [(dock::HOTKEY, 'D'), (bar::HOTKEY, 'B'), (contr
 const TIMER_WINDOWS: usize = 1;
 const TIMER_REBUILD: usize = 2;
 const TIMER_RESERVE: usize = 3;
-const TIMER_TRIAL: usize = 4;
 
 /// The licences of the parts others wrote. Made by tools/make-licences.ps1.
 const LICENCES: &str = include_str!("../licences.txt");
@@ -157,12 +153,8 @@ struct Shell<'a> {
     dir: PathBuf,
     /// Why the launcher's shortcut doesn't work, if it doesn't.
     problem: String,
-    taskbar: Rc<RefCell<Taskbar>>,
     /// Keeps the hidden taskbar from sliding in.
     guard: Guard,
-    licence: Licence,
-    /// The trial is over, so nothing but one window is shown.
-    locked: bool,
     /// The Windows taskbar was at the bottom when last seen.
     low: bool,
     /// The app kept crashing, so nothing but Settings is shown.
@@ -171,15 +163,13 @@ struct Shell<'a> {
     fixed_wall: bool,
     /// Windows shows its hidden taskbar while an app flashes, when last seen.
     flashes: bool,
-    /// The page our notification is about.
-    about: Page,
     note: &'a dyn Fn(&str),
 }
 
 impl Shell<'_> {
     /// Creates, updates or removes each piece to match the settings.
     fn build(&mut self) -> Result<()> {
-        if self.locked || self.safe {
+        if self.safe {
             (self.bar, self.dock, self.panel, self.overview, self.launcher) = (None, None, None, None, None);
             return self.refresh();
         }
@@ -228,11 +218,11 @@ impl Shell<'_> {
     }
     fn known(&self) -> Known {
         let report = self.set.crash_reports.then(|| std::fs::read_to_string(self.dir.join(LAST_CRASH)).ok()).flatten();
-        Known { safe: self.safe, aside: !taskbar::at_bottom(), flashes: self.flashes, above_tab: above_tab().map(|k| k.1), problem: self.problem.clone(), licence: self.licence.view(), report, wall: self.fixed_wall.then_some("Your wallpaper changes by itself, so we couldn't put it back. Choose a picture in Windows first") }
+        Known { safe: self.safe, aside: !taskbar::at_bottom(), flashes: self.flashes, above_tab: above_tab().map(|k| k.1), problem: self.problem.clone(), report, wall: self.fixed_wall.then_some("Your wallpaper changes by itself, so we couldn't put it back. Choose a picture in Windows first") }
     }
     /// The parts that can wait until the dock and bar are visible.
     fn finish(&mut self) -> Result<()> {
-        if self.locked || self.safe { return Ok(()) }
+        if self.safe { return Ok(()) }
         self.reserve();
         if self.set.control_center.enabled && self.panel.is_none() {
             self.panel = Some(ControlCenter::new(self.g.clone(), self.worker.clone(), self.watch.clone(), self.listener.clone(), self.control, Theme::new(&self.system, &self.set), self.notes.clone()));
@@ -247,42 +237,21 @@ impl Shell<'_> {
         Ok(())
     }
     /// Reads notifications only while the user wants that and something shows them.
-    fn listen(&self) { self.listener.watch(self.set.control_center.listens() && !self.locked && !self.safe) }
+    fn listen(&self) { self.listener.watch(self.set.control_center.listens() && !self.safe) }
     /// What the wallpaper should be: ours in the current look, or the user's own.
     fn wallpaper(&self) -> Ask {
-        let on = self.set.wallpaper && !self.locked && !self.safe;
+        let on = self.set.wallpaper && !self.safe;
         Ask { dir: self.dir.clone(), files: ui::look::TIDE.wall, dark: on.then(|| Theme::new(&self.system, &self.set).dark) }
     }
     /// Finds the wallpaper's main colour, but only while the accent is taken from it.
-    fn ask_colour(&self) { if self.set.accent.as_deref() == Some(WALL_ACCENT) && !self.locked && !self.safe { self.worker.send(Job::WallColour) } }
-    /// Closes everything when the trial is over, and brings it back once there is a licence.
-    fn follow_licence(&mut self) -> Result<()> {
-        if let Some(ms) = self.licence.next() { timer(self.control, TIMER_TRIAL, ms) }
-        let ended = self.licence.stand().ended();
-        if ended == self.locked { return self.refresh() }
-        (self.locked, self.window) = (ended, None);
-        if ended {
-            release_shortcuts();
-        }
-        self.build()?;
-        self.listen();
-        self.taskbar.borrow_mut().hide(self.set.hide_taskbar && !ended && !self.safe);
-        self.worker.send(Job::Wallpaper(Some(self.wallpaper())));
-        if !ended && !self.safe { self.fixed_shortcuts(); self.take_shortcut(None) }
-        self.open(Start::Page(Page::Licence))
-    }
-    /// Tells the user something quietly, at most one thing at a time and never during setup.
+    fn ask_colour(&self) { if self.set.accent.as_deref() == Some(WALL_ACCENT) && !self.safe { self.worker.send(Job::WallColour) } }
+    /// Tells the user quietly about the last crash, but never during setup.
     fn remind(&mut self) {
-        if self.locked || self.safe || self.window.is_some() { return }
+        if self.safe || self.window.is_some() { return }
         let crash = self.dir.join(CRASHED);
         if self.set.crash_reports && crash.exists() {
             let _ = std::fs::rename(crash, self.dir.join(LAST_CRASH));
-            self.about = Page::Privacy;
             notice::show(self.control, &format!("{} had a problem", product::NAME), "Choose this to read the crash report. It is only sent if you send it.");
-        } else if self.licence.remind() {
-            self.about = Page::Licence;
-            let left = match self.licence.stand() { Stand::Trial(1) => "This is the last day of your free trial".into(), Stand::Trial(n) => format!("Your free trial has {n} days left"), _ => return };
-            notice::show(self.control, &left, "Choose this to buy a licence or enter a key.");
         }
     }
     /// Shows the licences of others from beside the program, or else from a copy we write.
@@ -292,8 +261,6 @@ impl Shell<'_> {
         self.worker.send(Job::Open(file.display().to_string()));
     }
     fn open(&mut self, start: Start) -> Result<()> {
-        // With the trial over, there is only one thing to show.
-        let start = if self.locked { self.licence.tell(); Start::Ended } else { start };
         if let Some(w) = &mut self.window {
             w.show();
             return match start { Start::Page(p) if p != Page::General => w.go(p), _ => Ok(()) };
@@ -337,7 +304,7 @@ impl Shell<'_> {
     }
     /// Covers the bottom edge while the taskbar is hidden there. A fullscreen app gets all of its screen.
     fn guard(&mut self) {
-        let on = self.set.hide_taskbar && self.low && !self.locked && !self.safe;
+        let on = self.set.hide_taskbar && self.low && !self.safe;
         let areas = self.screens.iter().filter(|m| on && !platform::apps::fullscreen_on(m.rect)).map(|m| m.rect).collect();
         let r = self.guard.cover(areas);
         self.check("screen edge", r);
@@ -362,12 +329,6 @@ impl Shell<'_> {
 /// Lets every shortcut go.
 fn release_shortcuts() { for id in FIXED.map(|f| f.0).into_iter().chain([launcher::HOTKEY, overview::NEXT, overview::PREVIOUS]) { drop_hotkey(id) } }
 
-/// A released program must never take a licence from anywhere but the real shop.
-fn pretend_shop() -> Option<product::Shop> {
-    let server = argument("--shop").filter(|a| cfg!(debug_assertions) && testing() && a.starts_with("http://127.0.0.1:"))?;
-    Some(product::Shop { server, business: "bus_test".into(), product: "pdt_test".into() })
-}
-
 /// Tests keep their own settings, and must not change what starts with Windows.
 fn testing() -> bool { std::env::args().any(|a| a == "--data") }
 
@@ -383,8 +344,6 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     if !pins.chosen { pins = Pins { pins: platform::apps::default_pins(), chosen: true }; let _ = store::save(&pins_file, &pins); }
 
     REPORTS.store(set.crash_reports, Ordering::Relaxed);
-    let licence = Licence::open(dir, pretend_shop().or_else(product::shop), argument("--trial-day").and_then(|d| d.parse::<u64>().ok()).map(|d| d.saturating_sub(1)));
-    let locked = licence.stand().ended();
 
     let runs_file = dir.join("runs.toml");
     let mut runs: Runs = store::load(&runs_file);
@@ -394,28 +353,23 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     if safe { note("started in safe mode after three crashes") }
 
     let taskbar = Rc::new(RefCell::new(Taskbar::new(dir)));
-    taskbar.borrow_mut().hide(set.hide_taskbar && !locked && !safe);
-    // Once is enough. After that, only the user opens it.
-    if locked && licence.told() && platform::startup::at_sign_in() { ended_well(); return Ok(()) }
+    taskbar.borrow_mut().hide(set.hide_taskbar && !safe);
     { let (t, well) = (taskbar.clone(), ended_well.clone()); session.on_end(move || { t.borrow_mut().restore(); well() }); }
 
     step("settings read");
     let g = Rc::new(Gfx::new()?);
     step("graphics ready");
-    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, window: None, dir: dir.into(), problem: String::new(), taskbar: taskbar.clone(), guard: Guard::default(), licence, locked, safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), about: Page::Licence, note };
+    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, window: None, dir: dir.into(), problem: String::new(), guard: Guard::default(), safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), note };
     s.build()?;
     if s.set.control_center.listens() { s.listen() }
     step("on screen");
     let _windows = Watcher::new();
-    if locked { s.open(Start::Ended)? } else if safe { s.open(Start::Page(Page::General))? } else {
+    if safe { s.open(Start::Page(Page::General))? } else {
         for keys in s.fixed_shortcuts() { note(&format!("{keys} is taken by another app")) }
         s.take_shortcut(None);
     }
     // Also puts the user's own back if a crash left ours.
     s.worker.send(Job::Wallpaper(Some(s.wallpaper())));
-    s.licence.check();
-    let r = s.follow_licence();
-    s.check("licence", r);
     let mut break_down = argument("--crash");
     if !s.problem.is_empty() { note("the launcher's shortcut is taken by another app") }
 
@@ -432,7 +386,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 let r = s.finish();
                 s.check("launcher", r);
                 step("space asked for");
-                if std::mem::take(&mut ask) && !s.locked { let r = s.open(Start::Setup); s.check("setup", r) }
+                if std::mem::take(&mut ask) { let r = s.open(Start::Setup); s.check("setup", r) }
                 s.remind();
                 match break_down.take().as_deref() { Some("panic") => panic!("asked to crash, but not to tell `a secret`"), Some("fault") => crash::fault(), _ => {} }
             }
@@ -453,10 +407,8 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             // The user may come back from the Windows page that our settings sent them to.
             Event::Foreground => if s.window.is_some() && std::mem::replace(&mut s.flashes, taskbar::shows_flashing()) != s.flashes { let r = s.refresh(); s.check("settings", r) },
             Event::ShowSettings => { let r = s.open(Start::Page(Page::General)); s.check("settings", r) }
-            Event::Notice => { let r = s.open(Start::Page(s.about)); s.check("settings", r) }
-            Event::Licence(what, reply) => { s.licence.answer(*what, reply); let r = s.follow_licence(); s.check("licence", r) }
-            // The PC may have slept through a day of the trial, or through the monthly check.
-            Event::Timer(TIMER_TRIAL) | Event::ClockChanged => { s.licence.check(); let r = s.follow_licence(); s.check("licence", r); s.remind() }
+            // Our only notification is about a crash report.
+            Event::Notice => { let r = s.open(Start::Page(Page::Privacy)); s.check("settings", r) }
             // The taskbar may have moved, or shown or hidden itself for good.
             Event::Theme | Event::Displays | Event::WorkAreaChanged { .. } => timer(session.id(), TIMER_REBUILD, 250),
             Event::Timer(TIMER_REBUILD) => {
@@ -466,13 +418,13 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 let moved = seen.len() != s.screens.len() || seen.iter().zip(&s.screens).any(|(a, b)| !a.same(b));
                 rebuild = now != s.system || moved;
                 let low = taskbar::at_bottom();
-                if low && !s.low { taskbar.borrow_mut().hide(s.set.hide_taskbar && !s.locked && !s.safe) }
+                if low && !s.low { taskbar.borrow_mut().hide(s.set.hide_taskbar && !s.safe) }
                 s.low = low;
                 (s.system, s.screens) = (now, seen);
                 if rebuild && s.set.wallpaper { s.worker.send(Job::Wallpaper(Some(s.wallpaper()))) }
             }
             Event::ExplorerRestarted => {
-                taskbar.borrow_mut().hide(s.set.hide_taskbar && !s.locked && !s.safe);
+                taskbar.borrow_mut().hide(s.set.hide_taskbar && !s.safe);
                 s.reserve();
             }
             Event::Hotkey(control_center::HOTKEY) => if let Some(m) = s.screens.first().copied() { s.toggle_panel(View::Panel, m, true, platform::apps::front().map_or(0, |f| f.0), None) },
@@ -580,10 +532,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                         rebuild = true;
                     }
                     settings::Request::Exit => return false,
-                    settings::Request::Activate(key) => { s.licence.activate(&key); news = true }
-                    settings::Request::Deactivate => { s.licence.deactivate(); news = true }
-                    settings::Request::CopyKey => if let Some(k) = s.licence.key() { clipboard::copy(k); },
-                    settings::Request::Buy => s.site("buy.html"),
+                    settings::Request::Source => s.worker.send(Job::Open(product::SOURCE.into())),
                     settings::Request::Site(p) => s.site(p),
                     settings::Request::Licences => s.show_licences(),
                     settings::Request::CopyReport => if let Some(r) = s.known().report { clipboard::copy(&r); },
@@ -603,12 +552,12 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             if n.bar.enabled != s.set.bar.enabled { platform::shell::ask_again() }
             let old = std::mem::replace(&mut s.set, n);
             if (old.launcher.enabled, &old.launcher.shortcut) != (s.set.launcher.enabled, &s.set.launcher.shortcut) { s.take_shortcut(Some(&old.launcher.shortcut)) }
-            if old.overview.enabled != s.set.overview.enabled && !s.locked && !s.safe { s.fixed_shortcuts(); }
+            if old.overview.enabled != s.set.overview.enabled && !s.safe { s.fixed_shortcuts(); }
             rebuild = true;
             s.save("settings.toml", &s.set);
             match (old.control_center.listens(), s.set.control_center.listens()) {
                 // Windows asks the user, the first time.
-                (false, true) if !s.locked && !s.safe => s.listener.ask(),
+                (false, true) if !s.safe => s.listener.ask(),
                 (true, false) => s.listen(),
                 _ => {}
             }
@@ -619,7 +568,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             if old.crash_reports && !s.set.crash_reports { for f in [CRASHED, LAST_CRASH] { let _ = std::fs::remove_file(dir.join(f)); } }
         }
         if rebuild { step("rebuilding"); let r = s.build(); s.check("rebuild", r); step("rebuilt") }
-        if rebuild || matches!(e, Event::Foreground | Event::Fullscreen { .. } | Event::WindowList(_) | Event::Licence(..) | Event::ClockChanged | Event::Timer(TIMER_RESERVE | TIMER_REBUILD | TIMER_TRIAL)) { s.guard() }
+        if rebuild || matches!(e, Event::Foreground | Event::Fullscreen { .. } | Event::WindowList(_) | Event::Timer(TIMER_RESERVE | TIMER_REBUILD)) { s.guard() }
         if matches!(e, Event::Foreground | Event::WindowList(_)) { s.guard.raise() }
         if let Event::Move { win, x, y } = e && let Some(at) = s.guard.touched(win, x, y) && let Some(d) = &s.dock { d.touched(at) }
         true

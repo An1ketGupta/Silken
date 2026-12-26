@@ -5,8 +5,8 @@ param([switch]$Test)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\product.ps1"
 $root = Split-Path $PSScriptRoot; $out = "$root\target\package"; $dir = "$out\files"
-if ($Test) { $Info.store_identity = 'ShellLayer.LocalTest'; $Info.store_publisher = 'CN=ShellLayerTest'; $Info.seller = 'Local test'; $Info.name += ' (local test)' }
-elseif ($missing = 'store_identity', 'store_publisher', 'seller' | Where-Object { -not $Info[$_] }) { throw "product.toml still needs: $($missing -join ', '). They come from Partner Center (docs/08-launch-guide.md). For a local package, use -Test." }
+if ($Test) { $Info.store_identity = 'ShellLayer.LocalTest'; $Info.store_publisher = 'CN=ShellLayerTest'; $Info.author = 'Local test'; $Info.name += ' (local test)' }
+elseif ($missing = 'store_identity', 'store_publisher', 'author' | Where-Object { -not $Info[$_] }) { throw "product.toml still needs: $($missing -join ', '). They come from Partner Center (docs/08-launch-guide.md). For a local package, use -Test." }
 elseif ($Info.version.StartsWith('0.')) { throw 'The Store refuses versions that start with 0. Set the version in Cargo.toml to 1.0.0 or later.' }
 
 # Paths of this PC would otherwise be part of the program. The folder is separate, so other builds stay quick.
@@ -16,14 +16,14 @@ Push-Location $root; try { cargo build -q --release --locked --target-dir target
 $exe = "$root\target\store\release\shell-layer.exe"
 $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
 foreach ($private in $env:USERPROFILE, $root) { if ($text.Contains($private)) { throw "The program contains the path $private" } }
-if ($text.Contains('pdt_test')) { throw 'This is a test build, which accepts a pretend shop' }
 
 if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }; New-Item -ItemType Directory "$dir\assets" -Force | Out-Null
 Copy-Item $exe, "$root\crates\app\licences.txt" $dir
+Copy-Item "$root\LICENSE" "$dir\LICENSE.txt"
 Copy-Item "$PSScriptRoot\package\assets\S*.png" "$dir\assets" # Not the picture for the Store page
 $manifest = [IO.File]::ReadAllText("$PSScriptRoot\package\AppxManifest.xml")
 $manifest = $manifest -replace '<!-- A template.*?-->\r?\n', '' -replace $(if ($Test) { '<!-- test only -->' } else { ' *<!-- test only -->.*\r?\n' }), ''
-$fill = @{ identity = $Info.store_identity; publisher = $Info.store_publisher; version = $Info.version; name = $Info.name; seller = $Info.seller; tagline = $Info.tagline }
+$fill = @{ identity = $Info.store_identity; publisher = $Info.store_publisher; version = $Info.version; name = $Info.name; author = $Info.author; tagline = $Info.tagline }
 foreach ($k in $fill.Keys) { $manifest = $manifest.Replace("{$k}", [Security.SecurityElement]::Escape($fill[$k])) }
 if ($manifest -match '="\{|>\{') { throw 'The manifest still has an empty name in braces' }
 [IO.File]::WriteAllText("$dir\AppxManifest.xml", $manifest)

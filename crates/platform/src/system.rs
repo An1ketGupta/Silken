@@ -65,12 +65,6 @@ unsafe fn allow_shutdown() -> Result<()> {
 /// Days since 30 December 1899 in universal time, which is how the file index counts.
 pub fn days() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |d| d.as_secs_f64()) / 86400. + 25569. }
 
-/// Seconds since 1970, in universal time.
-pub fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
-
-/// A random name, made fresh each time.
-pub fn random_id() -> String { unsafe { windows::Win32::System::Com::CoCreateGuid() }.map_or_else(|_| format!("{:x}", now()), |g| format!("{g:?}").to_lowercase()) }
-
 /// The Windows version, such as "10.0.26100".
 pub fn windows() -> String {
     let mut v = windows::Win32::System::SystemInformation::OSVERSIONINFOW { dwOSVersionInfoSize: size_of::<windows::Win32::System::SystemInformation::OSVERSIONINFOW>() as u32, ..Default::default() };

@@ -1,6 +1,6 @@
 # Developer guide
 
-A desktop layer for Windows 11 in native Rust. Requirements, design, limits and decisions are in `docs/`. Read the relevant one before changing behaviour, and add a row to the decision log in `docs/07-risks-and-decisions.md` when a decision changes.
+A desktop layer for Windows 11 in native Rust, free and open source under the MIT licence. Requirements, design, limits and decisions are in `docs/`. Read the relevant one before changing behaviour, and add a row to the decision log in `docs/07-risks-and-decisions.md` when a decision changes.
 
 ## Commands (PowerShell)
 
@@ -15,7 +15,7 @@ A desktop layer for Windows 11 in native Rust. Requirements, design, limits and 
 | Radios, brightness and volume without the desktop; moves the last two by 1% and back | `cargo test -p platform live -- --ignored --nocapture` |
 | Tracks, apps' volume, sound devices and Bluetooth without the desktop; plays a silent track | `cargo test -p platform live_lists -- --ignored --nocapture` |
 | Pictures of the bar and every panel in `target\pictures`, without showing a window | `cargo test -p bar -p control-center pictures -- --ignored` |
-| Trial, licence, crash reports and their windows, with a pretend shop (half a minute; shows windows, but doesn't use the mouse) | `tools\test-licence.ps1` |
+| Crash reports and their page in Settings (about a minute; shows a window and takes the focus, but doesn't use the mouse) | `tools\test-crash.ps1` |
 | Desktop tests from an installed package (needs Developer Mode) | `tools\test-package.ps1` |
 | Package for the Store, or `-Test` for a local one | `tools\package.ps1` |
 | Website into `target\site`; `-Preview -Complete` fills gaps with made-up values | `tools\make-site.ps1` |
@@ -31,17 +31,18 @@ A desktop layer for Windows 11 in native Rust. Requirements, design, limits and 
 
 Tests that use hidden windows skip themselves while a copy of the app runs. With `$env:SHELL_COPY = 'test'`, test builds go by another name and run beside it.
 The desktop tests move the real mouse, so run them one at a time and leave the PC alone. **Ask the user first, every time.** They refuse to start during a call or while the PC is in use, and stop if someone moves the mouse. Don't work around that. They use the `fast` build unless `$env:SHELL_PROFILE = 'release'`.
-`--data <dir>` keeps settings elsewhere, and `--split` treats one screen as two monitors with different scaling. `--look contrast,still` pretends Windows uses high contrast and no animations, and `--look solid` that transparency is off. `--timing` logs each step of starting and how long the launcher and overview take. `--only <text>` limits the overview to windows whose title starts with it, so tests never touch the user's windows. `--no-setup` skips the first-run questions. `--trial-day <n>` pretends it is day n of the trial. `--crash panic` or `fault` crashes on purpose. `--shop http://127.0.0.1:<port>` uses `tools\pretend-shop.ps1`, and works only with `--data` in the `fast` build.
+`--data <dir>` keeps settings elsewhere, and `--split` treats one screen as two monitors with different scaling. `--look contrast,still` pretends Windows uses high contrast and no animations, and `--look solid` that transparency is off. `--timing` logs each step of starting and how long the launcher and overview take. `--only <text>` limits the overview to windows whose title starts with it, so tests never touch the user's windows. `--no-setup` skips the first-run questions. `--crash panic` or `fault` crashes on purpose.
 
 ## Rules
 
-- The name, price, addresses and shop are only in `product.toml`. Use `shell_core::product`, never the text itself.
-- Only `licence` talks to the shop, and only `crates\licence\src\shop.rs` knows which shop it is. Being offline must never lock anyone out.
+- The name and addresses are only in `product.toml`. Use `shell_core::product`, never the text itself.
+- The app sends nothing by itself. A web search or an email opens in the user's own program, and only when they choose it.
+- Never copy code from GPL or AGPL projects, or from ones without a licence.
 - What the app stores or sends is promised in `site\privacy.html`. Change both together.
 - `platform` is the only crate that calls Windows or uses `unsafe`. `core` holds rules that can be unit-tested. `dock`, `bar`, `launcher`, `control-center`, `overview` and `settings` don't depend on each other.
 - Supported Windows APIs only. No code injection, keyboard hooks or forced hiding of the taskbar.
 - Every callback posts an `Event`, and `platform::run` delivers them one at a time. Never do slow work in a handler; use `Worker` or the status thread.
-- React to events; don't poll. The clock's one-minute timer is the only regular one, plus one a day during the trial, and one a second while the music card is open and something plays.
+- React to events; don't poll. The clock's one-minute timer is the only regular one, plus one a second while the music card is open and something plays.
 - Always give back what we take from the desktop: reserved space and the taskbar setting, including after a crash.
 - Animations run in the compositor. Don't drive them from timers, and never let one repeat without an end: even unseen, it makes Windows draw all the time.
 - Every control needs a name and role through `Access`, and must work from the keyboard.

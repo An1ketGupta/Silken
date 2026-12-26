@@ -1,10 +1,10 @@
 # 1. Product requirements
 
-Temporary name: **Skerry**. The final one is chosen before release. The project folder is still called Windows Shell Layer, a name we can't sell under because "Windows" is Microsoft's trademark. See [name options](06-business-and-licensing.md#name).
+Temporary name: **Skerry**. The final one is chosen before release. The project folder is still called Windows Shell Layer, a name we can't publish under because "Windows" is Microsoft's trademark. See [name options](06-open-source.md#name).
 
 ## The product
 
-A light, polished desktop layer for Windows 11: a dock, top bar, launcher, control center, window overview and file preview that look and behave like one product. It runs on top of Windows and replaces no system files.
+A light, polished desktop layer for Windows 11: a dock, top bar, launcher, control center, window overview and file preview that look and behave like one product. It runs on top of Windows and replaces no system files. It is free and [open source](06-open-source.md).
 
 **Promise to the user:** your PC looks and feels better one minute after installing, and doesn't get slower.
 
@@ -23,18 +23,16 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 1. Install to working dock in under one minute, with no manual configuration.
 2. Meet the [performance limits](03-architecture.md#performance-limits) in every release.
 3. Never leave the user stuck: exiting puts the desktop back as it was.
-4. Sell for $3-4, once, after a 7-day free trial.
+4. Be free and open source, with code that others can understand, check and improve.
 
 ## Features by release
 
 | Release | Contents |
 |---|---|
-| **1.0 (first sale)** | Dock, top bar, launcher, Control Center, window overview, settings, trial and licensing |
+| **1.0 (first public release)** | Dock, top bar, launcher, Control Center, window overview and settings |
 | **1.1** | Themes |
 | **1.2** | A cleaner Windows: notifications, clean desktop, changeable shortcuts |
 | **1.3** | File preview |
-
-Everything after 1.0 is a free update for people who bought it.
 
 ## Requirements
 
@@ -93,7 +91,7 @@ Everything after 1.0 is a free update for people who bought it.
 | S3 | Turn on "start with Windows" | Must |
 | S4 | At first run, ask before setting the Windows taskbar to auto-hide | Must |
 | S5 | Restore the taskbar's original state on exit | Must |
-| S6 | Enter, view and deactivate a licence | Must |
+| S6 | ~~Enter, view and deactivate a licence~~ Dropped: the app is free. About says so, and links to the source code | - |
 | S7 | Turn on crash reports; off by default | Must |
 | S8 | Take the accent colour and a little of the glass from the wallpaper, as a choice | Should |
 
@@ -120,7 +118,7 @@ All of these are "Must" for the release shown.
 |---|---|
 | Q1 | Support screen readers, full keyboard use, high contrast and reduced motion |
 | Q2 | Handle multiple monitors with different scaling, including plugging and unplugging |
-| Q3 | Work offline, except for activation, purchases and web search |
+| Q3 | Work offline, except for web search. Send nothing by itself |
 | Q4 | English only at first, with all text kept in one place for later translation |
 
 ## What we are not building
@@ -129,7 +127,7 @@ All of these are "Must" for the release shown.
 |---|---|
 | **App menus in the top bar** | Most Windows apps don't expose their menus in a common way, so it would work for a few apps and look broken for the rest |
 | **Traffic-light buttons on other apps** | Needs code injected into other programs. That can crash them, alarm antivirus or anti-cheat software, and break Store rules |
-| **AI in the launcher** | Has a running cost for every user, which a one-time $3-4 payment can't cover |
+| **AI in the launcher** | Has a running cost for every user, and a free app has no income to pay it |
 | **Plugins, and themes that contain code** | Large security and support burden. Themes made only of colours and other values are planned for 1.1 |
 | **Windows 10** | Different visuals and double the testing |
 | **Copies of Apple's icons, fonts, wallpapers or names** | Legal risk |
@@ -142,9 +140,9 @@ These are targets, not forecasts.
 
 | Measure | Target |
 |---|---|
-| Sales in the first year | 1,000 |
-| Trials that become purchases | 5% or more |
-| Refund rate | Under 5% |
+| Installs in the first year, from the Store and GitHub | 5,000 |
+| People other than us whose code went in, in the first year | 5 |
+| Reported crashes still open after a month | None |
 | Average Store rating | 4.3 or higher |
 
-We don't collect usage analytics. These numbers come from the payment provider and the Store dashboard.
+We don't collect usage analytics. These numbers come from the Store dashboard and GitHub.

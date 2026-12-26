@@ -6,9 +6,10 @@ fn main() {
     println!("cargo:rustc-link-arg-bins=/PDBALTPATH:%_PDB%");
     let product: toml::Table = std::fs::read_to_string("../../product.toml").expect("read product.toml").parse().expect("product.toml is not valid");
     let name = product["name"].as_str().expect("name");
-    let seller = product["seller"].as_str().unwrap_or_default();
+    let author = product["author"].as_str().unwrap_or_default();
     let mut r = winresource::WindowsResource::new();
     r.set_icon("../../tools/package/app.ico").set("ProductName", name).set("FileDescription", name).set("InternalName", "shell-layer").set("OriginalFilename", "shell-layer.exe");
-    if !seller.is_empty() { r.set("CompanyName", seller).set("LegalCopyright", &format!("© {seller}")); }
+    if !author.is_empty() { r.set("CompanyName", author); }
+    r.set("LegalCopyright", "Free and open source, under the MIT licence");
     r.compile().expect("add the icon. This needs rc.exe from the Windows SDK");
 }

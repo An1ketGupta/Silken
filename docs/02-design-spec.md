@@ -159,7 +159,7 @@ Separate groups, 8 px apart:
 
 ### Settings
 
-One window with these pages: General, Dock, Top bar, Launcher, Appearance, Licence, Privacy and About. Changes apply immediately, with no Save button.
+One window with these pages: General, Dock, Top bar, Launcher, Appearance, Privacy and About. Changes apply immediately, with no Save button.
 
 It is an ordinary window with a title bar, and is in the dock like any other app. It opens from the bar's menu, the dock's menu, or by starting the program again. The last piece that is on can't be turned off.
 
@@ -167,7 +167,7 @@ While the taskbar hides, General also says that Windows still brings it up for a
 
 While a shortcut is being recorded, our own shortcuts are let go so they can be recognised as taken. Windows gives a shortcut held by another app to that app, so pressing one of those does nothing here.
 
-**Licence** shows the days left, a Buy button and a field for the key, or with a licence, the end of the key with **Copy the key** and **Deactivate on this PC**. **Privacy** says what is sent, has the switch for crash reports, and shows the last report with **Send by email**, **Copy** and **Delete**. **About** has the version, Help, the open-source licences and Exit.
+**Privacy** says that nothing is sent by itself, has the switch for crash reports, and shows the last report with **Send by email**, **Copy** and **Delete**. **About** has the version, the licence, Help, **Source code**, **Licences of its parts** and Exit.
 
 ### First run
 
@@ -188,15 +188,11 @@ Ours is only shown if the user turns it on. Theirs is noted first and comes back
 
 After three crashes within five minutes, only Settings opens, with a **Start normally** button and all switches, so the user can turn off what causes it.
 
-### When the trial ends
+### After a crash
 
-- With two days left, show one quiet reminder.
-- The reminder is a silent Windows notification, so Windows can hold it back while the user is busy. Choosing it opens the Licence page.
-- On day 8, the pieces close, the taskbar is restored, and one window offers **Buy a licence**, a field for the key and **Quit**.
-- That window opens by itself once. If Windows then starts the app at sign-in, it closes again without showing anything. Starting it by hand always opens the window.
-- Entering a key brings everything back at once, with the same settings.
-- Until there is something to buy, there is no trial: the Licence page says it is a free test version.
-- No countdowns, fake discounts or repeated pop-ups.
+If the user turned on crash reports, the next start shows one silent Windows notification, so Windows can hold it back while the user is busy. Choosing it opens the Privacy page with the report. It is shown once for each crash, and never during setup.
+
+The app never asks for money, ratings or donations, and has no countdowns or repeated pop-ups.
 
 ## States every piece must handle
 

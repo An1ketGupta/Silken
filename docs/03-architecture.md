@@ -14,9 +14,10 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
                  | app: startup, message loop     |
                  +---------------+----------------+
                                  |
-   +--------+---------+----------+---------+-----------+
-   | dock   | bar     | launcher | settings| licence   |   features
-   +--------+---------+----------+---------+-----------+
+   +--------+-----+----------+----------+---------+----------+
+   | dock   | bar | launcher | control- | overview| settings |   features
+   |        |     |          | center   |         |          |
+   +--------+-----+----------+----------+---------+----------+
                  |                         |
         +--------+--------+       +--------+--------+
         | ui: layout,     |       | core: state,    |
@@ -36,7 +37,6 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 | `core` | App state, window grouping, search ranking, settings | No Windows calls, so it can be fully unit-tested |
 | `ui` | Layout, drawing, input, animation, accessibility | Knows nothing about docks or launchers |
 | `dock`, `bar`, `launcher`, `control-center`, `overview`, `settings` | One feature each | Don't depend on each other |
-| `licence` | Trial, activation, validation | The only crate that contacts the payment provider |
 | `app` | Starts and stops the enabled features | Contains no feature logic |
 
 `preview` is added in M12 in the same way.
@@ -44,7 +44,7 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 ## How it runs
 
 - **UI thread:** owns all windows and the message loop. It never waits on disk or network.
-- **Worker threads:** load icons, search files and contact the licence API, then post results back.
+- **Worker threads:** load icons and search files, then post results back.
 - **Animation:** runs in the Windows compositor, so it stays smooth even if our UI thread is briefly busy.
 - **Updates:** Windows events change the state in `core`, and only the parts that changed are redrawn.
 
@@ -134,7 +134,6 @@ For everyone else, the dock makes way. Windows really moves the taskbar's window
 | `icons/` | The dock's finished icons, under names that say nothing about the app, so the dock is complete at once. Compared with Windows' own soon after starting |
 | `history.toml` | What was opened from the launcher, for ranking: app names and file paths, never searches. Can be cleared in Settings |
 | `apps.toml` | The last list of installed apps, because Windows can take 1 to 11 seconds to make one |
-| `licence.bin` | Trial start or activation, encrypted with Windows DPAPI for the Windows account |
 | `runs.toml` | Starts that have not ended properly yet, for safe mode |
 | `wallpaper.toml`, `wallpaper-*.jpg` | The user's own wallpaper, to put it back, and ours. Only if ours was turned on |
 | `wallpaper-colour.toml` | The main colour of the wallpaper, so starting doesn't show another accent first. Only if the accent is taken from it |
@@ -183,31 +182,11 @@ Loading the graphics driver costs about 28 MB, so we draw icons and text in soft
 
 ## Security and privacy
 
-- Contact only the payment provider's licence API. It uses HTTPS and follows no redirects.
-- Ship no secret keys in the app.
+- The app opens no internet connection of its own. Web searches, emails, the website and the source code open in the user's own programs, when they choose it.
+- The code is public, so nothing in it may be secret, and no protection may depend on others not knowing it.
 - Crash reports have no server. The user reads the report in Settings and sends it from their own email program. It holds the error with everything in quotes removed, the call stack as `module+offset`, the app version and the Windows build. There is no memory dump. `tools\read-crash.ps1` turns the offsets into source lines, using the `.pdb` file kept for each version.
 - The released program contains no folder names of the PC it was built on. `tools\package.ps1` refuses to continue if it does.
 - Review new dependencies. `tools\check-release.ps1` checks their licences, and asks osv.dev, which includes the RustSec list, about known holes.
-
-## Licence
-
-The rules are in `core`, the file and the waiting in `licence`, and everything about the provider in `licence/src/shop.rs`.
-
-| Rule | Value |
-|---|---|
-| Trial | 7 days from the first start of a version that is for sale |
-| Reminder | Once, with 2 days left or fewer |
-| Check for a refund | Every 30 days, at the next start or change of the clock |
-| When a refusal counts | After a second one at least 3 days later, so one mistake at the shop locks nobody out |
-| No connection, or an answer that isn't the shop's | Changes nothing |
-
-Any seller's key works at the provider's address, so the app also compares the business and the product. A key for something else is given back at once.
-
-Known limits:
-
-- Deleting `licence.bin` starts the trial again. We accept that.
-- If the connection breaks after the shop activated a key but before its answer arrives, the shop counts an activation the PC doesn't know of. Support then has to free the key.
-- The licence belongs to one Windows account. A second account on the same PC has its own trial.
 
 ## References
 

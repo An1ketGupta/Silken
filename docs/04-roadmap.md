@@ -10,19 +10,21 @@ Each milestone ends with something you can run. The next one starts only when it
 | **M3** | Launcher and complete settings | Large | Private |
 | **M4** | Control Center | Medium | Private |
 | **M5** | Window overview | Medium | Private |
-| **M6** | Trial, licensing, packaging and website | Medium | Private |
+| **M6** | Crash reports, packaging and website | Medium | Private |
 | **M7** | The look: as good as the approved mockup, or better | Large | Beta |
 | **M8** | Performance and reliability: measured, not assumed | Medium | Beta |
-| **M9** | Accounts, Store, beta and launch | Medium, mostly yours | **1.0, first sale** |
-| **M10** | A choice of themes | Medium | 1.1, free update |
-| **M11** | A cleaner Windows around our pieces | Medium | 1.2, free update |
-| **M12** | File preview | Medium | 1.3, free update |
+| **M9** | Accounts, Store, beta and launch | Medium, mostly yours | **1.0, first public release** |
+| **M10** | A choice of themes | Medium | 1.1 |
+| **M11** | A cleaner Windows around our pieces | Medium | 1.2 |
+| **M12** | File preview | Medium | 1.3 |
 
-Control Center and the window overview come before the first sale because a [free competitor](06-business-and-licensing.md#competitors) already offers a dock, top bar and search. The cost is a longer wait before the first income, so we test interest with short clips from M1 onwards.
+Control Center and the window overview come before the first release because [another project](06-open-source.md#similar-projects) already offers a dock, top bar and search.
+
+**On 26 December 2026 the app became [free and open source](06-open-source.md).** The trial, licence keys and shop that M6 had built were taken out again. Results below from before that day still mention them.
 
 ## Progress
 
-As of 2026-12-26, M0 to M8 are built and nothing is on sale. You approved the look, so M7 is done. M8 waits for a PC with 8 GB, and for a 24-hour run once the look and behaviour are final. A shorter run found no leak. See [M7 and M8](#m7-and-m8-results). As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. The launcher, settings and first-run setup (M3) are also built and pass their tests on screen. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
+As of 2026-12-26, M0 to M8 are built and nothing is released. You approved the look, so M7 is done. M8 waits for a PC with 8 GB, and for a 24-hour run once the look and behaviour are final. A shorter run found no leak. See [M7 and M8](#m7-and-m8-results). As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. The launcher, settings and first-run setup (M3) are also built and pass their tests on screen. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
 
 ### M7 and M8 results
 
@@ -195,12 +197,12 @@ The dock, bar, launcher and Settings tests passed again with it on 25 December 2
 
 | Part | State |
 |---|---|
-| Trial, activation, moving and refunds | Built. `test-licence` passes all 30 checks against a pretend shop, in about half a minute. A made-up key sent to Dodo's own test server got the answers we expect. **No real purchase yet** |
-| Crash reports | Built. A deliberate panic and a deliberate fault both leave a report, and `read-crash` finds the source lines |
+| ~~Trial, activation, moving and refunds~~ | **Removed on 26 December**, because the app is free. It was built, and `test-licence` passed all 30 checks against a pretend shop, in about half a minute. A made-up key sent to Dodo's own test server got the answers we expect |
+| Crash reports | Built. A deliberate panic and a deliberate fault both leave a report, and `read-crash` finds the source lines. Their test is now `test-crash` |
 | Logo and icons | Built, readable at 16 px. Yours to approve |
 | Store package | Builds, 1.1 MB. **Not installed, certified or submitted yet** |
-| Website, help and policies | Built, and looked at in light, dark and phone size. The policies need a legal check |
-| Crates | 41, all under licences we may use, none with a known hole on 25 December 2026 |
+| Website, help and policies | Built, and looked at in light, dark and phone size. Since 26 December without prices, terms or refunds. The privacy policy needs a legal check |
+| Crates | 41, all under licences we may use, none with a known hole on 25 December 2026. Without the licence code 37, checked again on 26 December |
 | Name, accounts, Store submission, beta | **Need you** |
 
 | Desktop tests with M6, 25 December 2026, `fast` build | Result |
@@ -241,7 +243,7 @@ Small throwaway prototypes that answer:
 
 **Done when:** each question has a written answer in the [decision log](07-risks-and-decisions.md#decision-log), limits are adjusted to match, and you have tried Muelle and MyDockFinder and written down what ours will do better.
 
-**Stop or change direction if** you can't name a clear reason to pay for ours, or if there is no acceptable way to do 1, 2 or 3.
+**Stop or change direction if** you can't name a clear reason to use ours, or if there is no acceptable way to do 1, 2 or 3.
 
 ## M1: Dock
 
@@ -278,10 +280,10 @@ Requirements C1 and C2. **Done when:** every switch shows the true system state,
 
 Requirements O1 and O2. **Done when:** it opens smoothly with 20 windows across two monitors, and minimised windows are handled sensibly.
 
-## M6: What a sale needs
+## M6: What a release needs
 
-- Logo, website, and drafts of the privacy policy, licence terms and refund policy
-- Trial, licence activation and deactivation
+- Logo, website, and a draft of the privacy policy
+- ~~Trial, licence activation and deactivation~~ Built, then removed when the app became free
 - Opt-in crash reports
 - MSIX package
 
@@ -340,14 +342,14 @@ The steps are in the [launch guide](08-launch-guide.md). **Start on the first da
 | Step | Who | Waits for |
 |---|---|---|
 | Final name, web address and support email | You | Nobody |
+| Licence confirmed, and the repository made public | You | Nobody |
 | Partner Center account, and an early build with a limited audience | You, with a build from us | Microsoft: [usually up to three business days](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-certification-process) |
-| Dodo Payments account | You | Their identity check. They publish no time for it |
-| Legal check of the three policies | You | Whoever checks them |
+| Legal check of the privacy policy | You | Whoever checks them |
 | Website online, first as "coming soon" | Both | Nobody |
 | `test-package` and the certification kit | Us | Nobody |
 | Beta with 10 to 20 people | You find them, we fix what they report | About a week |
 
-**Done when:** the [release checklist](05-test-and-release.md#release-checklist) is complete, and a stranger can go from the website to a paid, activated app without help.
+**Done when:** the [release checklist](05-test-and-release.md#release-checklist) is complete, and a stranger can go from the website to a working dock without help, and can build the app from a fresh clone.
 
 ## M10: Themes
 
@@ -384,7 +386,7 @@ Estimates from 25 December 2026. For comparison, M0 to M6 took about 38 hours fr
 |---|---|---|---|
 | **M7** | 3-5 hours | About 1 hour, to look and decide two or three times | - |
 | **M8** | 3-4 hours | 1-2 hours. Also leave the PC alone for about 15 minutes per test round | 24 hours for F4 |
-| **M9** | About 1 hour, plus fixes | 1 day, spread out | Up to 3 business days for the Store, unknown for payments, about a week for the beta |
+| **M9** | About 1 hour, plus fixes | 1 day, spread out | Up to 3 business days for the Store, about a week for the beta |
 | **M10** | 2-4 hours | About 1 hour, to choose the themes | - |
 | **M11** | 3-5 hours | About 1 hour | - |
 | **M12** | 2-4 hours | Half an hour | - |
@@ -397,7 +399,7 @@ Estimates from 25 December 2026. For comparison, M0 to M6 took about 38 hours fr
 | **27 December** | M7: V6 to V8, then V9 and V10 if time allows. M8: F1, F3, F6 and F7 | Approve the look. Send the early build to the Store |
 | **28 December** | M8: F2, F5, F8, and start F4. Website as "coming soon" | Narrator, second monitor, sleep and wake. Find beta testers |
 
-**So on 28 December the build for the beta can be ready, not the sale.** Beta testers get it through the Store, so they also wait for its first check. 26 and 27 December are a weekend: if that check takes the full three business days, it ends on 30 December. The sale also needs the payment provider's approval and the week of beta. Skipping the beta would save that week, but other people's PCs are the biggest thing we haven't tested.
+**So on 28 December the build for the beta can be ready, not the release.** Beta testers get it through the Store, so they also wait for its first check. 26 and 27 December are a weekend: if that check takes the full three business days, it ends on 30 December. The release also needs the week of beta. Skipping the beta would save that week, but other people's PCs are the biggest thing we haven't tested.
 
 If time runs short, V9, V10, F9, F10 and F11 move to 1.1. The other items stay.
 
@@ -416,5 +418,6 @@ If time runs short, V9, V10, F9, F10 and F11 move to 1.1. The other items stay.
 | Code, tests, measurements and docs | Yes | Review when you like |
 | How it looks and feels | Proposes | **Decides** |
 | Daily use on a real PC | - | Yes |
-| Accounts, identity checks, payments and taxes | Explains the steps | **Must be you** |
+| Accounts and identity checks | Explains the steps | **Must be you** |
+| Issues and pull requests from others | Reads, tests and suggests an answer when you ask | **Decides** what goes in |
 | Final say on each release | - | Yes |

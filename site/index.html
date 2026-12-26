@@ -1,4 +1,4 @@
-<!-- {{name}}: {{tagline}} | A dock, top bar, launcher, Control Center and window overview for Windows 11, designed as one. Free for 7 days, then {{price}} once. | home -->
+<!-- {{name}}: {{tagline}} | A dock, top bar, launcher, Control Center and window overview for Windows 11, designed as one. Free and open source. | home -->
 <section class="hero">
   <svg class="wall" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
     <circle class="orb" cx="1130" cy="330" r="92"/>
@@ -9,8 +9,8 @@
   </svg>
   <div class="say">
     <h1>{{tagline}}</h1>
-    <p>A dock, a top bar, a launcher, a Control Center and an overview of your windows, designed as one product.</p>
-    <p class="do">{{if store}}<a class="button" href="{{store_link}}">Try it free for 7 days</a><span>Then {{price}}, once.</span>{{else}}<a class="button" href="mailto:{{support}}?subject=Tell%20me%20when%20it%27s%20ready">Tell me when it's ready</a><span>Coming to the Microsoft Store. {{price}}, once, after a free week.</span>{{end}}</p>
+    <p>A dock, a top bar, a launcher, a Control Center and an overview of your windows, designed as one.</p>
+    <p class="do">{{if store}}<a class="button" href="{{store_link}}">Get it from the Microsoft Store</a><span>Free and open source.</span>{{else}}<a class="button" href="{{source}}">See the source code</a><span>Free and open source. Coming to the Microsoft Store.</span>{{end}}</p>
   </div>
   <div class="cc glass" aria-hidden="true">
     <div class="tile on"><svg viewBox="0 0 24 24"><path d="M3 9a13 13 0 0 1 18 0M6 12.500a8.500 8.500 0 0 1 12 0M9 16a4.300 4.300 0 0 1 6 0"/><circle cx="12" cy="19" r="1"/></svg><span><b>Wi-Fi</b>Home network</span></div>
@@ -49,14 +49,14 @@
   </div>
   <div>
     <h2>Yours alone</h2>
-    <p>There is no account, no advertising and no record of how you use it. It goes online for two things: your licence, and a web search when you choose one.</p>
+    <p>There is no account, no advertising and no record of how you use it. It sends nothing by itself, and opens a web search only when you choose one. As the source code is public, anyone can check that.</p>
     <p>The <a href="privacy.html">privacy policy</a> lists everything it stores and sends.</p>
   </div>
 </section>
 
-<section class="wide price">
-  <h2>{{price}}, once</h2>
-  <p>For one PC, with all future updates. The first 7 days are free, with every feature and no payment details. If you change your mind after buying, you have 14 days to <a href="refunds.html">get your money back</a>.</p>
-  <p class="do">{{if store}}<a class="button" href="{{store_link}}">Get it from the Microsoft Store</a>{{end}}{{if shop}}<a class="button quiet" href="buy.html">Buy a licence</a>{{end}}<span>Needs Windows 11, version 22H2 or later, on a PC with an Intel or AMD processor.</span></p>
+<section class="wide get">
+  <h2>Free, and open to everyone</h2>
+  <p>{{name}} is open source under the MIT licence. Use it at home or at work, on as many PCs as you like. Read how it works, change it, and share what you made.</p>
+  <p class="do">{{if store}}<a class="button" href="{{store_link}}">Get it from the Microsoft Store</a>{{end}}<a class="button quiet" href="{{source}}">See the source code</a><span>Needs Windows 11, version 22H2 or later, on a PC with an Intel or AMD processor.</span></p>
 </section>
 <script src="dock.js"></script>

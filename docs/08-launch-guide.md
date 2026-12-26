@@ -1,6 +1,6 @@
 # 8. Launch guide
 
-The steps from here to the first sale that **only you can do**, in order. Most values you collect go into [product.toml](../product.toml), which the app, the package and the website all read.
+The steps from here to the first public release that **only you can do**, in order. Most values you collect go into [product.toml](../product.toml), which the app, the package and the website all read.
 
 To see what is still missing at any time:
 
@@ -8,7 +8,7 @@ To see what is still missing at any time:
 tools\check-release.ps1
 ```
 
-Nothing in `product.toml` is secret. Never put a password or a secret API key in it, or anywhere else in this project. The app doesn't need one.
+Everything in this project becomes public. Never put a password, a key or a private address in it.
 
 ## 1. Choose the name
 
@@ -19,16 +19,24 @@ Our first pick, **Tidebar, is already used** by [a free macOS menu bar app](http
 3. See whether a web address with it is free.
 4. Fill in `name`, and set `name_final` to `yes`. Everything the user sees changes with it. Until then the app is called Skerry. The program file stays `shell-layer.exe`, which users rarely see.
 
-## 2. Open the accounts
+## 2. Make the code public
 
-| Account | Why | Fill in |
+The repository is private now. Before you change that:
+
+1. **Confirm the licence.** It is MIT, because you hadn't named one. [How it compares with GPL-3.0](06-open-source.md#the-licence). It names "An1ket Gupta and contributors", as in your commits. Change the name in `LICENSE` if you want another one there.
+2. **Decide about the history.** All earlier versions become public too, with the email address in every commit. A search for typical passwords, keys and private folder names on 26 December found none in it. If you don't want the address seen, publish one fresh commit instead, and set GitHub to [hide your email](https://docs.github.com/en/account-and-profile/setting-up-and-managing-your-personal-account-on-github/managing-email-preferences/setting-your-commit-email-address) from then on.
+3. **Rename the repository** once the name is chosen, and change `source` in `product.toml` and `repository` in `Cargo.toml`.
+4. On GitHub, open *Settings*, *General*, and change the visibility at the bottom of the page.
+5. Turn on *Issues*, and *Private vulnerability reporting* under the security settings. [CONTRIBUTING.md](../CONTRIBUTING.md) sends people there.
+6. Add a short description, the website's address and topics such as `windows-11`, `dock` and `rust`.
+
+You also need these:
+
+| What | Why | Fill in |
 |---|---|---|
-| Web address, about $10-15 a year | The app, the shop and the Store link to it | `site`, starting with `https://` |
-| Email address for customers | Refunds, lost PCs, crash reports | `support` |
-| [Partner Center](https://partner.microsoft.com/dashboard) as an individual | Delivers the app | `seller`, exactly as shown there, and `country` |
-| [Dodo Payments](https://dodopayments.com) | Takes the payments | See step 4 |
-
-Ask Dodo Payments to confirm two things before you rely on it: that it pays out to your country, and that it accepts a desktop utility like this one.
+| Web address. A free one, such as GitHub Pages, is enough | The app and the Store link to it | `site`, starting with `https://` |
+| Email address that may be public | Security problems, crash reports, questions about privacy | `support` |
+| [Partner Center](https://partner.microsoft.com/dashboard) as an individual, free in most markets | Delivers the app | `author`, exactly as shown there |
 
 ## 3. Reserve the app in the Store, and send an early build
 
@@ -53,25 +61,12 @@ Partner Center asks for these:
 | Why `userNotificationListener`? | If the user turns it on, the calendar panel lists their notifications and offers to copy a sign-in code. They stay in memory on the PC |
 | Why `wiFiControl` and `bluetooth`? | It lists Wi-Fi networks and Bluetooth devices, and connects to the one the user chooses. Windows asks for the location, because networks could reveal it. We don't use it for anything else |
 | Notes for the testers | It asks before setting the taskbar to auto-hide and keeping it from sliding in at the screen edge. The Windows key still shows it. It restores the taskbar on Exit, which is in the menu at the top left. It injects no code, hooks no keyboard and changes no system file |
-| Price in the Store | Free. The description must say: "Free for 7 days. After that, a licence costs $3.99 once, bought on our website." Microsoft's policies 10.8.1 and 10.8.4 allow this if it is stated clearly |
+| Price in the Store | Free, with no purchases inside. The description says that it is open source and links to the code |
 | Privacy policy | The address of `privacy.html` on your website |
 
 **Keep a copy of `target\symbols`** for every version you send out. Without it, crash reports from that version can't be read.
 
-## 4. Set up the shop
-
-Do all of this in Dodo's **test mode** first, then again in live mode. The two have separate products and keys.
-
-1. Under *Entitlements*, create a **License Key**: automatic, **Activations limit 1**, **License length: No expiration**.
-2. Create a product at $3.99, one-time, and attach that entitlement to it.
-3. Fill in `shop_business` and `shop_product`, and set `shop_mode` to `test`.
-4. Build, then buy with [Dodo's test card](https://docs.dodopayments.com/miscellaneous/testing-process). Go through the whole path: buy, activate, deactivate, activate elsewhere, refund.
-5. Find out **how to free a key whose PC is lost**. Dodo's guide describes turning a key off and changing its limit, but no button that clears its activations. If you can't do it from the dashboard, raise the limit to 2. The help page promises that support can do this.
-6. Set `shop_mode` back to `live`, with the live product.
-
-**When the shop values are filled in, the trial starts counting.** Until then the app says it is a free test version and never stops working. Testers of that version still get their full 7 days later.
-
-## 5. Put up the website
+## 4. Put up the website
 
 ```powershell
 tools\make-site.ps1
@@ -79,12 +74,12 @@ tools\make-site.ps1
 
 This builds the finished site into `target\site`. Upload that folder to any host for static files, such as Cloudflare Pages or GitHub Pages. To look at it before everything is filled in, add `-Preview -Complete`.
 
-- Without a shop and Store link, it is a "coming soon" page where people can ask to be told. You can put it up as soon as you have an address and an email.
+- Without a Store link, its main button leads to the source code. You can put it up as soon as the code is public.
 - Once the Store page is public, fill in `store_link`, build it again and upload it.
 
-**The privacy policy, licence terms and refund policy are drafts.** They describe what the app really does, but nobody has checked them against the law. Have someone who knows the law of your country read them, and check the dates at the top.
+**The privacy policy is a draft.** It describes what the app really does, but nobody has checked it against the law. Have someone who knows the law of your country read it, and check the date at the top.
 
-## 6. Beta with 10 to 20 people
+## 5. Beta with 10 to 20 people
 
 Look for a mix: Intel, AMD and NVIDIA graphics, a laptop, two monitors with different scaling, someone who uses a screen reader, and someone whose keyboard isn't English.
 
@@ -94,7 +89,7 @@ Send them the Store link for the limited audience, and ask after a week:
 2. Did anything feel slow or jumpy? What were you doing?
 3. Did your taskbar and windows go back to normal after Exit?
 4. Which pieces did you turn off, and why?
-5. Would you pay $3.99 for it? If not, what is missing?
+5. Would you keep using it? If not, what is missing?
 6. Which Windows version, graphics card, monitors and scaling do you have?
 
 Ask them to turn on crash reports. To read one, save it as a text file:
@@ -103,8 +98,9 @@ Ask them to turn on crash reports. To read one, save it as a text file:
 tools\read-crash.ps1 report.txt
 ```
 
-## 7. Release
+## 6. Release
 
 1. Go through the [release checklist](05-test-and-release.md#release-checklist). `tools\check-release.ps1` must say "0 open".
-2. Ask someone who has never seen the app to go from the website to an activated licence, without helping them.
+2. Ask someone who has never seen the app to go from the website to a working dock, without helping them.
 3. Make the Store page public, 10% of users first, then 50%, then everyone.
+4. Tag the commit it was built from, such as `v1.0.0`, and write the release notes on GitHub.

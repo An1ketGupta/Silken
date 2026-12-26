@@ -5,17 +5,16 @@ param([switch]$Preview, [switch]$Complete)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\product.ps1"
 $from = "$(Split-Path $PSScriptRoot)\site"; $to = "$(Split-Path $PSScriptRoot)\target\site"
-$needed = 'site', 'support', 'seller', 'country'
+$needed = 'site', 'source', 'support', 'author'
 if ($Complete) {
   if (-not $Preview) { throw '-Complete is only for a preview' }
-  $sample = @{ site = 'https://shop.example'; support = 'help@shop.example'; seller = 'Example Seller'; country = 'Exampleland'; shop_business = 'bus_example'; shop_product = 'pdt_example'; store_link = 'https://apps.microsoft.com/detail/example' }
+  $sample = @{ site = 'https://skerry.example'; support = 'help@skerry.example'; author = 'Example Author'; store_link = 'https://apps.microsoft.com/detail/example' }
   foreach ($k in $sample.Keys) { if (-not $Info[$k]) { $Info[$k] = $sample[$k] } }
 }
 $missing = @($needed | Where-Object { -not $Info[$_] })
 if ($missing -and -not $Preview) { throw "product.toml still needs: $($missing -join ', '). Use -Preview to look at the site without them." }
 
-$on = @{ site = [bool]$Info.site; store = [bool]$Info.store_link; shop = $Info.site -and $Info.shop_business -and $Info.shop_product }
-$Info.checkout = "https://$(if ($Info.shop_mode -eq 'test') { 'test.' })checkout.dodopayments.com/buy/$($Info.shop_product)?quantity=1&redirect_url=$([uri]::EscapeDataString("$($Info.site)/thanks.html"))"
+$on = @{ site = [bool]$Info.site; store = [bool]$Info.store_link }
 
 function Choose($text) {
   # Leaves only the parts between {{if x}}, {{else}} and {{end}} that apply, starting with the innermost.

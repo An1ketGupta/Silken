@@ -4,48 +4,51 @@
 
 | # | Question | Recommendation | Needed by |
 |---|---|---|---|
-| 1 | Is it acceptable to sell on your website but deliver through the Microsoft Store? | **Yes.** It avoids the cost and warnings of an installer | Start of M6 |
-| 2 | Which country will you sell from? | It decides which payment providers you can use | Before M6 |
+| 1 | How should people get the program? | **The Microsoft Store first.** It signs the app for free and shows no warning. A signed download on GitHub can follow | Before the first release |
 | 3 | Which final name? | **Skerry**, used for now, if the checks are clear. Tidebar turned out to be in use | Now: the Store listing needs it |
-| 4 | May two people with their own accounts on one PC share a licence? | Not for now. It needs a second activation | Before the first sale |
+| 5 | Which open-source licence? | **MIT**, already in the repository. GPL-3.0 if closed copies by others would bother you. See [the comparison](06-open-source.md#the-licence) | Before the code is public |
+| 6 | May the whole history of the code become public, with the email address in your commits? | Yes, if you don't mind that address being seen. Otherwise start the public repository from one fresh commit | Before the code is public |
+
+Questions 2 and 4 were about selling and are gone.
 
 ## Main risks
 
 | Risk | Likelihood | Impact | What we do |
 |---|---|---|---|
-| **Free competitors make a paid app hard to sell** | High | High | Compare honestly in M0, sell the complete set, and show clips early to test interest |
-| **The Store rejects the app** for changing the Windows experience | Medium | High | Use only supported APIs, ask for consent, and submit an early build at the start of M6. Backup: a signed installer |
+| **Few people notice it beside similar free projects** | High | Medium | Offer the complete set, compare honestly, and show short clips |
+| **The Store rejects the app** for changing the Windows experience | Medium | High | Use only supported APIs, ask for consent, and submit an early build. Backup: a signed download on GitHub |
 | **A Windows update breaks something** | High | Medium | Avoid undocumented APIs, test Windows preview builds, keep fallbacks |
+| **Someone publishes a changed or harmful copy under our name** | Low | High | One official place for downloads, named in the README and on the website. Signed releases with a tag. Ask copies to use another name |
+| **A contribution brings in code we may not use** | Low | High | [CONTRIBUTING.md](../CONTRIBUTING.md) forbids it. Ask where larger pieces come from |
 | **Hidden taskbar slides over the bottom dock** | Low | Medium | Solved in M0 by extending the input window to the screen edge |
 | **Blur turns solid when inactive** | Low | Medium | Solved in M0; the solid look remains as a fallback |
 | **Custom drawing takes longer than expected** | Medium | High | Build only the controls we need, and prove accessibility in M0 |
 | **Problems on hardware we don't have** | High | Medium | Varied beta testers and optional crash reports |
-| **Payment provider closes or refuses the account** | Medium | Medium | Keep provider code in one module, export customer keys regularly, keep a backup provider |
 | **Legal complaint about similarity to macOS** | Low | High | Our own icons, look and name; no Apple assets or wording |
 | **Antivirus false alarms** | Low | Medium | No code injection or keyboard hooks, and Store signing |
-| **Support takes too much time** | Medium | Medium | Clear help page, easy refunds, self-service licence moves |
+| **Issues and pull requests take too much time** | Medium | Medium | Clear help page and contribution rules. No promise to answer, and written reasons for what we don't build |
 
 ## Decision log
 
 | Date | Decision | Why | Status |
 |---|---|---|---|
-| 2026-12-24 | Paid app at $3-4, one-time, with a 7-day trial | Your choice | Agreed |
-| 2026-12-24 | One PC per licence, all updates included | Your choice | Agreed |
-| 2026-12-24 | Sell through your own website | Your choice | Agreed |
-| 2026-12-24 | Use a merchant of record | Your choice; it handles sales tax | Agreed |
+| 2026-12-24 | Paid app at $3-4, one-time, with a 7-day trial | Your choice | Replaced on 26 December: the app is free |
+| 2026-12-24 | One PC per licence, all updates included | Your choice | Replaced on 26 December: the app is free |
+| 2026-12-24 | Sell through your own website | Your choice | Replaced on 26 December: the app is free |
+| 2026-12-24 | Use a merchant of record | Your choice; it handles sales tax | Replaced on 26 December: the app is free |
 | 2026-12-24 | Windows 11 only | Consistent visuals and less testing | Agreed |
 | 2026-12-24 | Build everything in milestones; first sale after dock, bar and launcher | Your choice | Replaced by the row below |
-| 2026-12-24 | First sale also includes Control Center and window overview | Muelle already offers a dock, bar and search for free | Agreed |
+| 2026-12-24 | First sale also includes Control Center and window overview | Muelle already offers a dock, bar and search for free | Agreed. The first sale is now the first public release |
 | 2026-12-24 | Offer to auto-hide the taskbar, and restore it on exit | Your choice | Agreed. It also stays away from the pointer since 26 December |
 | 2026-12-24 | Inspired by macOS, with its own identity | Safer to sell | Agreed |
 | 2026-12-24 | Core customisation only | Keeps it polished and small | Agreed |
 | 2026-12-24 | Opt-in crash reports, no usage analytics | Your choice | Agreed |
-| 2026-12-24 | Spend as little as possible before the first sale | Your choice | Agreed |
+| 2026-12-24 | Spend as little as possible before the first sale | Your choice | Agreed, now for the first release |
 | 2026-12-24 | No app menus, traffic-light buttons or AI | You asked for our recommendation. They add fragility or running costs | Agreed |
 | 2026-12-24 | Native Rust, without a browser engine | Lowest memory use, and Claude writes the code | Proposed |
 | 2026-12-24 | Windows.UI.Composition with Direct2D | Smooth animation and blur with less custom code | Confirmed in [M0](../prototypes/m0/README.md) |
 | 2026-12-24 | Deliver as MSIX through the Store | Free signing and no SmartScreen warnings | Proposed, see question 1 |
-| 2026-12-24 | Dodo Payments, with Polar as backup | Lowest fees found, with licence keys included | Proposed, see question 2 |
+| 2026-12-24 | Dodo Payments, with Polar as backup | Lowest fees found, with licence keys included | Replaced on 26 December: the app is free |
 | 2026-12-24 | Visual design approved from the [mockup](../mockup/index.html) | You said you were happy with the look | Agreed |
 | 2026-12-24 | Glass uses the host backdrop brush | Desktop Acrylic turned solid while inactive | Confirmed in M0 |
 | 2026-12-24 | Dock uses a click-through picture window and a separate input window that reaches the screen edge | Clicks pass through beside the dock, and the hidden taskbar no longer slides over it | Confirmed in M0 |
@@ -71,14 +74,14 @@
 | 2026-12-24 | Menus ignore a pointer that has not moved | A menu opened from the keyboard under a resting pointer chose the row under it. Pressing Enter could then restart the PC although Cancel had been chosen | Confirmed by a test with a hidden menu, not yet on screen |
 | 2026-12-24 | The overview opens with Ctrl+Alt+W | Like our other fixed shortcuts. On some keyboards Ctrl+Alt equals AltGr, so these can block a letter: Ctrl+Alt+C is "ć" on a Polish one. Choose changeable shortcuts before selling outside English-speaking countries | Open |
 | 2026-12-24 | The overview shows minimised windows as cards with an icon, and doesn't animate the live pictures | Windows has no picture of a minimised window. Moving live pictures would need a timer, which our own rules forbid | Seen on screen |
-| 2026-12-25 | The name, price, addresses and shop are in one file, `product.toml` | The name isn't decided, and the app, package and website must agree | Proposed |
+| 2026-12-25 | The name, price, addresses and shop are in one file, `product.toml` | The name isn't decided, and the app, package and website must agree | Agreed. Since 26 December without price and shop |
 | 2026-12-25 | Tidebar is no longer the recommended name | A macOS menu bar app already uses it. Quayside is our next pick | Open, see question 3 |
-| 2026-12-25 | There is no trial until there is something to buy, and it then starts from the beginning | Testers would otherwise be locked out with no way to pay, or find their trial used up on the first day of sale | Proposed |
-| 2026-12-25 | A refund counts only after the shop refuses the key twice, at least 3 days apart | A mistake at the shop must not lock out someone who paid | Proposed |
-| 2026-12-25 | A licence belongs to one Windows account, not to the whole PC | Sharing it between accounts needs administrator rights or a shared file. Two people on one PC would each need a licence | Proposed |
+| 2026-12-25 | There is no trial until there is something to buy, and it then starts from the beginning | Testers would otherwise be locked out with no way to pay, or find their trial used up on the first day of sale | Replaced on 26 December: the app is free |
+| 2026-12-25 | A refund counts only after the shop refuses the key twice, at least 3 days apart | A mistake at the shop must not lock out someone who paid | Replaced on 26 December: the app is free |
+| 2026-12-25 | A licence belongs to one Windows account, not to the whole PC | Sharing it between accounts needs administrator rights or a shared file. Two people on one PC would each need a licence | Replaced on 26 December: the app is free |
 | 2026-12-25 | Crash reports are shown in Settings and sent by the user's own email program | No server to pay for or protect, and the user sees exactly what is sent | Proposed |
-| 2026-12-25 | The reminder is a silent Windows notification | Windows holds it back when the user doesn't want to be disturbed | Proposed |
-| 2026-12-25 | After the trial, the last window opens by itself only once | A window at every sign-in would be the repeated pop-up our design forbids | Proposed |
+| 2026-12-25 | The reminder is a silent Windows notification | Windows holds it back when the user doesn't want to be disturbed | Replaced on 26 December for the trial. The notice after a crash still works this way |
+| 2026-12-25 | After the trial, the last window opens by itself only once | A window at every sign-in would be the repeated pop-up our design forbids | Replaced on 26 December: the app is free |
 | 2026-12-25 | Keep debugging information in a separate file for each release, and never ship it | Crash reports can't be read without it | Proposed |
 | 2026-12-25 | Ask osv.dev instead of using `cargo audit` and `cargo deny` | Same list of known holes, with nothing to install | Proposed |
 | 2026-12-25 | The logo is a white wave over three dots on teal | The menu's wave, and running apps in a dock. Readable at 16 px | Proposed |
@@ -104,7 +107,7 @@
 | 2026-12-26 | Every chosen accent must also stand out by 3:1 on glass over any wallpaper | A test showed that a colour could disappear on dark glass over green. This makes the eight colours slightly lighter in dark mode, and changes nothing in light mode | Confirmed by unit test |
 | 2026-12-26 | Panels grow out of what opened them, with springs that go slightly too far. Replaces the 180 ms fade and scale | Asked for with "start all three". Closing never goes too far, so it feels quick | Seen on the desktop, waiting for approval |
 | 2026-12-26 | Test builds can run under another name with `SHELL_COPY` | Tests with hidden windows skipped themselves during the 24-hour run. Released builds ignore it | Proposed |
-| 2026-12-26 | Learn from Smooth's ideas, but write our own code | Its program is GPL-3.0, which a paid closed app can't use | Proposed |
+| 2026-12-26 | Learn from Smooth's ideas, but write our own code | Its program is GPL-3.0, which a paid closed app can't use | Replaced on the same day: the app is open now, but GPL code still doesn't fit our MIT licence |
 | 2026-12-26 | A dock at the bottom moves up while a hidden Windows taskbar shows itself | Pictures showed the taskbar covering the dock and its attention mark. We follow the taskbar's own movement and don't touch it | Agreed |
 | 2026-12-26 | Panels are almost solid, with clear cards, larger titles and less accent colour. The overview keeps the clearer glass | The user found Refract's look far better than ours | Agreed, look waiting for approval |
 | 2026-12-26 | The Control Center's crate holds every card below the bar: its pages, music and Today | They share layout, drawing, keyboard and screen reader support, and only one is open at a time | Proposed |
@@ -128,5 +131,10 @@
 | 2026-12-26 | One Bluetooth page: the list that can pair and connect, in the new look, with the battery from the other one | Two branches had each built a page. The user asked to combine them | Agreed |
 | 2026-12-26 | Esc closes what was opened last, on every page | One branch closed the panel, the other went back a step. The second loses less by accident | Proposed |
 | 2026-12-26 | The 24-hour run waits until the look and behaviour are final | A shorter run found no leak, and later changes would make a full run now worthless | Agreed |
+| 2026-12-26 | The app is free and open source. No price, trial, licence keys or paid extras | Your choice | Agreed |
+| 2026-12-26 | The licence is MIT | Short, widely understood, and fits every part we use. You hadn't named one | Proposed, see question 5 |
+| 2026-12-26 | Take the trial, keys and shop out of the code, instead of switching them off | Unused code must still be read, tested and trusted. Without it the app opens no internet connection at all | Proposed |
+| 2026-12-26 | Learn from Smooth's ideas, but still write our own code | Using its GPL-3.0 code would put our whole program under that licence | Proposed |
+| 2026-12-26 | Crash reports still go nowhere by themselves. The user sends them by email or pastes them into an issue | Issues are public, so the user must read the report first and choose | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

@@ -19,14 +19,14 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
   <a class="glass" href="index.html"><svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M1 4c3-4 5 3 8 0s5-3 8 0M1 11c3-4 5 3 8 0s5-3 8 0"/></svg><b>{{name}}</b></a>
-  <nav class="glass" aria-label="Pages"><a href="help.html">Help</a><a href="buy.html">{{if shop}}Buy{{else}}Price{{end}}</a></nav>
+  <nav class="glass" aria-label="Pages"><a href="help.html">Help</a><a href="{{source}}">Source code</a></nav>
 </header>
 <main id="main">
 {{content}}
 </main>
 <footer>
-  <nav aria-label="Policies"><a href="help.html">Help</a><a href="privacy.html">Privacy</a><a href="terms.html">Licence terms</a><a href="refunds.html">Refunds</a><a href="mailto:{{support}}">{{support}}</a></nav>
-  <p>{{name}} is made by {{seller}}. Windows is a trademark of Microsoft, which has no part in this product.</p>
+  <nav aria-label="More"><a href="help.html">Help</a><a href="privacy.html">Privacy</a><a href="{{source}}">Source code</a><a href="{{source}}/blob/main/LICENSE">Licence</a><a href="mailto:{{support}}">{{support}}</a></nav>
+  <p>{{name}} is free and open source, published by {{author}}. Windows is a trademark of Microsoft, which has no part in this project.</p>
 </footer>
 </body>
 </html>

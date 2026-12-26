@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 mod pages;
 
-use pages::{ASKING, Act, Facts, Item, PAGES, STEPS, apply};
+use pages::{Act, Facts, Item, PAGES, STEPS, apply};
 pub use pages::{Known, Page};
 use platform::access::{Access, Control, Role, State};
 use platform::comp::*;
@@ -10,15 +10,14 @@ use platform::gfx::{Align, Canvas, Font, Gfx, Rgba, Scene};
 use platform::shell::Monitor;
 use platform::startup::Startup;
 use platform::window::{Keys, Kind, Surface, cancel_timer, timer};
-use platform::{Event, Interface, Key, Rect, Result, Value, WinId, With};
-use shell_core::edit::Line;
+use platform::{Event, Key, Rect, Result, Value, WinId, With};
 use shell_core::product::NAME;
 use shell_core::settings::{Mode, Settings, parse_color};
 use std::rc::Rc;
 use ui::look::TIDE;
-use ui::motion::{blink, v2, v3};
+use ui::motion::{v2, v3};
 use ui::{Theme, paint::{lit, outline, picked, ring, soft}};
-use ui::text::{edit, wrap};
+use ui::text::wrap;
 
 /// Resizing the dock moves other windows, so wait until the slider rests.
 pub const TIMER_APPLY: usize = 30;
@@ -47,23 +46,20 @@ pub enum Request {
     Normal,
     Exit,
     Close,
-    /// Use this key.
-    Activate(String),
-    Deactivate,
-    CopyKey,
-    Buy,
     EmailReport,
     CopyReport,
     DeleteReport,
     /// Show the licences of the parts others wrote.
     Licences,
+    /// Open the source code.
+    Source,
     /// Open this page of the website.
     Site(&'static str),
 }
 
 /// What the window opens with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Start { Page(Page), Setup, /** The trial is over, and nothing else is on screen. */ Ended }
+pub enum Start { Page(Page), Setup }
 
 /// Something that can be pressed. Those with the same `group` act as one stop for Tab.
 struct Spot { id: u64, group: u64, area: [f32; 4], act: Act, label: String, help: String, role: Role, state: State, disabled: bool }
@@ -87,13 +83,7 @@ pub struct Window {
     page: Page,
     /// Which first-run question is showing.
     step: Option<usize>,
-    /// The trial is over. Closing the window then exits.
-    ended: bool,
     recording: bool,
-    /// The text field, how far its text is shifted, and its cursor.
-    line: Line,
-    shift: f32,
-    caret: SpriteVisual,
     spots: Vec<Spot>,
     texts: Vec<(Role, String, [f32; 4])>,
     focus: u64,
@@ -124,21 +114,19 @@ impl Window {
     }
     /// Everything but showing it.
     fn build(g: Rc<Gfx>, control: WinId, theme: Theme, set: Settings, monitor: Monitor, start: Start, known: Known) -> Result<Self> {
-        let surface = Surface::new(Kind::Window, &title(start == Start::Setup, start == Start::Ended))?;
+        let surface = Surface::new(Kind::Window, &title(start == Start::Setup))?;
         let access = Access::new(&surface);
         let scene = g.scene(&surface)?;
         let sprite = || g.comp.CreateSpriteVisual();
-        let (back, side, view, content, ring, caret) = (sprite()?, sprite()?, g.comp.CreateContainerVisual()?, sprite()?, sprite()?, sprite()?);
+        let (back, side, view, content, ring) = (sprite()?, sprite()?, g.comp.CreateContainerVisual()?, sprite()?, sprite()?);
         back.SetRelativeSizeAdjustment(v2(1., 1.))?;
         view.SetClip(&g.comp.CreateInsetClip()?)?;
         view.Children()?.InsertAtTop(&content)?;
-        content.Children()?.InsertAtTop(&caret)?;
         for v in [&back, &side] { scene.root.Children()?.InsertAtTop(v)? }
         scene.root.Children()?.InsertAtTop(&view)?;
         scene.root.Children()?.InsertAtTop(&ring)?;
         let mut w = Self {
-            g, control, access, _scene: scene, surface, back, side, view, content, ring, theme, scale: monitor.scale, set, startup: None, known, page: if let Start::Page(p) = start { p } else { Page::General }, step: (start == Start::Setup).then_some(0), ended: start == Start::Ended, recording: false,
-            line: Line::default(), shift: 0., caret,
+            g, control, access, _scene: scene, surface, back, side, view, content, ring, theme, scale: monitor.scale, set, startup: None, known, page: if let Start::Page(p) = start { p } else { Page::General }, step: (start == Start::Setup).then_some(0), recording: false,
             spots: vec![], texts: vec![], focus: 0, keyboard: false, hover: 0, pressed: 0, scroll: 0., tall: 0., pending: false, walls: None, out: vec![],
         };
         w.place(monitor);
@@ -161,15 +149,13 @@ impl Window {
     /// Settings can also change from the dock's and bar's menus.
     pub fn update(&mut self, theme: Theme, set: Settings, known: Known) -> Result<()> {
         let size = self.set.dock.size;
-        // The key did its job.
-        if self.known.licence.key != known.licence.key { self.line.clear() }
         (self.theme, self.set, self.known) = (theme, set, known);
         if self.pending { self.set.dock.size = size }
         self.draw()
     }
 
     /// Only a page, without the list at the side.
-    fn plain(&self) -> bool { self.step.is_some() || self.ended }
+    fn plain(&self) -> bool { self.step.is_some() }
 
     fn place(&self, m: Monitor) {
         let (w, h) = if self.plain() { SETUP } else { (WIDE, HIGH) };
@@ -193,8 +179,8 @@ impl Window {
         let (g, t, s) = (self.g.clone(), self.theme.clone(), self.scale);
         self.surface.dark_title(t.text[0] > 0.5);
         self.back.SetBrush(&g.solid(t.solid)?)?;
-        let facts = Facts { set: &self.set, startup: self.startup, recording: self.recording, known: &self.known, line: &self.line };
-        let items = match self.step { _ if self.ended => facts.ended(), Some(n) => facts.step(n), None => facts.page(self.page) };
+        let facts = Facts { set: &self.set, startup: self.startup, recording: self.recording, known: &self.known };
+        let items = match self.step { Some(n) => facts.step(n), None => facts.page(self.page) };
         let [left, _, w, h] = self.viewport();
         let (mut spots, mut texts) = (vec![], vec![]);
 
@@ -225,26 +211,14 @@ impl Window {
         self.view.SetSize(v2(w * s, h * s))?;
         self.content.SetOffset(v3(0., -(self.scroll * s).round()))?;
         self.content.SetSize(v2(w * s, self.tall * s))?;
-        if let Some(p) = spots.iter().find(|p| p.act == Act::Field) {
-            let ([x, y, wide, high], px) = (p.area, NORMAL * s);
-            let (wide, caret) = ((wide - 2. * INSET) * s, g.text_at(self.line.text(), Font::Text, px, self.line.cursor()));
-            // Keep the cursor in view when the text is longer than the field.
-            self.shift = self.shift.min(caret).max(caret - wide);
-            if g.text_width(self.line.text(), Font::Text, px) <= wide { self.shift = 0. }
-            let at = ((x - left + INSET) * s + caret - self.shift, (y + 8.) * s);
-            self.caret.SetOffset(v3(at.0.round(), at.1.round()))?;
-            self.caret.SetSize(v2((1.5 * s).max(1.).round(), ((high - 16.) * s).round()))?;
-            self.caret.SetBrush(&g.solid(t.text)?)?;
-            blink(&g.comp, &self.caret.cast()?, t.animate)?;
-        }
         if let Some(p) = spots.iter().find(|p| p.role == Role::RadioButton && p.help == LOOKS) {
             let size = (((p.area[2] - 2. * FRAME) * s).round() as u32, ((p.area[3] - FRAME - CAPTION) * s).round() as u32);
             if self.walls.as_ref().is_none_or(|w| w.0 != size) {
                 self.walls = Some((size, TIDE.small_wall.map(|f| platform::picture::read(f, size).unwrap_or_else(|| vec![128; (size.0 * size.1 * 4) as usize]))));
             }
         }
-        let now = Now { hover: self.hover, pressed: self.pressed, recording: self.recording, shift: self.shift, walls: self.walls.as_ref() };
-        self.content.SetBrush(&g.draw(w * s, self.tall * s, |c| paint.draw(&g, c, &t, s, left, &spots, &now))?)?;
+        let now = Now { hover: self.hover, pressed: self.pressed, recording: self.recording, walls: self.walls.as_ref() };
+        self.content.SetBrush(&g.draw(w * s, self.tall * s, |c| paint.draw(c, &t, s, left, &spots, &now))?)?;
         (self.spots, self.texts) = (spots, texts);
         self.mark()
     }
@@ -253,10 +227,7 @@ impl Window {
     fn mark(&mut self) -> Result<()> {
         let s = self.scale;
         let at = self.spots.iter().find(|x| x.id == self.focus).map(|x| self.shown(x));
-        let typing = self.typing();
-        if !self.recording { self.surface.keys(if typing { Keys::Typing } else { Keys::Moving }) }
-        self.caret.SetIsVisible(typing)?;
-        if let (true, Some([x, y, ..])) = (typing, at) { self.surface.typing_at(((x + INSET) * s) as i32, ((y + 8.) * s) as i32) }
+        if !self.recording { self.surface.keys(Keys::Moving) }
         self.ring.SetIsVisible(self.keyboard && at.is_some())?;
         if let Some([x, y, w, h]) = at {
             let (w, h) = ((w + 8.) * s, (h + 8.) * s);
@@ -270,7 +241,7 @@ impl Window {
         for (i, (role, text, area)) in self.texts.iter().enumerate() {
             let [x, y, w, h] = *area;
             let k = Control::new(5000 + i as u64, text.clone(), *role, px([x, y - self.scroll, w, h]));
-            c.push(if [&self.known.problem, &self.known.licence.message].contains(&text) || text == ASKING { k.state(State::Live) } else { k });
+            c.push(if *text == self.known.problem { k.state(State::Live) } else { k });
         }
         for group in self.spots.iter().filter(|x| matches!(x.role, Role::RadioButton | Role::Tab)).map(|x| (x.group, x.role)).collect::<std::collections::BTreeMap<_, _>>() {
             let label = if group.1 == Role::Tab { "Pages".to_string() } else { self.spots.iter().find(|x| x.group == group.0).map(|x| x.help.clone()).unwrap_or_default() };
@@ -281,20 +252,10 @@ impl Window {
             let k = Control::new(x.id, x.label.clone(), x.role, px(self.shown(x))).state(x.state.clone()).disabled(x.disabled);
             c.push(if grouped { k.inside(6000 + x.group) } else { k.help(x.help.clone()) });
         }
-        self.access.set(&title(self.step.is_some(), self.ended), Role::Window, &c, if self.spots.iter().any(|x| x.id == self.focus) { self.focus } else { 0 });
+        self.access.set(&title(self.step.is_some()), Role::Window, &c, if self.spots.iter().any(|x| x.id == self.focus) { self.focus } else { 0 });
         Ok(())
     }
     fn shown(&self, x: &Spot) -> [f32; 4] { let [a, b, c, d] = x.area; [a, if x.id >= FIRST { b - self.scroll } else { b }, c, d] }
-
-    /// Whether the keyboard is in the text field.
-    fn typing(&self) -> bool { self.spots.iter().any(|p| p.id == self.focus && p.act == Act::Field) }
-    /// Moves the text cursor to the pointer.
-    fn point(&mut self, x: i32, select: bool) -> Result<()> {
-        let Some(p) = self.spots.iter().find(|p| p.act == Act::Field) else { return Ok(()) };
-        let to = x as f32 - (p.area[0] + INSET) * self.scale + self.shift;
-        self.line.go_to(self.g.text_hit(self.line.text(), Font::Text, NORMAL * self.scale, to), select);
-        self.draw()
-    }
 
     fn at(&self, x: i32, y: i32) -> u64 {
         let (x, y) = (x as f32 / self.scale, y as f32 / self.scale);
@@ -351,7 +312,6 @@ impl Window {
     }
     fn slide_to(&mut self, x: i32) -> Result<()> {
         let Some(p) = self.spots.iter().find(|p| p.id == self.pressed) else { return Ok(()) };
-        if p.act == Act::Field { return self.point(x, true) }
         let State::Range { min, max, .. } = p.state else { return Ok(()) };
         let [left, _, w, _] = p.area;
         let part = ((x as f32 / self.scale - left - KNOB) / (w - 2. * KNOB)).clamp(0., 1.);
@@ -385,14 +345,11 @@ impl Window {
             Act::Setup => { self.step = Some(0); self.focus = 0; self.scroll = 0. }
             Act::Exit => self.out.push(Request::Exit),
             Act::Skip => self.finish(),
-            Act::Activate => self.out.push(Request::Activate(self.line.text().into())),
-            Act::Deactivate => self.out.push(Request::Deactivate),
-            Act::CopyKey => self.out.push(Request::CopyKey),
-            Act::Buy => self.out.push(Request::Buy),
             Act::EmailReport => self.out.push(Request::EmailReport),
             Act::CopyReport => self.out.push(Request::CopyReport),
             Act::DeleteReport => self.out.push(Request::DeleteReport),
             Act::Licences => self.out.push(Request::Licences),
+            Act::Source => self.out.push(Request::Source),
             Act::Site(p) => self.out.push(Request::Site(p)),
             Act::Back | Act::Next => {
                 let n = self.step.unwrap_or(0);
@@ -407,8 +364,7 @@ impl Window {
     }
     /// Setup starts each question on the button that moves on, so Enter is enough.
     fn focus_next(&mut self) -> Result<()> {
-        // After the trial, the key is what most people come to enter.
-        let next = self.spots.iter().rfind(|p| p.act == if self.ended { Act::Field } else { Act::Next }).map(|p| p.id);
+        let next = self.spots.iter().rfind(|p| p.act == Act::Next).map(|p| p.id);
         match next.filter(|_| self.plain() && self.focus == 0) { Some(id) => self.focus_on(id), None => Ok(()) }
     }
     fn finish(&mut self) { self.settle(); self.out.push(Request::Welcomed); self.out.push(Request::Close) }
@@ -419,7 +375,7 @@ impl Window {
             Event::Startup(s) => { self.startup = Some(s); return self.draw() }
             Event::Timer(TIMER_APPLY) => { self.settle(); return Ok(()) }
             Event::Rescaled { win, scale } if win == me => { self.scale = scale; return self.draw() }
-            Event::Close { win } if win == me => { if self.ended { self.out.push(Request::Exit) } else if self.step.is_some() { self.finish() } else { self.settle(); self.out.push(Request::Close) } }
+            Event::Close { win } if win == me => { if self.step.is_some() { self.finish() } else { self.settle(); self.out.push(Request::Close) } }
             Event::Deactivated { win } if win == me => return self.record(false),
             Event::Move { win, x, y } if win == me => {
                 if self.pressed != 0 { return self.slide_to(x) }
@@ -431,7 +387,7 @@ impl Window {
                 self.keyboard = false;
                 self.pressed = self.at(x, y);
                 if self.recording && !self.spots.iter().any(|p| p.id == self.pressed && p.act == Act::Record) { self.record(false)? }
-                if self.pressed != 0 { self.focus = self.pressed; if self.typing() { self.point(x, false)? } else { self.slide_to(x)? } }
+                if self.pressed != 0 { self.focus = self.pressed; self.slide_to(x)? }
                 return self.draw();
             }
             Event::Up { win, x, y } if win == me => {
@@ -447,11 +403,9 @@ impl Window {
             }
             Event::Access { win, id, focus } if win == me => return if focus { self.focus_on(id) } else { self.focus = id; self.press(id) },
             Event::Set { win, id, ref value } if win == me => {
-                if let (Value::Text(s), true) = (value, self.spots.iter().any(|p| p.id == id && p.act == Act::Field)) { self.line = Line::new(s); return self.draw() }
                 let Some(State::Range { now, step, .. }) = self.spots.iter().find(|p| p.id == id).map(|p| p.state.clone()) else { return Ok(()) };
                 match value { Value::Number(n) => return self.resize(*n as f32), Value::Step(by) => return self.resize((now + step * *by as f64) as f32), _ => {} }
             }
-            Event::Typed { win, ref text } if win == me && self.typing() => { self.line.insert(text); return self.draw() }
             Event::Combo { win, shortcut } if win == me => match shortcut {
                 Some(k) => { self.set.launcher.shortcut = k.to_string(); self.known.problem.clear(); self.record(false)?; self.out.push(Request::Settings(self.set.clone())) }
                 None => { self.known.problem = format!("{TRY} Ctrl, Alt or Win together with a letter, a number, Space or F1 to F12."); return self.draw() }
@@ -462,15 +416,10 @@ impl Window {
         Ok(())
     }
     fn press(&mut self, id: u64) -> Result<()> {
-        match self.spots.iter().find(|p| p.id == id && !p.disabled).map(|p| (p.act, p.role)) { Some((_, Role::Slider)) | None => Ok(()), Some((Act::Field, _)) => self.mark(), Some((a, _)) => self.act(a) }
+        match self.spots.iter().find(|p| p.id == id && !p.disabled).map(|p| (p.act, p.role)) { Some((_, Role::Slider)) | None => Ok(()), Some((a, _)) => self.act(a) }
     }
     fn key(&mut self, k: Key, with: With) -> Result<()> {
         self.keyboard = true;
-        if self.typing() {
-            if edit(&mut self.line, k, with).is_some() { return self.draw() }
-            if k == Key::Enter { return self.act(Act::Activate) }
-            if matches!(k, Key::Up | Key::Down) { return Ok(()) }
-        }
         match k {
             Key::Tab => { self.record(false)?; self.tab(with.shift) }
             Key::Escape => self.record(false),
@@ -486,10 +435,8 @@ impl Window {
 
 const TRY: &str = "Try";
 const KNOB: f32 = 9.;
-/// Space between the edge of the text field and its text.
-const INSET: f32 = 12.;
 
-fn title(setup: bool, ended: bool) -> String { if ended { NAME.into() } else if setup { format!("Set up {NAME}") } else { format!("{NAME} Settings") } }
+fn title(setup: bool) -> String { if setup { format!("Set up {NAME}") } else { format!("{NAME} Settings") } }
 
 /// What the look is called to assistive tools, which is also how we find its pictures.
 const LOOKS: &str = "Colours";
@@ -498,10 +445,10 @@ const FRAME: f32 = 6.;
 const CAPTION: f32 = 32.;
 
 enum Paint { Card([f32; 4]), Text { text: String, font: Font, px: f32, area: [f32; 4], align: Align, second: bool }, Warn([f32; 4]), Line([f32; 3]), /** Behind the options of a choice. */ Groove([f32; 4]), /** How far setup has come. */ Dots([f32; 4], usize), Spot(usize, Draw) }
-enum Draw { Switch, Option, Look(Mode), Colour(Option<[u8; 3]>), Slider, Shortcut(String), Button { main: bool }, Field }
+enum Draw { Switch, Option, Look(Mode), Colour(Option<[u8; 3]>), Slider, Shortcut(String), Button { main: bool } }
 struct Painting { parts: Vec<Paint>, tall: f32 }
 /// What changes while the pointer moves.
-struct Now<'a> { hover: u64, pressed: u64, recording: bool, shift: f32, walls: Option<&'a Walls> }
+struct Now<'a> { hover: u64, pressed: u64, recording: bool, walls: Option<&'a Walls> }
 
 struct Maker<'a> {
     g: &'a Gfx,
@@ -576,7 +523,6 @@ fn lay_out(g: &Gfx, s: f32, w: f32, h: f32, items: &[Item], setup: bool, step: O
             Item::Title(t) => { m.say(t, Font::Title, 24., [x, inner], false, Some(Role::Heading)); m.y += 10. }
             Item::Text(t) => { m.say(t, Font::Text, NORMAL, [x, inner], true, Some(Role::Label)); m.y += 10. }
             Item::Warning(t) => { m.parts.push(Paint::Warn([x, m.y, 18., 20.])); m.say(t, Font::Text, NORMAL, [x + 26., inner - 26.], false, Some(Role::Label)); m.y += 10. }
-            Item::News(t) => { m.say(t, Font::Text, NORMAL, [x, inner], true, Some(Role::Label)); m.y += 10. }
             Item::Report(t) => { for l in t.lines() { m.say(l, Font::Text, SMALL, [x + 12., inner - 12.], true, Some(Role::Label)) } m.y += 8. }
             Item::Switch { label, help, on, disabled, act } => {
                 let top = m.y;
@@ -650,21 +596,11 @@ fn lay_out(g: &Gfx, s: f32, w: f32, h: f32, items: &[Item], setup: bool, step: O
                 let mut at = if setup { right - widths.iter().sum::<f32>() - 8. * (all.len() - 1) as f32 } else { x };
                 if let Some(n) = step { m.parts.push(Paint::Dots([x, m.y, inner, 36.], n)) }
                 for (n, ((name, act), wn)) in all.iter().zip(&widths).enumerate() {
-                    let here = if *act == Act::Skip || (setup && *act == Act::Exit) { x } else { at };
-                    m.spot(n as u64, [here, m.y, *wn, 36.], *act, name, "", Role::Button, State::None, false, Draw::Button { main: matches!(act, Act::Next | Act::Buy) });
+                    let here = if *act == Act::Skip { x } else { at };
+                    m.spot(n as u64, [here, m.y, *wn, 36.], *act, name, "", Role::Button, State::None, false, Draw::Button { main: *act == Act::Next });
                     at += wn + 8.;
                 }
                 m.y += 44.;
-                m.row += 1;
-            }
-            Item::Field { label, hint, line, button, act } => {
-                m.y += 8.;
-                m.say(label, Font::Bold, NORMAL, [x, inner], false, None);
-                m.y += 6.;
-                let wn = m.width(button, Font::Bold, NORMAL) + 32.;
-                m.spot(0, [x, m.y, inner - wn - 8., 36.], Act::Field, label, "", Role::TextInput, State::Text { line: line.clone(), hint: hint.to_string() }, false, Draw::Field);
-                m.spot(1, [right - wn, m.y, wn, 36.], *act, button, "", Role::Button, State::None, false, Draw::Button { main: false });
-                m.y += 46.;
                 m.row += 1;
             }
         }
@@ -691,7 +627,7 @@ fn desk(c: &Canvas, [x, y, w, h]: [f32; 4], dark: bool, accent: Rgba) -> Result<
 
 impl Painting {
     #[allow(clippy::too_many_arguments)]
-    fn draw(&self, g: &Gfx, c: &Canvas, t: &Theme, s: f32, left: f32, spots: &[Spot], now: &Now) -> Result<()> {
+    fn draw(&self, c: &Canvas, t: &Theme, s: f32, left: f32, spots: &[Spot], now: &Now) -> Result<()> {
         // Pages are drawn from their own left edge.
         let px = |[x, y, w, h]: [f32; 4]| [(x - left) * s, y * s, w * s, h * s];
         let r = t.radius.small * s;
@@ -771,18 +707,6 @@ impl Painting {
                             soft(c, t, a, r, if down { t.press } else { t.fill }, s)?;
                             if now.recording || over { outline(c, a, r, 2. * s, if now.recording { t.accent } else { t.text2 })? }
                             c.text(text, Font::Bold, NORMAL * s, a, Align::Center, t.text)?;
-                        }
-                        Draw::Field => {
-                            let State::Text { line, hint } = &p.state else { continue };
-                            outline(c, a, r, if over { 1.5 * s } else { s }, t.text2)?;
-                            let (text, inner) = (line.text(), w - 2. * INSET * s);
-                            let along = |byte| x + INSET * s + g.text_at(text, Font::Text, NORMAL * s, byte) - now.shift;
-                            c.within([x + INSET * s - 1., y, inner + 2., h], |c| {
-                                let (from, to) = line.selection();
-                                if from != to { c.fill([along(from), y + 7. * s, along(to) - along(from), h - 14. * s], 3. * s, [t.accent[0], t.accent[1], t.accent[2], 0.45])? }
-                                if text.is_empty() { c.text(hint, Font::Text, NORMAL * s, [x + INSET * s, y, inner, h], Align::Left, t.text2) }
-                                else { c.text(text, Font::Text, NORMAL * s, [x + INSET * s - now.shift, y, 100_000., h], Align::Left, t.text) }
-                            })?;
                         }
                         Draw::Button { main } => {
                             if *main { c.fill(a, r, if down { [t.accent[0], t.accent[1], t.accent[2], 0.85] } else { t.accent })? } else { soft(c, t, a, r, if down || over { t.press } else { t.fill }, s)? }
