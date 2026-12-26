@@ -22,7 +22,7 @@ Control Center and the window overview come before the first sale because a [fre
 
 ## Progress
 
-As of 2026-12-25, M0 to M8 are built and nothing is on sale. You approved the look, so M7 is done. M8 waits for a 24-hour run and a PC with 8 GB. See [M7 and M8](#m7-and-m8-results). As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. The launcher, settings and first-run setup (M3) are also built and pass their tests on screen. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
+As of 2026-12-26, M0 to M8 are built and nothing is on sale. You approved the look, so M7 is done. M8 waits for a PC with 8 GB, and for a 24-hour run once the look and behaviour are final. A shorter run found no leak. See [M7 and M8](#m7-and-m8-results). As of 2026-12-24, every "Must" and "Should" requirement for the dock and bar is built. The launcher, settings and first-run setup (M3) are also built and pass their tests on screen. M0 to M2 are not finished by their "done when" lists, because the remaining items need the user or other hardware.
 
 ### M7 and M8 results
 
@@ -58,7 +58,7 @@ The chip's own power meter showed no difference between them beyond its usual sw
 | V1 to V10 | Done. You approved the look on 25 December 2026 |
 | F1 | Done, with a limit of 8% extra |
 | F2, F3, F5, F8 | Done |
-| F4 | **Open: needs 24 hours.** `tools\soak.ps1 -Hours 24` does it without touching the mouse or keyboard |
+| F4 | **Open: 24 hours on the final build.** A [shorter run](#the-run-of-25-and-26-december) found no leak |
 | F6 | Done. After a fault or panic the app is gone within 0.1 s instead of 10 to 17 s |
 | F7 | Done, 37 checks in `test-taskbar`. Before, our bar covered a taskbar at the top |
 | F9 | Done, except that turning the screens off was not tried for real |
@@ -69,7 +69,23 @@ Found on the way: the hidden launcher had a blinking text cursor that never stop
 
 All desktop tests pass on this build: `test-dock` 25, `test-bar` 18, `test-looks` 6, `test-safety` 22, `test-status` 4, `test-extras` 14, `test-media` 7, `test-launcher` 25, `test-settings` 39, `test-panel` 13, `test-overview` 23, `test-control` 18, `test-wallpaper` 7, `test-taskbar` 37, and `test-licence` 30. Some needed a second try, because the pointer slipped or another window had the keyboard.
 
-**Not tested:** the installed package (`test-package` needs Developer Mode, which is off), the dock coming back once nothing covers it (your own maximised window was always there), Narrator, a real second monitor, sleep and wake, a real Explorer restart, and switching Wi-Fi.
+**Not tested:** the installed package (`test-package` needs Developer Mode, which is off), the dock coming back once nothing covers it (your own maximised window was always there), Narrator, a real second monitor, a real Explorer restart, and switching Wi-Fi. After a real sleep the app ran on with everything in place, but nobody looked at the screen for faults.
+
+### The run of 25 and 26 December
+
+Stopped early at your request. It covers 13.8 hours on the clock, of which the PC was awake for 8.7. At 07:31 it went onto battery, slept, and hibernated until 12:37. The app was used between about 00:15 and 01:45.
+
+| | Result | Limit |
+|---|---|---|
+| Memory, five minutes after the start | 13.9 MB | 60 MB |
+| Highest, while in use | 29.1 MB | 60 MB |
+| Left alone, 02:24 to 07:24 | Level at 12.5-12.6 MB | Under 5 MB of growth in 24 hours |
+| Processor while awake, use included | 0.004% of the PC | 0.1% |
+| Windows handles | 700 at the start, then level at 877-879 after use | None |
+
+- The extra handles are Windows parts that load once, for file search, the app list and icons. Repeating the same searches and readings added none.
+- `tools\soak.ps1` needs two changes before the final run. It counts hours asleep as part of the 24, and it compares only the first and last reading, so using the app near the end can fail the run without a leak.
+- The Settings leak check fails on "redrawing in bursts", twice out of two. It is too short: over 1,680 bursts, memory rose to 28 MB for a while and ended at 18 MB. The Control Center check failed once beside another build, then passed twice alone.
 
 ### Earlier results
 
@@ -172,7 +188,7 @@ The dock, bar, launcher and Settings tests passed again with it on 25 December 2
 - M1: a week of daily use
 - M2: a real second monitor. Mixed scaling was only simulated on one screen
 - Needs the user present: Narrator, sleep and wake, a real Explorer restart (it closes open folder windows; only its message was simulated), and the Lock, Sleep, Restart and Shut down actions
-- Needs time: 24-hour memory growth
+- Needs time: 24-hour memory growth, on the final build
 - High contrast and no-animation modes were tested with our own colours, not by switching Windows
 
 ## M0: Prove the risky parts

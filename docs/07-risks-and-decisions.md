@@ -98,5 +98,6 @@
 | 2026-12-25 | No efficiency mode for background work | It uses 0.9 s of processor time per start, then nothing | Confirmed by measurement |
 | 2026-12-25 | The look of M7 is approved: the Tide theme in light and dark | Your choice | Agreed |
 | 2026-12-25 | The app is called Skerry for now | You want one real word, and will choose the final name later. It is one line in `product.toml` | Agreed, temporary |
+| 2026-12-26 | The 24-hour run waits until the look and behaviour are final | A shorter run found no leak, and later changes would make a full run now worthless | Agreed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".
