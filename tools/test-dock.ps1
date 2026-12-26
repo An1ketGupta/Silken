@@ -25,6 +25,8 @@ function Open-Windows($argline) { Start-Process $ps "-NoProfile -ExecutionPolicy
 
 Add-Type -Name Z -Namespace S -MemberDefinition '[DllImport("user32.dll")]public static extern bool IsZoomed(IntPtr h);[StructLayout(LayoutKind.Sequential)]public struct P{public int x,y;}[DllImport("user32.dll")]public static extern IntPtr WindowFromPoint(P p);[DllImport("user32.dll")]public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);public static uint Owner(int x,int y){P p;p.x=x;p.y=y;uint o;GetWindowThreadProcessId(WindowFromPoint(p),out o);return o;}' -ErrorAction SilentlyContinue
 
+Add-Type -Name F -Namespace Flash -MemberDefinition '[StructLayout(LayoutKind.Sequential)]public struct I{public uint s;public IntPtr h;public uint f,n,t;}[DllImport("user32.dll")]static extern bool FlashWindowEx(ref I i);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string t);public static bool Now(IntPtr h){I i=new I();i.s=(uint)Marshal.SizeOf(i);i.h=h;i.f=2;i.n=3;return FlashWindowEx(ref i);}' -ErrorAction SilentlyContinue
+
 $bar0 = [Desk]::Taskbar(); $work0 = [Desk]::Work()
 $mine = @()
 Start-Shell $data
@@ -53,6 +55,23 @@ try {
   Click-On (Find '*PowerShell*')
   [Desk]::Keys(0x1B); Start-Sleep -Milliseconds 300
   Check 'Esc closes the list and returns focus' (-not (Find 'Shell test A*' 'MenuItem') -and [Desk]::Front() -eq 'Shell test A') ([Desk]::Front())
+
+  # A window that wants attention
+  # PowerShell would pass $null as an empty text, which matches nothing.
+  $b = [Flash.F]::FindWindow([NullString]::Value, 'Shell test B')
+  if ($b -eq [IntPtr]::Zero) { throw 'the window that should flash was not found' }
+  [void][Flash.F]::Now($b)
+  Check 'a flashing window marks its app' (Wait-For { Find '*PowerShell*, wants attention' }) "dock says '$((Find '*PowerShell*').Name)'"
+  [Desk]::Shot(500, 780, 1000, 300, "$Root\scratch\attention.png")
+  if ([Desk]::Taskbar() -band 1) {
+    # Its own window says how far it has come up.
+    function Get-TrayTop { $r = [System.Windows.Automation.AutomationElement]::FromHandle([Desk]::FindWindowW('Shell_TrayWnd', [NullString]::Value)).Current.BoundingRectangle; [int]$r.Y }
+    $low = [Desk]::GetSystemMetrics(1) - 10
+    if (Wait-For { (Get-TrayTop) -lt $low }) { Start-Sleep -Milliseconds 500; $y = (Find '*PowerShell*').Y; Check 'the dock went up above the taskbar' ($y -lt (Get-TrayTop)) "icon at $y, taskbar from $(Get-TrayTop)" } else { 'SKIP the dock above the taskbar: Windows did not bring it up' }
+  }
+  Click-On (Find '*PowerShell*')
+  Check 'a click goes straight to that window' (Wait-For { [Desk]::Front() -eq 'Shell test B' }) ([Desk]::Front())
+  Check 'the mark is gone once it was looked at' (Wait-For { Find '*PowerShell*, active' }) "dock says '$((Find '*PowerShell*').Name)'"
 
   # Right-click menu and pinning
   Click-On (Find '*PowerShell*') -Right

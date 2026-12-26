@@ -1,6 +1,7 @@
 //! Pure logic for the shell. No Windows calls, so everything here is unit-tested.
 #![forbid(unsafe_code)]
 pub mod apps;
+pub mod attention;
 pub mod calc;
 pub mod crash;
 pub mod edit;
@@ -18,4 +19,5 @@ pub mod search;
 pub mod settings;
 pub mod shortcut;
 pub mod store;
+pub mod tint;
 pub mod wallpaper;

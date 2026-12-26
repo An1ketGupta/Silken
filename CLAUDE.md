@@ -26,6 +26,7 @@ A desktop layer for Windows 11 in native Rust. Requirements, design, limits and 
 | Memory and processor over hours; doesn't use the mouse | `tools\soak.ps1 -Hours 24` |
 | Smoothness and memory growth, starting time | `tools\measure.ps1`, `tools\test-start.ps1` |
 
+Tests that use hidden windows skip themselves while a copy of the app runs. With `$env:SHELL_COPY = 'test'`, test builds go by another name and run beside it.
 The desktop tests move the real mouse, so run them one at a time and leave the PC alone. **Ask the user first, every time.** They refuse to start during a call or while the PC is in use, and stop if someone moves the mouse. Don't work around that. They use the `fast` build unless `$env:SHELL_PROFILE = 'release'`.
 `--data <dir>` keeps settings elsewhere, and `--split` treats one screen as two monitors with different scaling. `--look contrast,still` pretends Windows uses high contrast and no animations, and `--look solid` that transparency is off. `--timing` logs each step of starting and how long the launcher and overview take. `--only <text>` limits the overview to windows whose title starts with it, so tests never touch the user's windows. `--no-setup` skips the first-run questions. `--trial-day <n>` pretends it is day n of the trial. `--crash panic` or `fault` crashes on purpose. `--shop http://127.0.0.1:<port>` uses `tools\pretend-shop.ps1`, and works only with `--data` in the `fast` build.
 

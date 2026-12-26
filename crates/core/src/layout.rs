@@ -74,12 +74,29 @@ pub fn contain(size: (f32, f32), [x, y, w, h]: [f32; 4]) -> [f32; 4] {
     [x + (w - a) / 2., y + (h - b) / 2., a, b]
 }
 
+/// How far a dock at the bottom goes up for a hidden taskbar that slides in: all the way as soon as it starts to come,
+/// and back as soon as it starts to go. `seen` and `now` say how much of the taskbar was and is on the screen, `up` is
+/// where the dock is. A hidden taskbar leaves a line of a few pixels.
+pub fn lift(seen: i32, now: i32, height: i32, up: i32) -> i32 {
+    if now <= 4 { 0 } else if now >= height || now > seen { height } else if now < seen { 0 } else { up }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use Slot::*;
     fn m() -> Metrics { Metrics::new(48., 0.5, 1.25) }
 
+    #[test]
+    fn dock_goes_up_once_and_back_once() {
+        // As Windows moves it, 60 pixels high.
+        let go = |steps: &[i32], mut seen: i32, mut up: i32| steps.iter().map(|now| { up = lift(seen, *now, 60, up); seen = *now; up }).collect::<Vec<_>>();
+        assert_eq!(go(&[2, 10, 20, 29, 42, 51, 60, 60], 2, 0), [0, 60, 60, 60, 60, 60, 60, 60]);
+        assert_eq!(go(&[60, 51, 30, 30, 9, 2], 60, 60), [60, 0, 0, 0, 0, 0]);
+        // It turns round halfway, or was already there when we started.
+        assert_eq!(go(&[20, 40, 30, 35, 60], 2, 0), [60, 60, 0, 60, 60]);
+        assert_eq!(go(&[60], 0, 0), [60]);
+    }
     #[test]
     fn rest_layout_is_even_and_symmetric() {
         let r = rest(&[Icon, Icon, Separator, Icon], &m());

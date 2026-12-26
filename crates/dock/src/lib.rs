@@ -11,25 +11,30 @@ mod visuals;
 use platform::access::{Access, Control, Role};
 use platform::files::Drops;
 use platform::gfx::Gfx;
-use platform::shell::{AppBar, Monitor, Moves};
+use platform::shell::{AppBar, Monitor, Moves, Slides, taskbar};
 use platform::window::{Kind, Surface, cancel_timer, timer};
 use platform::worker::{Job, Worker};
 use platform::{Event, Key, Rect, Result, WinId, With, apps};
 use shell_core::apps::{App, Click, Handle, Item, Window, click, items, pin_at};
-use shell_core::layout::{Metrics, Rest, Slot, fit_icon, hit, insertion, rest};
+use shell_core::attention::Waiting;
+use shell_core::layout::{Metrics, Rest, Slot, fit_icon, hit, insertion, lift, rest};
 use shell_core::pixels::Dress;
 use shell_core::settings::{Edge, Hide, Mode, Settings};
 use peek::Peek;
 use std::rc::Rc;
 use ui::menu::From;
 use ui::{Menu, Outcome, Row, Theme};
-use visuals::{GROWN, Visuals};
+use visuals::{GROWN, Mark, Visuals};
 
 pub const TIMER_HIDE: usize = 10;
 pub const TIMER_PEEK: usize = 11;
 pub const TIMER_COVER: usize = 12;
 pub const HOTKEY: i32 = 1;
 const MARGIN: f32 = 8.;
+/// How long a hidden dock shows itself when an app wants attention, in milliseconds.
+const GLANCE: u32 = 4000;
+/// Room to go up for a hidden taskbar that slides in. Those of Windows 11 are 48 high.
+const CLIMB: f32 = 72.;
 
 /// What the dock asks the app to do.
 pub enum Request { Settings(Settings), Pins(Vec<App>), OpenSettings, OpenOverview, Exit }
@@ -82,6 +87,8 @@ pub struct Dock {
     rest: Rest,
     /// Last window in front that isn't ours.
     front: Handle,
+    /// Windows that flashed and haven't been looked at since.
+    waiting: Waiting,
     hover: Option<usize>,
     press: Option<Press>,
     focus: Option<usize>,
@@ -96,6 +103,11 @@ pub struct Dock {
     moves: Option<Moves>,
     covered: bool,
     tucked: bool,
+    /// Tells when a hidden taskbar slides in, for a dock at the bottom.
+    slides: Option<Slides>,
+    /// How much of the taskbar was on the screen, and how far the dock went up for it.
+    bar_seen: i32,
+    up: i32,
     out: Vec<Request>,
 }
 
@@ -108,8 +120,8 @@ impl Dock {
         let m = Metrics::new(set.dock.size, GROWN, monitor.scale);
         let mut d = Self {
             g, worker, control, theme, set, monitor, pins, windows: vec![], items: vec![], bin: apps::recycle_bin(), drops, input, access, bar, v, m,
-            slots: vec![], of_slot: vec![], rest: Rest::default(), front: apps::front().map_or(0, |f| f.0), hover: None, press: None, focus: None, menu: None, peek: None, on_peek: false, files: false,
-            fullscreen: false, moves: None, covered: false, tucked: false, out: vec![],
+            slots: vec![], of_slot: vec![], rest: Rest::default(), front: apps::front().map_or(0, |f| f.0), waiting: Waiting::default(), hover: None, press: None, focus: None, menu: None, peek: None, on_peek: false, files: false,
+            fullscreen: false, moves: None, covered: false, tucked: false, slides: None, bar_seen: 0, up: 0, out: vec![],
         };
         d.reset()?;
         Ok(d)
@@ -135,7 +147,11 @@ impl Dock {
         self.covered = false;
         self.look_for_cover();
         self.tucked = self.hides();
-        self.v.tuck(&self.g, &self.theme, self.tucked, false)?;
+        self.watch_taskbar();
+        (self.bar_seen, self.up) = (0, 0);
+        self.look_at_taskbar();
+        self.place();
+        self.v.tuck(&self.g, &self.theme, self.tucked, self.up, 0, false)?;
         self.region();
         self.refresh_fullscreen();
         self.show();
@@ -145,6 +161,7 @@ impl Dock {
     /// Call after building, once on screen. Windows may drop our reserved space when
     /// Explorer restarts, so this can be repeated.
     pub fn reserve(&mut self) {
+        self.watch_taskbar();
         // Registering also tells us about fullscreen apps, so auto-hide docks do it too.
         if self.set.dock.hide != Hide::Never { self.bar.listen() } else {
             let size = self.m.thickness() + 2. * MARGIN * self.monitor.scale;
@@ -157,6 +174,31 @@ impl Dock {
     fn hides(&self) -> bool { match self.set.dock.hide { Hide::Never => false, Hide::Covered => self.covered, Hide::Always => true } }
     /// Finds out soon whether a window is where the dock would be.
     fn look_for_cover(&self) { if self.moves.is_some() { timer(self.control, TIMER_COVER, 120) } }
+
+    /// Explorer may be another one than before.
+    fn watch_taskbar(&mut self) { self.slides = if self.vertical() { None } else { Slides::new() } }
+    /// Decides how far up the dock belongs, and tells whether that changed. A taskbar that is always there isn't in
+    /// `free`, so it never counts.
+    fn look_at_taskbar(&mut self) -> bool {
+        let most = (CLIMB * self.monitor.scale) as i32;
+        let (now, high) = if self.slides.is_some() { taskbar::at(self.monitor.free).unwrap_or_default() } else { (0, 0) };
+        let up = lift(self.bar_seen, now, high, self.up).min(most);
+        self.bar_seen = now;
+        std::mem::replace(&mut self.up, up) != up
+    }
+    /// Where the dock is now, above its usual place. A hidden one waits at the edge of the screen.
+    fn raised(&self) -> i32 { if self.tucked { 0 } else { self.up } }
+    /// Makes way for a hidden taskbar that slides in, and goes back after it.
+    fn follow_taskbar(&mut self) -> Result<()> {
+        // An open menu takes the focus, so the taskbar leaves. The dock stays with its menu until that closes.
+        if self.menu.is_some() || !self.look_at_taskbar() { return Ok(()) }
+        // The previews would stay behind.
+        self.close_peek();
+        self.place();
+        // Windows takes twice as long to hide its taskbar as to show it. Any faster, and the dock would land on it.
+        let time = self.theme.time.travel * if self.up == 0 { 2 } else { 1 };
+        self.v.tuck(&self.g, &self.theme, self.tucked, self.up, time, true)
+    }
 
     fn vertical(&self) -> bool { self.set.dock.edge != Edge::Bottom }
     fn axis(&self) -> f32 { (if self.vertical() { self.monitor.free.height() } else { self.monitor.free.width() }) as f32 }
@@ -202,16 +244,18 @@ impl Dock {
         let (r, s) = (self.monitor.free, self.monitor.scale);
         let deep = self.m.thickness() + MARGIN * s + self.headroom();
         let label = if self.vertical() { 300. * s } else { 48. * s };
-        let strip = |d: f32, from: i32, to: i32| {
+        // The picture has room to slide up in. Only the input window moves.
+        let climb = if self.vertical() { 0. } else { CLIMB * s };
+        let strip = |d: f32, from: i32, to: i32, up: i32| {
             let d = d.ceil() as i32;
             match self.set.dock.edge {
-                Edge::Bottom => Rect::new(r.left + from, r.bottom - d, r.left + to, r.bottom),
+                Edge::Bottom => Rect::new(r.left + from, r.bottom - d - up, r.left + to, r.bottom - up),
                 Edge::Left => Rect::new(r.left, r.top + from, r.left + d, r.top + to),
                 Edge::Right => Rect::new(r.right - d, r.top + from, r.right, r.top + to),
             }
         };
-        self.v.place(strip(deep + label, 0, self.axis() as i32));
-        self.input.place(strip(deep, self.origin() as i32, (self.origin() + self.rest.length) as i32));
+        self.v.place(strip(deep + label + climb, 0, self.axis() as i32, 0));
+        self.input.place(strip(deep, self.origin() as i32, (self.origin() + self.rest.length) as i32, self.raised()));
     }
 
     /// Where the dock is on the screen when it isn't hidden.
@@ -255,10 +299,12 @@ impl Dock {
         let mut controls = vec![];
         for (n, o) in self.of_slot.iter().enumerate() {
             let Some(i) = *o else { continue };
-            let (run, active) = self.items.get(i).map_or((false, false), |x| (!x.windows.is_empty(), x.windows.contains(&self.front)));
+            let mark = self.items.get(i).map_or(Mark::None, |x| {
+                if self.waiting.among(&x.windows).is_some() { Mark::Waiting } else if x.windows.contains(&self.front) { Mark::Active } else if x.windows.is_empty() { Mark::None } else { Mark::Running }
+            });
             let app = self.items.get(i).map_or(&self.bin, |x| &x.app);
-            self.v.mark(&self.g, &self.theme, &app.key, run, active)?;
-            let state = if active { ", active" } else if run { ", running" } else { "" };
+            self.v.mark(&self.g, &self.theme, &app.key, mark)?;
+            let state = match mark { Mark::Waiting => ", wants attention", Mark::Active => ", active", Mark::Running => ", running", Mark::None => "" };
             let c = self.rest.centers[n];
             controls.push(Control::new(n as u64 + 1, format!("{}{state}", app.name), Role::Button, self.area(c - half, c + half, MARGIN * self.monitor.scale, full)));
         }
@@ -314,9 +360,10 @@ impl Dock {
         if self.tucked == on { return Ok(()) }
         self.tucked = on;
         self.region();
-        self.v.tuck(&self.g, &self.theme, on, true)
+        if self.up != 0 { self.place() }
+        self.v.tuck(&self.g, &self.theme, on, self.up, self.theme.time.travel, true)
     }
-    fn plan_to_tuck(&self) { if self.hides() && self.menu.is_none() && self.focus.is_none() && !self.on_peek { timer(self.control, TIMER_HIDE, 300) } }
+    fn plan_to_tuck(&self) { if self.hides() && self.menu.is_none() && self.focus.is_none() && !self.on_peek { timer(self.control, TIMER_HIDE, if self.up == 0 { 300 } else { 800 }) } }
 
     pub fn handle(&mut self, e: &Event) -> Result<()> {
         if let Some(m) = &mut self.menu {
@@ -327,8 +374,8 @@ impl Dock {
             if to_menu {
                 match m.handle(&self.g, e)? {
                     Outcome::Open => return Ok(()),
-                    Outcome::Closed => { self.close_menu(!matches!(e, Event::Deactivated { .. })); return Ok(()) }
-                    Outcome::Picked(a) => { self.close_menu(true); return self.act(a) }
+                    Outcome::Closed => { return self.close_menu(!matches!(e, Event::Deactivated { .. })) }
+                    Outcome::Picked(a) => { self.close_menu(true)?; return self.act(a) }
                 }
             }
         }
@@ -351,7 +398,8 @@ impl Dock {
                 self.windows = w.clone();
                 self.look_for_cover();
                 // A new window comes to the front before it is visible, so look again now.
-                if let Some((f, _)) = apps::front() { self.front = f }
+                self.waiting.keep(w);
+                if let Some((f, _)) = apps::front() { self.front = f; self.waiting.seen(f) }
                 let next = items(&self.pins, w, &self.items);
                 let same = next.len() == self.items.len() && next.iter().zip(&self.items).all(|(a, b)| a.app.key == b.app.key && a.pinned == b.pinned);
                 self.items = next;
@@ -360,6 +408,7 @@ impl Dock {
                 if same { self.marks()?; if self.peek.is_some() { self.recheck_peek() } } else if self.press.is_none() { self.hover = None; self.close_peek(); self.v.label(&self.g, &self.theme, None, "")?; self.arrange(true)? }
             }
             Event::WindowsMoved => self.look_for_cover(),
+            Event::TaskbarMoved => self.follow_taskbar()?,
             Event::Timer(TIMER_COVER) => if self.moves.is_some() { self.worker.send(Job::Covered(self.resting())) },
             Event::Covered(on) => if self.moves.is_some() && on != self.covered {
                 self.covered = on;
@@ -368,9 +417,10 @@ impl Dock {
             Event::Foreground => {
                 if let Some(m) = &mut self.moves { m.follow() }
                 self.look_for_cover();
-                if let Some((f, _)) = apps::front() { self.front = f; self.marks()? }
+                if let Some((f, _)) = apps::front() { self.front = f; self.waiting.seen(f); self.marks()? }
                 if self.refresh_fullscreen() { self.show() }
             }
+            Event::Attention(w) => if self.waiting.ask(w, apps::front().map_or(0, |f| f.0)) { self.notice(w)? },
             Event::Fullscreen { win, .. } if win == me => if self.refresh_fullscreen() { self.show() },
             Event::Icon { ref app, size, ref pixels, dressed: true } if size == self.icon_px() => self.v.set_icon(&self.g, &app.key, size, pixels)?,
             Event::Timer(TIMER_HIDE) => if self.hides() && self.hover.is_none() && self.press.is_none() && self.menu.is_none() && self.focus.is_none() { self.tuck(true)? },
@@ -417,6 +467,15 @@ impl Dock {
             }
             _ => {}
         }
+        Ok(())
+    }
+
+    /// An app wants to be looked at. It hops twice, and a hidden dock comes out for a moment to show it.
+    fn notice(&mut self, window: Handle) -> Result<()> {
+        self.marks()?;
+        let Some(key) = self.items.iter().find(|i| i.windows.contains(&window)).map(|i| i.app.key.clone()) else { return Ok(()) };
+        if self.press.is_none() { self.v.hop(&self.g, &self.theme, &key, 2)? }
+        if self.tucked && !self.fullscreen { self.tuck(false)?; timer(self.control, TIMER_HIDE, GLANCE) }
         Ok(())
     }
 
@@ -494,7 +553,8 @@ impl Dock {
     fn clicked(&mut self, slot: usize, keyboard: bool) -> Result<()> {
         let Some(i) = self.of_slot[slot] else { return Ok(()) };
         let app = self.app(i).clone();
-        let todo = self.items.get(i).map_or(Click::Launch, |x| click(x, self.front));
+        // Whoever wants attention gets it, without choosing from a list first.
+        let todo = self.items.get(i).map_or(Click::Launch, |x| self.waiting.among(&x.windows).map_or_else(|| click(x, self.front), Click::Focus));
         match todo {
             Click::Launch => return self.act(Act::Launch(app)),
             Click::Focus(w) => apps::focus(w),
@@ -562,17 +622,19 @@ impl Dock {
         let away = (self.m.thickness() + (MARGIN + 10.) * s + extra) as i32;
         let along = (self.origin() + at) as i32;
         match self.set.dock.edge {
-            Edge::Bottom => ((r.left + along, r.bottom - away), From::Above),
+            Edge::Bottom => ((r.left + along, r.bottom - away - self.raised()), From::Above),
             Edge::Left => ((r.left + away, r.top + along), From::RightOf),
             Edge::Right => ((r.right - away, r.top + along), From::LeftOf),
         }
     }
 
     /// Gives the keyboard back to the app that had it, unless the user went elsewhere.
-    fn close_menu(&mut self, give_back: bool) {
+    fn close_menu(&mut self, give_back: bool) -> Result<()> {
         self.menu = None;
         if give_back && self.front != 0 && !self.windows.iter().any(|w| w.handle == self.front && w.minimized) { apps::focus(self.front) }
+        self.follow_taskbar()?;
         self.plan_to_tuck();
+        Ok(())
     }
 
     fn act(&mut self, a: Act) -> Result<()> {
@@ -580,7 +642,7 @@ impl Dock {
         match a {
             Act::Focus(w) => { apps::focus(w); return Ok(()) }
             Act::Launch(app) => {
-                if self.items.iter().any(|i| i.app.key == app.key && i.windows.is_empty()) { self.v.bounce(&self.g, &self.theme, &app.key)? }
+                if self.items.iter().any(|i| i.app.key == app.key && i.windows.is_empty()) { self.v.hop(&self.g, &self.theme, &app.key, 3)? }
                 self.worker.send(Job::Launch(app));
                 return Ok(());
             }

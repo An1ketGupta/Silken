@@ -3,7 +3,7 @@ use platform::startup::Startup;
 use shell_core::edit::Line;
 use shell_core::licence::{Stand, View};
 use shell_core::product::{self, NAME, PRICE};
-use shell_core::settings::{Edge, Engine, Hide, Mode, Settings, WINDOWS_ACCENT};
+use shell_core::settings::{Edge, Engine, Hide, Mode, Settings, WALL_ACCENT, WINDOWS_ACCENT};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page { General, Dock, Bar, Launcher, Appearance, Licence, Privacy, About }
@@ -19,7 +19,7 @@ pub const STEPS: usize = 6;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
     Go(Page), Dock, Bar, Launcher, ControlCenter, Overview, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, Wallpaper, AllMonitors, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
-    Files, Engine(Engine), Record, Forget, Startup, StartupApps, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
+    Files, Engine(Engine), Record, Forget, Startup, StartupApps, TaskbarPage, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
     Field, Activate, Deactivate, CopyKey, Buy, CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens a page of the website. */ Site(&'static str),
 }
 
@@ -45,8 +45,8 @@ pub enum Item {
     Report(String),
 }
 
-pub const ACCENTS: [(&str, Option<&str>); 10] = [
-    ("Theme", None), ("Windows", Some(WINDOWS_ACCENT)), ("Teal", Some("#0B7A75")), ("Blue", Some("#2563EB")), ("Violet", Some("#7C3AED")), ("Pink", Some("#DB2777")),
+pub const ACCENTS: [(&str, Option<&str>); 11] = [
+    ("Theme", None), ("Windows", Some(WINDOWS_ACCENT)), ("Wallpaper", Some(WALL_ACCENT)), ("Teal", Some("#0B7A75")), ("Blue", Some("#2563EB")), ("Violet", Some("#7C3AED")), ("Pink", Some("#DB2777")),
     ("Red", Some("#DC2626")), ("Orange", Some("#EA580C")), ("Green", Some("#15803D")), ("Grey", Some("#64748B")),
 ];
 
@@ -60,6 +60,8 @@ pub struct Known {
     pub wall: Option<&'static str>,
     /// The Windows taskbar isn't at the bottom, the only place where it can hide.
     pub aside: bool,
+    /// Windows brings its hidden taskbar up while an app flashes.
+    pub flashes: bool,
     /// The app kept crashing, so nothing but Settings is running.
     pub safe: bool,
     /// What was noted at the last crash, if the user wants reports.
@@ -119,7 +121,13 @@ impl Facts<'_> {
                 let help = if self.known.aside { ASIDE } else { "Exiting puts it back the way it was" };
                 v.push(Item::Switch { label: "Auto-hide the Windows taskbar", help: help.into(), on: s.hide_taskbar, disabled: blocked, act: Act::Taskbar(!s.hide_taskbar) });
                 v.push(self.startup());
-                v.push(Item::Buttons(vec![("Startup apps in Windows", Act::StartupApps)]));
+                let mut b = vec![("Startup apps in Windows", Act::StartupApps)];
+                // Windows has no supported way for us to change this.
+                if s.hide_taskbar && !self.known.aside && self.known.flashes {
+                    v.push(Item::Text(format!("The hidden taskbar still comes up while an app wants attention.{} To keep it down, open the taskbar page, then Taskbar behaviours, and turn off \"Show flashing on taskbar apps\".", if s.dock.enabled { " The dock marks that app too." } else { "" })));
+                    b.insert(0, ("Taskbar page in Windows", Act::TaskbarPage));
+                }
+                v.push(Item::Buttons(b));
             }
             Page::Dock => {
                 let d = &s.dock;
@@ -332,5 +340,5 @@ mod tests {
         assert!(v.iter().any(|i| matches!(i, Item::Report(r) if r == "Version 1\nfault")) && acts(&v).contains(&Act::DeleteReport));
     }
     #[test]
-    fn accents_are_real_colours() { for a in &ACCENTS[2..] { assert!(parse_color(a.1.unwrap()).is_some()) } }
+    fn accents_are_real_colours() { for a in &ACCENTS[3..] { assert!(parse_color(a.1.unwrap()).is_some()) } }
 }

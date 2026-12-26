@@ -96,5 +96,13 @@
 | 2026-12-25 | Our pieces sit beside a visible Windows taskbar at any edge | Windows 11 26H2 lets the user move it, and our bar covered it | Confirmed by test |
 | 2026-12-25 | Keep finished dock icons on disk, and fetch new ones one at a time | Windows takes 15 to 130 ms for each. Asked for several at once, it sometimes answered with a blank icon | Confirmed on screen |
 | 2026-12-25 | No efficiency mode for background work | It uses 0.9 s of processor time per start, then nothing | Confirmed by measurement |
+| 2026-12-26 | The dock marks apps that want attention, and comes out for four seconds if hidden | The hidden taskbar was the only thing that showed it, and it covered our dock | Proposed |
+| 2026-12-26 | Don't change "Show flashing on taskbar apps" ourselves; explain it and link to the Windows page | Without it the taskbar would stay down, but Windows has no supported way for apps to set it | Proposed |
+| 2026-12-26 | The wallpaper's colour is a third choice for the accent, and colours the glass a little. The theme's own stays the default | Asked for with "start all three". It comes from M10 | Agreed |
+| 2026-12-26 | Every chosen accent must also stand out by 3:1 on glass over any wallpaper | A test showed that a colour could disappear on dark glass over green. This makes the eight colours slightly lighter in dark mode, and changes nothing in light mode | Confirmed by unit test |
+| 2026-12-26 | Panels grow out of what opened them, with springs that go slightly too far. Replaces the 180 ms fade and scale | Asked for with "start all three". Closing never goes too far, so it feels quick | Seen on the desktop, waiting for approval |
+| 2026-12-26 | Test builds can run under another name with `SHELL_COPY` | Tests with hidden windows skipped themselves during the 24-hour run. Released builds ignore it | Proposed |
+| 2026-12-26 | Learn from Smooth's ideas, but write our own code | Its program is GPL-3.0, which a paid closed app can't use | Proposed |
+| 2026-12-26 | A dock at the bottom moves up while a hidden Windows taskbar shows itself | Pictures showed the taskbar covering the dock and its attention mark. We follow the taskbar's own movement and don't touch it | Agreed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

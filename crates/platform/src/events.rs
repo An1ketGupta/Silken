@@ -1,4 +1,4 @@
-use shell_core::{apps::{App, Window}, licence::{Ask, Reply}, search::Found, shortcut::Shortcut};
+use shell_core::{apps::{App, Handle, Window}, licence::{Ask, Reply}, search::Found, shortcut::Shortcut};
 use std::collections::VecDeque;
 use std::sync::{Mutex, atomic::{AtomicU32, Ordering}};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
@@ -53,8 +53,14 @@ pub enum Event {
     WindowsChanged,
     WindowList(Vec<Window>),
     Wallpaper(crate::wallpaper::Wall),
+    /// The main colour of the wallpaper, if it has one.
+    WallColour(Option<crate::theme::Rgb>),
+    /// A window flashes to be noticed. Windows sends this at every blink.
+    Attention(Handle),
     /// A window in the app in front was moved or resized. Only sent while someone holds [`crate::shell::Moves`].
     WindowsMoved,
+    /// The Windows taskbar slides in or out. Only sent while someone holds [`crate::shell::Slides`].
+    TaskbarMoved,
     /// Whether a window covers the area that was asked about.
     Covered(bool),
     Foreground,

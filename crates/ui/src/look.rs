@@ -21,6 +21,8 @@ pub struct Shade {
     /// Under the pointer, behind a button, and while pressed.
     pub fill: Rgba,
     pub press: Rgba,
+    /// The mark of an app that wants attention.
+    pub alert: Rgb,
     /// Lines between things.
     pub line: Rgba,
     /// A panel's border, and the brighter part of it along the top.
@@ -48,8 +50,25 @@ pub struct Time {
     pub open: u32,
     /// Something changing its place or size.
     pub travel: u32,
-    /// The period of the dock's springs.
-    pub spring: u32,
+}
+
+/// How something settles. `period` is in milliseconds, and shorter is faster. A `damping` of 1 never goes too far;
+/// the lower it is, the more it swings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spring { pub period: u32, pub damping: f32 }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Springs {
+    /// Icons making room, and pieces of the bar changing their width.
+    pub place: Spring,
+    /// Icons growing under the pointer. This happens all the time, so it hardly swings.
+    pub follow: Spring,
+    /// The mark under an app.
+    pub mark: Spring,
+    /// An icon let go after being pressed.
+    pub release: Spring,
+    /// A panel opening and closing.
+    pub panel: Spring,
+    pub leave: Spring,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -60,11 +79,12 @@ pub struct Look {
     pub radius: Radius,
     pub size: Size,
     pub time: Time,
+    pub springs: Springs,
     /// The wallpaper for light and dark, and small ones for previews. JPEG files.
     pub wall: [&'static [u8]; 2],
     pub small_wall: [&'static [u8]; 2],
-    /// Width and height of the mark under the app in front, and the width under the other running ones.
-    pub mark: [f32; 3],
+    /// Width and height of the mark under the app in front, and the width under the other running ones and the ones that want attention.
+    pub mark: [f32; 4],
 }
 
 const WHITE: f32 = 1.;
@@ -76,7 +96,7 @@ const fn white(a: f32) -> Rgba { [WHITE, WHITE, WHITE, a] }
 pub const TIDE: Look = Look {
     name: "Tide",
     light: Shade {
-        accent: [11, 122, 117],
+        accent: [11, 122, 117], alert: [168, 72, 0],
         mix: Mix { base: [0.80, 0.805, 0.81], keep: 0.19, strength: 2.6 },
         solid: [244, 245, 247], card: white(1.),
         text: [21, 24, 29], text2: [71, 78, 91],
@@ -85,7 +105,7 @@ pub const TIDE: Look = Look {
         pick: 0.16, tile: [[255, 255, 255], [238, 241, 244]],
     },
     dark: Shade {
-        accent: [99, 212, 200],
+        accent: [99, 212, 200], alert: [255, 180, 84],
         mix: Mix { base: [0.085, 0.098, 0.118], keep: 0.15, strength: 2.4 },
         solid: [28, 31, 36], card: white(0.045),
         text: [244, 245, 247], text2: [188, 193, 203],
@@ -95,8 +115,12 @@ pub const TIDE: Look = Look {
     },
     radius: Radius { small: 8., medium: 13., large: 22. },
     size: Size { small: 12., body: 13., list: 14., input: 20., title: 22. },
-    time: Time { quick: 80, close: 110, open: 180, travel: 200, spring: 50 },
+    time: Time { quick: 80, close: 110, open: 180, travel: 200 },
+    springs: Springs {
+        place: Spring { period: 48, damping: 0.72 }, follow: Spring { period: 45, damping: 0.85 }, mark: Spring { period: 40, damping: 0.6 },
+        release: Spring { period: 36, damping: 0.45 }, panel: Spring { period: 46, damping: 0.74 }, leave: Spring { period: 40, damping: 1. },
+    },
     wall: [include_bytes!("wall/tide-light.jpg"), include_bytes!("wall/tide-dark.jpg")],
     small_wall: [include_bytes!("wall/tide-light-small.jpg"), include_bytes!("wall/tide-dark-small.jpg")],
-    mark: [18., 3.5, 5.],
+    mark: [18., 3.5, 5., 27.],
 };

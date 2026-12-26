@@ -17,7 +17,7 @@ use shell_core::settings::Settings;
 use std::rc::Rc;
 use ui::menu::From;
 use ui::motion::{v2, v3};
-use ui::{Glass, Menu, Outcome, Row, Theme, glass::LOW, paint};
+use ui::{Glass, Menu, Outcome, Row, Sheet, Theme, glass::LOW, paint};
 
 pub const TIMER_CLOCK: usize = 20;
 pub const HOTKEY: i32 = 2;
@@ -32,7 +32,8 @@ pub enum Request {
     OpenLauncher,
     OpenOverview,
     /// Open the Control Center, or close it if it is open. `back` is the app that gets the keyboard afterwards.
-    ControlCenter { monitor: Monitor, keyboard: bool, back: Handle },
+    /// `from` is the middle of the button that asked, across the screen.
+    ControlCenter { monitor: Monitor, keyboard: bool, back: Handle, from: i32 },
     Exit,
 }
 
@@ -44,7 +45,7 @@ enum Act { Search, Overview, Settings, Dock, AllMonitors, NowPlaying, WindowsSet
 
 struct Button { part: Part, label: String, left: f32, right: f32 }
 
-struct Group { side: Side, glass: Glass, picture: SpriteVisual, content: Vec<Content>, left: f32, width: f32 }
+struct Group { side: Side, sheet: Sheet, picture: SpriteVisual, content: Vec<Content>, empty: bool, left: f32, width: f32 }
 
 /// The bar on one monitor.
 struct Strip {
@@ -216,7 +217,8 @@ impl Bar {
 
     fn press(&mut self, strip: usize, button: usize, keyboard: bool) -> Result<()> {
         if self.set.control_center.enabled && matches!(self.strips[strip].buttons[button].part, Part::Network | Part::Volume | Part::Battery) {
-            self.out.push(Request::ControlCenter { monitor: self.strips[strip].monitor, keyboard, back: self.front });
+            let (s, b) = (&self.strips[strip], &self.strips[strip].buttons[button]);
+            self.out.push(Request::ControlCenter { monitor: s.monitor, keyboard, back: self.front, from: s.monitor.free.left + ((b.left + b.right) / 2.) as i32 });
             return Ok(());
         }
         let open = |t: &str| { self.worker.send(Job::Open(t.into())); Ok(()) };
@@ -289,12 +291,13 @@ impl Strip {
         glow.SetIsVisible(false)?;
         let mut groups = vec![];
         for side in [Side::Left, Side::Middle, Side::Right] {
-            let glass = Glass::low(g, t, t.radius.medium * monitor.scale, monitor.scale)?;
+            let radius = t.radius.medium * monitor.scale;
+            let sheet = Sheet::new(g, Glass::low(g, t, radius, monitor.scale)?, radius)?;
             let picture = g.comp.CreateSpriteVisual()?;
-            glass.root.Children()?.InsertAtTop(&picture)?;
-            glass.root.SetIsVisible(false)?;
-            scene.root.Children()?.InsertAtTop(&glass.root)?;
-            groups.push(Group { side, glass, picture, content: vec![], left: 0., width: 0. });
+            sheet.on.Children()?.InsertAtTop(&picture)?;
+            sheet.glass.root.SetIsVisible(false)?;
+            scene.root.Children()?.InsertAtTop(&sheet.glass.root)?;
+            groups.push(Group { side, sheet, picture, content: vec![], empty: true, left: 0., width: 0. });
         }
         scene.root.Children()?.InsertAtTop(&glow)?;
         let bar = AppBar::new(&surface);
@@ -329,11 +332,13 @@ impl Strip {
             if *want == group.content { continue }
             changed = true;
             group.content = want.clone();
-            group.glass.root.SetIsVisible(!want.is_empty())?;
+            group.sheet.glass.root.SetIsVisible(!want.is_empty())?;
+            let seen = !std::mem::replace(&mut group.empty, want.is_empty());
             group.width = (want.iter().map(|c| c.width(g, t.size.body * s, s)).sum::<f32>() + 6. * s).ceil();
             group.left = match group.side { Side::Left => MARGIN * s, Side::Middle => ((full - group.width) / 2.).round(), Side::Right => full - MARGIN * s - group.width };
             let (w, h) = (group.width, HEIGHT * s);
-            group.glass.place(group.left, MARGIN * s, w, h)?;
+            // Words change at once, and the glass follows. A group that just appeared has nothing to follow from.
+            group.sheet.travel(g, [group.left, MARGIN * s, w, h], t.springs.place, seen && t.animate)?;
             group.picture.SetSize(v2(w, h))?;
             group.picture.SetBrush(&g.draw(w, h, |c| {
                 let mut x = 3. * s;
@@ -371,7 +376,7 @@ impl Strip {
         let gap = MARGIN * s;
         let (l, m, r) = (&self.groups[0], &self.groups[1], &self.groups[2]);
         let roomy = content::fits(l.left + l.width, (m.left, m.width), r.left, gap);
-        m.glass.root.SetIsVisible(roomy && !m.content.is_empty())?;
+        m.sheet.glass.root.SetIsVisible(roomy && !m.content.is_empty())?;
         self.buttons.clear();
         for group in self.groups.iter().filter(|g| roomy || g.side != Side::Middle) {
             let mut x = group.left + 3. * s;

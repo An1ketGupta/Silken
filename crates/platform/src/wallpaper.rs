@@ -1,6 +1,8 @@
 //! Shows our wallpaper, and puts the user's own back.
-use shell_core::{store, wallpaper::{Kept, Old, plan}};
+use crate::theme::Rgb;
+use shell_core::{store, tint::main_colour, wallpaper::{Kept, Old, plan}};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::UI::Shell::{DSS_SLIDESHOW, DESKTOP_WALLPAPER_POSITION, DWPOS_FILL, DesktopWallpaper, IDesktopWallpaper};
 use windows::Win32::UI::WindowsAndMessaging::{SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW};
@@ -40,6 +42,9 @@ pub fn look() -> Wall { open().and_then(|d| Ok(if moving(&d, &now(&d)?) { Wall::
 /// The place of a file as other programs see it. An installed package has private folders.
 fn seen(p: &Path) -> String { p.canonicalize().map_or_else(|_| p.display().to_string(), |p| p.display().to_string().trim_start_matches(r"\\?\").into()) }
 
+/// Where Windows keeps a copy of the picture it shows.
+fn copy() -> Option<PathBuf> { std::env::var_os("APPDATA").map(|d| Path::new(&d).join(r"Microsoft\Windows\Themes\TranscodedWallpaper")) }
+
 /// Takes some tenths of a second, as Explorer does the work.
 pub fn show(a: &Ask) -> Result<Wall> {
     let note = a.dir.join("wallpaper.toml");
@@ -55,7 +60,7 @@ pub fn show(a: &Ask) -> Result<Wall> {
     let ours = files.map(|f| seen(&f));
     // The user may have deleted the file since choosing it. Windows still has a copy, so keep that.
     for o in now.iter_mut().filter(|o| kept.old.is_empty() && !o.path.is_empty() && !Path::new(&o.path).exists()) {
-        let (Some(from), to) = (std::env::var_os("APPDATA").map(|d| Path::new(&d).join(r"Microsoft\Windows\Themes\TranscodedWallpaper")), a.dir.join("wallpaper-yours.jpg")) else { continue };
+        let (Some(from), to) = (copy(), a.dir.join("wallpaper-yours.jpg")) else { continue };
         if std::fs::copy(from, &to).is_ok() { o.path = seen(&to) }
     }
     let position = unsafe { d.GetPosition()?.0 };
@@ -73,4 +78,43 @@ pub fn show(a: &Ask) -> Result<Wall> {
     }
     if a.dark.is_none() || theirs { let _ = std::fs::remove_file(&note); }
     Ok(if theirs { Wall::Theirs } else { Wall::Fine })
+}
+
+/// The last picture whose colour was looked for, as reading a large one takes a while.
+#[derive(Default)]
+pub(crate) struct Seen(Option<(PathBuf, Option<SystemTime>, Option<Rgb>)>);
+impl Seen {
+    /// The main colour of the wallpaper on the main monitor. None if it is grey or can't be read.
+    pub fn colour(&mut self) -> Option<Rgb> {
+        let d = open().ok()?;
+        // The main monitor is the one that starts at zero.
+        let path = now(&d).ok()?.into_iter().find(|o| unsafe { d.GetMonitorRECT(&HSTRING::from(&o.monitor)) }.is_ok_and(|r| (r.left, r.top) == (0, 0)))?.path;
+        if path.is_empty() {
+            let c = unsafe { d.GetBackgroundColor() }.ok()?.0;
+            return main_colour(&[(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]);
+        }
+        // Windows keeps its own copy, in case the user has deleted the file.
+        let file = Some(PathBuf::from(path)).filter(|p| p.exists()).or_else(copy)?;
+        let changed = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+        if let Some((f, t, c)) = &self.0 && (f, t) == (&file, &changed) { return *c }
+        // Not kept if it can't be read, as it may still be on its way there.
+        let c = main_colour(&crate::picture::read(&std::fs::read(&file).ok()?, (96, 54))?);
+        self.0 = Some((file, changed, c));
+        c
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Only reads. cargo test -p platform wallpaper -- --ignored --nocapture
+    #[test]
+    #[ignore = "depends on this PC's wallpaper"]
+    fn main_colour_of_this_wallpaper() {
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
+        let mut seen = super::Seen::default();
+        let mut time = || { let t = std::time::Instant::now(); (seen.colour(), t.elapsed()) };
+        let (first, again) = (time(), time());
+        println!("{:?} in {:?}, then in {:?}", first.0, first.1, again.1);
+        assert!(first.0 == again.0 && again.1 < first.1);
+    }
 }

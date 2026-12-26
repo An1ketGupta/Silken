@@ -1,7 +1,8 @@
 //! Animations run in the Windows compositor, so they cost our process nothing.
 use crate::Theme;
+use crate::look::Spring;
 use platform::comp::*;
-use platform::{HSTRING, Interface, Result, Vector2, Vector3};
+use platform::{HSTRING, Interface, Result, Vector2, Vector3, h};
 use platform::foundation::{IReference, PropertyValue, TimeSpan};
 
 pub fn ms(n: u32) -> TimeSpan { TimeSpan { Duration: n as i64 * 10_000 } }
@@ -16,38 +17,44 @@ pub fn follow(c: &Compositor, on: &impl Interface, target: &str, formula: &str, 
     on.cast::<CompositionObject>()?.StartAnimation(&HSTRING::from(target), &e)
 }
 
-/// Moves a number to `to` with a soft spring, or at once when animations are off.
-pub fn spring(c: &Compositor, p: &CompositionPropertySet, name: &str, to: f32, period: u32, animate: bool) -> Result<()> {
+/// Moves a number to `to` with a spring, or at once when animations are off.
+pub fn spring(c: &Compositor, p: &CompositionPropertySet, name: &str, to: f32, s: Spring, animate: bool) -> Result<()> {
     let n = HSTRING::from(name);
     if !animate { p.StopAnimation(&n)?; return p.InsertScalar(&n, to) }
     let a = c.CreateSpringScalarAnimation()?;
     a.SetFinalValue(&PropertyValue::CreateSingle(to)?.cast::<IReference<f32>>()?)?;
-    a.SetDampingRatio(0.9)?;
-    a.SetPeriod(ms(period))?;
+    a.SetDampingRatio(s.damping)?;
+    a.SetPeriod(ms(s.period))?;
     p.StartAnimation(&n, &a)
 }
+/// Lets a visual settle at its full size, starting from `from`. Its own property `s` holds how large it is.
+pub fn settle(c: &Compositor, v: &Visual, from: f32, s: Spring) -> Result<()> {
+    let p = v.Properties()?;
+    p.InsertScalar(h!("s"), from)?;
+    follow(c, v, "Scale", "Vector3(p.s, p.s, 1)", &[("p", &p.cast()?)], &[])?;
+    spring(c, &p, "s", 1., s, true)
+}
 
-pub fn fade(c: &Compositor, v: &Visual, to: f32, time: u32) -> Result<()> {
+pub fn fade(c: &Compositor, v: &Visual, to: f32, time: u32) -> Result<()> { fade_later(c, v, to, time, 0) }
+/// Waits before it fades.
+pub fn fade_later(c: &Compositor, v: &Visual, to: f32, time: u32, wait: u32) -> Result<()> {
     let a = c.CreateScalarKeyFrameAnimation()?;
     a.InsertKeyFrame(1., to)?;
     a.SetDuration(ms(time))?;
+    if wait > 0 { a.SetDelayTime(ms(wait))? }
     v.StartAnimation(&HSTRING::from("Opacity"), &a)
 }
 
 /// Slows down towards the end.
 fn ease(c: &Compositor) -> Result<CubicBezierEasingFunction> { c.CreateCubicBezierEasingFunction(v2(0.2, 0.8), v2(0.2, 1.)) }
 
-/// Fades in while growing from 96% away from the point `(x, y)`, as every panel and menu does.
+/// Fades in while growing from 92% away from the point `(x, y)`, for panels that can't use [`crate::Sheet`].
 pub fn appear(c: &Compositor, v: &Visual, (x, y): (f32, f32), t: &Theme) -> Result<()> {
-    if !t.animate { v.SetScale(Vector3 { X: 1., Y: 1., Z: 1. })?; return v.SetOpacity(1.) }
+    if !t.animate { v.StopAnimation(h!("Scale"))?; v.SetScale(Vector3 { X: 1., Y: 1., Z: 1. })?; return v.SetOpacity(1.) }
     v.SetCenterPoint(v3(x, y))?;
     v.SetOpacity(0.)?;
     fade(c, v, 1., t.time.open * 2 / 3)?;
-    let a = c.CreateVector3KeyFrameAnimation()?;
-    a.InsertKeyFrame(0., Vector3 { X: 0.96, Y: 0.96, Z: 1. })?;
-    a.InsertKeyFrameWithEasingFunction(1., Vector3 { X: 1., Y: 1., Z: 1. }, &ease(c)?)?;
-    a.SetDuration(ms(t.time.open))?;
-    v.StartAnimation(&HSTRING::from("Scale"), &a)
+    settle(c, v, 0.92, t.springs.panel)
 }
 
 /// Changes a visual's size from whatever it is now, also in the middle of an earlier change.

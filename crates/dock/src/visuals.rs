@@ -10,11 +10,17 @@ use shell_core::pixels::ROOM;
 use shell_core::settings::Edge;
 use std::collections::HashMap;
 use ui::glass::rounded;
-use ui::motion::{fade, follow, ms, slide, spring, v2, v3};
+use ui::motion::{fade, follow, ms, settle, slide, spring, v2, v3};
 use ui::{Glass, Theme, paint};
 
 /// How much larger the icon under the pointer is.
 pub const GROWN: f32 = 0.5;
+/// How large an icon is while it is pressed.
+const PRESSED: f32 = 0.92;
+
+/// What the mark under an icon says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark { None, Running, Active, /** A window wants to be looked at. */ Waiting }
 
 /// How far a point at `x` moves away from the pointer. `P.p` is the pointer and
 /// `P.h` runs from 0 (at rest) to 1 (magnified). Mirrors `layout::magnify`.
@@ -24,12 +30,12 @@ fn scaled(x: &str) -> String { format!("(1 + P.h * A * 0.5 * (1 + Cos(K * Clamp(
 struct Icon {
     /// Moves and scales with magnification. Its properties hold `c`, the resting centre.
     root: ContainerVisual,
-    /// Holds the picture; bounces inside `root`.
+    /// Holds the picture; hops inside `root`.
     picture: SpriteVisual,
     mark: ContainerVisual,
     mark_props: CompositionPropertySet,
     pixels: u32,
-    state: Option<(bool, bool)>,
+    state: Option<Mark>,
 }
 
 pub struct Visuals {
@@ -122,8 +128,8 @@ impl Visuals {
             follow(c, &self.glass.root, "Offset", &offset, &o, &n)?;
             follow(c, &self.glass.root, "Size", &size, &o, &n)?;
         }
-        spring(c, &self.p, "a", origin, t.time.spring, animate)?;
-        spring(c, &self.p, "b", origin + rest.length, t.time.spring, animate)?;
+        spring(c, &self.p, "a", origin, t.springs.place, animate)?;
+        spring(c, &self.p, "b", origin + rest.length, t.springs.place, animate)?;
 
         for l in self.lines.drain(..) { self.body.Children()?.Remove(&l)? }
         let keys: Vec<&str> = apps.iter().flatten().map(|a| a.key.as_str()).collect();
@@ -181,7 +187,7 @@ impl Visuals {
                 let size = if edge == Edge::Bottom { "Vector2(W.w, H4)" } else { "Vector2(H4, W.w)" };
                 follow(c, &i.mark, "Size", size, &[("W", &w)], &[("H4", t.mark[1] * self.scale)])?;
             }
-            spring(c, &i.root.Properties()?, "c", at, t.time.spring, animate && !fresh)?;
+            spring(c, &i.root.Properties()?, "c", at, t.springs.place, animate && !fresh)?;
         }
         self.ready = true;
         Ok(missing)
@@ -192,19 +198,25 @@ impl Visuals {
         Ok(())
     }
 
-    pub fn mark(&mut self, g: &Gfx, t: &Theme, key: &str, run: bool, active: bool) -> Result<()> {
+    pub fn mark(&mut self, g: &Gfx, t: &Theme, key: &str, mark: Mark) -> Result<()> {
         let s = self.scale;
         let Some(i) = self.icons.get_mut(key) else { return Ok(()) };
-        if i.state == Some((run, active)) { return Ok(()) }
-        if run && i.state.is_some_and(|o| !o.0) { slide(&g.comp, &i.picture.cast()?, v3(0., 0.), t.time.travel, t.animate)? }
-        i.state = Some((run, active));
+        if i.state == Some(mark) { return Ok(()) }
+        // It has started, or was looked at, so it stops hopping.
+        if matches!(i.state, Some(Mark::None | Mark::Waiting)) && t.animate {
+            slide(&g.comp, &i.picture.cast()?, v3(0., 0.), t.time.travel, true)?;
+            settle(&g.comp, &i.picture.cast()?, 1., t.springs.release)?;
+        }
+        i.state = Some(mark);
+        // Width tells them apart as well as colour does.
+        let (colour, wide) = match mark { Mark::Active => (t.accent, t.mark[0]), Mark::Waiting => (t.alert, t.mark[3]), _ => (t.text2, t.mark[2]) };
         let fill = g.comp.CreateSpriteVisual()?;
         fill.SetRelativeSizeAdjustment(v2(1., 1.))?;
-        fill.SetBrush(&g.solid(if active { t.accent } else { t.text2 })?)?;
+        fill.SetBrush(&g.solid(colour)?)?;
         i.mark.Children()?.RemoveAll()?;
         i.mark.Children()?.InsertAtTop(&fill)?;
-        spring(&g.comp, &i.mark_props, "w", if active { t.mark[0] } else { t.mark[2] } * s, t.time.spring, t.animate)?;
-        fade(&g.comp, &i.mark.cast()?, if run { 1. } else { 0. }, 150)
+        spring(&g.comp, &i.mark_props, "w", wide * s, t.springs.mark, t.animate)?;
+        fade(&g.comp, &i.mark.cast()?, if mark == Mark::None { 0. } else { 1. }, 150)
     }
 
     /// Sets the pointer position along the dock, or None once it has left.
@@ -212,7 +224,7 @@ impl Visuals {
         if let Some(x) = at { self.p.InsertScalar(h!("p"), x)? }
         if self.magnified != at.is_some() {
             self.magnified = at.is_some();
-            spring(&g.comp, &self.p, "h", if self.magnified { 1. } else { 0. }, t.time.spring, t.animate)?;
+            spring(&g.comp, &self.p, "h", if self.magnified { 1. } else { 0. }, t.springs.follow, t.animate)?;
         }
         Ok(())
     }
@@ -228,7 +240,7 @@ impl Visuals {
 
     /// Eases an icon's resting place to `at`.
     pub fn nudge(&self, g: &Gfx, t: &Theme, key: &str, at: f32) -> Result<()> {
-        self.icons.get(key).map_or(Ok(()), |i| spring(&g.comp, &i.root.Properties()?, "c", at, t.time.spring, t.animate))
+        self.icons.get(key).map_or(Ok(()), |i| spring(&g.comp, &i.root.Properties()?, "c", at, t.springs.place, t.animate))
     }
 
     /// An icon gives way a little while it is pressed.
@@ -236,24 +248,33 @@ impl Visuals {
         let Some(i) = self.icons.get(key).filter(|_| t.animate) else { return Ok(()) };
         let half = self.metrics.icon * ROOM / 2.;
         i.picture.SetCenterPoint(v3(half, half))?;
+        // It springs back when let go.
+        if !down { return settle(&g.comp, &i.picture.cast()?, PRESSED, t.springs.release) }
         let a = g.comp.CreateVector3KeyFrameAnimation()?;
-        let to = if down { 0.92 } else { 1. };
-        a.InsertKeyFrame(1., platform::Vector3 { X: to, Y: to, Z: 1. })?;
+        a.InsertKeyFrame(1., platform::Vector3 { X: PRESSED, Y: PRESSED, Z: 1. })?;
         a.SetDuration(ms(t.time.quick))?;
         i.picture.StartAnimation(h!("Scale"), &a)
     }
 
-    pub fn bounce(&self, g: &Gfx, t: &Theme, key: &str) -> Result<()> {
+    /// An icon crouches, jumps, stretches on the way and lands softly. `times` must be small: nothing may hop for good.
+    pub fn hop(&self, g: &Gfx, t: &Theme, key: &str, times: i32) -> Result<()> {
         let Some(i) = self.icons.get(key).filter(|_| t.animate) else { return Ok(()) };
-        let up = 14. * self.scale;
-        let to = match self.edge { Edge::Bottom => v3(0., -up), Edge::Left => v3(up, 0.), Edge::Right => v3(-up, 0.) };
-        let a = g.comp.CreateVector3KeyFrameAnimation()?;
+        let up = |part: f32| { let d = 15. * self.scale * part; match self.edge { Edge::Bottom => v3(0., -d), Edge::Left => v3(d, 0.), Edge::Right => v3(-d, 0.) } };
+        // Along the dock, and away from the screen edge.
+        let shape = |along: f32, away: f32| if self.edge == Edge::Bottom { platform::Vector3 { X: along, Y: away, Z: 1. } } else { platform::Vector3 { X: away, Y: along, Z: 1. } };
+        let (d, foot) = (self.metrics.icon * ROOM, self.anchor_in((1. - 1. / ROOM) / 2.));
+        i.picture.SetCenterPoint(v3(d * foot.X, d * foot.Y))?;
         let ease = |x1, y1, x2, y2| g.comp.CreateCubicBezierEasingFunction(v2(x1, y1), v2(x2, y2));
-        a.InsertKeyFrameWithEasingFunction(0.45, to, &ease(0.2, 0.6, 0.4, 1.)?)?;
-        a.InsertKeyFrameWithEasingFunction(1., v3(0., 0.), &ease(0.6, 0., 0.8, 0.4)?)?;
-        a.SetDuration(ms(520))?;
-        a.SetIterationCount(3)?;
-        i.picture.StartAnimation(h!("Offset"), &a)
+        let (rise, fall, soft) = (ease(0.2, 0.6, 0.4, 1.)?, ease(0.6, 0., 0.8, 0.4)?, ease(0.4, 0., 0.6, 1.)?);
+        let (at, scale) = (g.comp.CreateVector3KeyFrameAnimation()?, g.comp.CreateVector3KeyFrameAnimation()?);
+        for (when, to, how) in [(0., 0., &soft), (0.12, 0., &soft), (0.4, 1., &rise), (0.68, 0., &fall), (0.82, 0.16, &rise), (0.94, 0., &fall), (1., 0., &soft)] { at.InsertKeyFrameWithEasingFunction(when, up(to), how)? }
+        for (when, along, away) in [(0., 1., 1.), (0.12, 1.07, 0.9), (0.28, 0.95, 1.06), (0.45, 1., 1.), (0.68, 1., 1.), (0.75, 1.07, 0.91), (0.88, 0.99, 1.02), (1., 1., 1.)] { scale.InsertKeyFrameWithEasingFunction(when, shape(along, away), &soft)? }
+        for (a, name) in [(at, h!("Offset")), (scale, h!("Scale"))] {
+            a.SetDuration(ms(640))?;
+            a.SetIterationCount(times)?;
+            i.picture.StartAnimation(name, &a)?;
+        }
+        Ok(())
     }
 
     pub fn icon(&self, key: &str) -> Option<CompositionBrush> { self.icons.get(key).and_then(|i| i.picture.Brush().ok()) }
@@ -291,10 +312,10 @@ impl Visuals {
         self.ring.SetIsVisible(true)
     }
 
-    /// Slides the dock past the screen edge, or back.
-    pub fn tuck(&self, g: &Gfx, t: &Theme, away: bool, animate: bool) -> Result<()> {
-        let d = if away { self.metrics.thickness() + 34. * self.scale } else { 0. };
+    /// Slides the dock past the screen edge, or to `up` pixels from its usual place.
+    pub fn tuck(&self, g: &Gfx, t: &Theme, away: bool, up: i32, time: u32, animate: bool) -> Result<()> {
+        let d = if away { self.metrics.thickness() + 34. * self.scale } else { -up as f32 };
         let to = match self.edge { Edge::Bottom => v3(0., d), Edge::Left => v3(-d, 0.), Edge::Right => v3(d, 0.) };
-        slide(&g.comp, &self.body.cast()?, to, t.time.travel, animate && t.animate)
+        slide(&g.comp, &self.body.cast()?, to, time, animate && t.animate)
     }
 }

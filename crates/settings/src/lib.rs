@@ -37,6 +37,7 @@ pub enum Request {
     Settings(Settings),
     Startup(bool),
     StartupApps,
+    TaskbarPage,
     /// Free our shortcuts while a new one is being chosen, or take them again.
     Recording(bool),
     Forget,
@@ -379,6 +380,7 @@ impl Window {
             Act::Startup => { let on = self.startup == Some(Startup::On); self.startup = None; self.out.push(Request::Startup(!on)) }
             Act::Normal => self.out.push(Request::Normal),
             Act::StartupApps => self.out.push(Request::StartupApps),
+            Act::TaskbarPage => self.out.push(Request::TaskbarPage),
             Act::Forget => self.out.push(Request::Forget),
             Act::Setup => { self.step = Some(0); self.focus = 0; self.scroll = 0. }
             Act::Exit => self.out.push(Request::Exit),

@@ -20,10 +20,12 @@ pub fn front() -> Option<(Handle, bool)> {
         let h = GetForegroundWindow();
         if h.is_invalid() || (is_ours(h.0 as _) && !is_app_window(h)) { return None }
         if h == GetShellWindow() || ["Progman", "WorkerW"].contains(&class(h).as_str()) { return Some((h.0 as _, true)) }
-        // A dialog belongs to the window that opened it.
-        [GetAncestor(h, GA_ROOTOWNER), h].into_iter().find(|h| is_app_window(*h)).map(|h| (h.0 as _, false))
+        owner(h).map(|h| (h.0 as _, false))
     }
 }
+/// The window Alt+Tab would show for this one, as a dialog belongs to the window that opened it.
+fn owner(h: HWND) -> Option<HWND> { [unsafe { GetAncestor(h, GA_ROOTOWNER) }, h].into_iter().find(|h| is_app_window(*h)) }
+pub(crate) fn main_window(h: Handle) -> Handle { owner(hwnd(h)).map_or(h, |o| o.0 as _) }
 pub fn minimized(h: Handle) -> bool { unsafe { IsIconic(hwnd(h)).as_bool() } }
 pub fn is_ours(h: Handle) -> bool {
     let mut pid = 0;

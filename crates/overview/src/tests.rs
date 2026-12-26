@@ -142,7 +142,7 @@ fn leaks_nothing() {
 #[test]
 fn titles_are_readable_over_any_wallpaper() {
     for dark in [false, true] {
-        let sys = platform::theme::System { dark, accent: [0, 120, 212], transparency: true, animations: true, energy_saver: false, contrast: None };
+        let sys = platform::theme::System { dark, accent: [0, 120, 212], transparency: true, animations: true, energy_saver: false, contrast: None, wall: None };
         let t = Theme::new(&sys, &Default::default());
         let over = |top: [f32; 4], under: [f32; 4]| { let m = |i: usize| top[i] * top[3] + under[i] * (1. - top[3]); [m(0), m(1), m(2), 1.] };
         for wall in 0..8 {

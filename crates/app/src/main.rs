@@ -28,7 +28,7 @@ use platform::{Event, Rect, Result, WinId, clipboard, crash, gfx::Gfx, notice};
 use serde::{Deserialize, Serialize};
 use platform::wallpaper::{self, Ask, Wall};
 use settings::{Known, Page, Start};
-use shell_core::{apps::{App, Handle}, licence::Stand, product, runs::Runs, search::History, settings::Settings, shortcut::Shortcut, store};
+use shell_core::{apps::{App, Handle}, licence::Stand, product, runs::Runs, search::History, settings::{Settings, WALL_ACCENT}, shortcut::Shortcut, store};
 use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
 use ui::Theme;
 
@@ -44,12 +44,18 @@ const LICENCES: &str = include_str!("../licences.txt");
 /// Written at a crash, and renamed once the user was told about it.
 const CRASHED: &str = "crash.txt";
 const LAST_CRASH: &str = "last-crash.txt";
+const WALL_COLOUR: &str = "wallpaper-colour.toml";
 /// Whether the user wants crash reports. The crash may happen on any thread.
 static REPORTS: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Pins { pins: Vec<App>, chosen: bool }
+
+/// The wallpaper's main colour when last seen, so starting doesn't show another one first.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct WallColour { colour: Option<platform::theme::Rgb> }
 
 /// The last list of installed apps, because Windows can take ten seconds to make one.
 #[derive(Default, Serialize, Deserialize)]
@@ -157,6 +163,8 @@ struct Shell<'a> {
     safe: bool,
     /// A slideshow or something else that we couldn't put back is on the desktop.
     fixed_wall: bool,
+    /// Windows shows its hidden taskbar while an app flashes, when last seen.
+    flashes: bool,
     /// The page our notification is about.
     about: Page,
     note: &'a dyn Fn(&str),
@@ -210,7 +218,7 @@ impl Shell<'_> {
     }
     fn known(&self) -> Known {
         let report = self.set.crash_reports.then(|| std::fs::read_to_string(self.dir.join(LAST_CRASH)).ok()).flatten();
-        Known { safe: self.safe, aside: !taskbar::at_bottom(), problem: self.problem.clone(), licence: self.licence.view(), report, wall: self.fixed_wall.then_some("Your wallpaper changes by itself, so we couldn't put it back. Choose a picture in Windows first") }
+        Known { safe: self.safe, aside: !taskbar::at_bottom(), flashes: self.flashes, problem: self.problem.clone(), licence: self.licence.view(), report, wall: self.fixed_wall.then_some("Your wallpaper changes by itself, so we couldn't put it back. Choose a picture in Windows first") }
     }
     /// The parts that can wait until the dock and bar are visible.
     fn finish(&mut self) -> Result<()> {
@@ -233,6 +241,8 @@ impl Shell<'_> {
         let on = self.set.wallpaper && !self.locked && !self.safe;
         Ask { dir: self.dir.clone(), files: ui::look::TIDE.wall, dark: on.then(|| Theme::new(&self.system, &self.set).dark) }
     }
+    /// Finds the wallpaper's main colour, but only while the accent is taken from it.
+    fn ask_colour(&self) { if self.set.accent.as_deref() == Some(WALL_ACCENT) && !self.locked && !self.safe { self.worker.send(Job::WallColour) } }
     /// Closes everything when the trial is over, and brings it back once there is a licence.
     fn follow_licence(&mut self) -> Result<()> {
         if let Some(ms) = self.licence.next() { timer(self.control, TIMER_TRIAL, ms) }
@@ -304,9 +314,9 @@ impl Shell<'_> {
         if let Some(d) = &mut self.dock { d.reserve() }
     }
     /// Opens the Control Center below the bar, or closes it.
-    fn toggle_panel(&mut self, monitor: Monitor, keyboard: bool, back: Handle) {
+    fn toggle_panel(&mut self, monitor: Monitor, keyboard: bool, back: Handle, from: Option<i32>) {
         let top = if self.bar.is_some() { bar::BELOW } else { 8. };
-        if let Some(p) = &mut self.panel { let r = p.toggle(Place { monitor, top, keyboard, back }); self.check("control center", r) }
+        if let Some(p) = &mut self.panel { let r = p.toggle(Place { monitor, top, keyboard, back, from }); self.check("control center", r) }
     }
     /// Shows all open windows, or goes back to the one in front.
     fn toggle_overview(&mut self, keyboard: bool) {
@@ -361,7 +371,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     step("settings read");
     let g = Rc::new(Gfx::new()?);
     step("graphics ready");
-    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), control: session.id(), system: look(), screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, window: None, dir: dir.into(), problem: String::new(), taskbar: taskbar.clone(), licence, locked, safe, low: taskbar::at_bottom(), fixed_wall: false, about: Page::Licence, note };
+    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), control: session.id(), system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, window: None, dir: dir.into(), problem: String::new(), taskbar: taskbar.clone(), licence, locked, safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), about: Page::Licence, note };
     s.build()?;
     step("on screen");
     let _windows = Watcher::new();
@@ -400,7 +410,16 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 if *w != Wall::Fine && s.set.wallpaper { s.set.wallpaper = false; s.save("settings.toml", &s.set) }
                 let r = s.refresh();
                 s.check("settings", r);
+                // Ours may be there now, or theirs again.
+                s.ask_colour();
             }
+            Event::WallColour(c) => if *c != s.system.wall {
+                s.system.wall = *c;
+                s.save(WALL_COLOUR, &WallColour { colour: *c });
+                rebuild = s.set.accent.as_deref() == Some(WALL_ACCENT);
+            },
+            // The user may come back from the Windows page that our settings sent them to.
+            Event::Foreground => if s.window.is_some() && std::mem::replace(&mut s.flashes, taskbar::shows_flashing()) != s.flashes { let r = s.refresh(); s.check("settings", r) },
             Event::ShowSettings => { let r = s.open(Start::Page(Page::General)); s.check("settings", r) }
             Event::Notice => { let r = s.open(Start::Page(s.about)); s.check("settings", r) }
             Event::Licence(what, reply) => { s.licence.answer(*what, reply); let r = s.follow_licence(); s.check("licence", r) }
@@ -409,7 +428,9 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             // The taskbar may have moved, or shown or hidden itself for good.
             Event::Theme | Event::Displays | Event::WorkAreaChanged { .. } => timer(session.id(), TIMER_REBUILD, 250),
             Event::Timer(TIMER_REBUILD) => {
-                let (now, seen) = (look(), monitors());
+                let (now, seen) = (platform::theme::System { wall: s.system.wall, ..look() }, monitors());
+                // A new wallpaper is announced the same way as a new colour.
+                s.ask_colour();
                 let moved = seen.len() != s.screens.len() || seen.iter().zip(&s.screens).any(|(a, b)| !a.same(b));
                 rebuild = now != s.system || moved;
                 let low = taskbar::at_bottom();
@@ -422,7 +443,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 taskbar.borrow_mut().hide(s.set.hide_taskbar && !s.locked && !s.safe);
                 s.reserve();
             }
-            Event::Hotkey(control_center::HOTKEY) => if let Some(m) = s.screens.first().copied() { s.toggle_panel(m, true, platform::apps::front().map_or(0, |f| f.0)) },
+            Event::Hotkey(control_center::HOTKEY) => if let Some(m) = s.screens.first().copied() { s.toggle_panel(m, true, platform::apps::front().map_or(0, |f| f.0), None) },
             _ => {}
         }
         if let Some(p) = &mut s.panel { let done = p.handle(&e); s.check("control center", done) }
@@ -444,7 +465,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     bar::Request::OpenSettings => show = true,
                     bar::Request::OpenLauncher => search = true,
                     bar::Request::OpenOverview => all = Some(false),
-                    bar::Request::ControlCenter { monitor, keyboard, back } => panel = Some((monitor, keyboard, back)),
+                    bar::Request::ControlCenter { monitor, keyboard, back, from } => panel = Some((monitor, keyboard, back, from)),
                 }
             }
             s.check("bar", done);
@@ -462,7 +483,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             }
             s.check("dock", done);
         }
-        if let Some((monitor, keyboard, back)) = panel { s.toggle_panel(monitor, keyboard, back) }
+        if let Some((monitor, keyboard, back, from)) = panel { s.toggle_panel(monitor, keyboard, back, Some(from)) }
         if let Some(keyboard) = all {
             let began = std::time::Instant::now();
             s.toggle_overview(keyboard);
@@ -485,6 +506,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     settings::Request::Settings(n) => wanted = Some(n),
                     settings::Request::Startup(on) => s.worker.send(Job::Startup(Some(on), testing())),
                     settings::Request::StartupApps => s.worker.send(Job::Open("ms-settings:startupapps".into())),
+                    settings::Request::TaskbarPage => s.worker.send(Job::Open("ms-settings:taskbar".into())),
                     // All of ours are let go, or pressing one would do its job instead of being recorded.
                     settings::Request::Recording(true) => { drop_hotkey(launcher::HOTKEY); for (id, _) in FIXED { drop_hotkey(id) } }
                     settings::Request::Recording(false) => { if !s.safe { fixed_shortcuts(); } s.take_shortcut(None) }
@@ -528,6 +550,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             if (old.launcher.enabled, &old.launcher.shortcut) != (s.set.launcher.enabled, &s.set.launcher.shortcut) { s.take_shortcut(Some(&old.launcher.shortcut)) }
             rebuild = true;
             s.save("settings.toml", &s.set);
+            if old.accent != s.set.accent { s.ask_colour() }
             if (old.wallpaper, old.mode) != (s.set.wallpaper, s.set.mode) && (old.wallpaper || s.set.wallpaper) { s.worker.send(Job::Wallpaper(Some(s.wallpaper()))) }
             REPORTS.store(s.set.crash_reports, Ordering::Relaxed);
             // Whoever turns reports off doesn't want the old one kept either.

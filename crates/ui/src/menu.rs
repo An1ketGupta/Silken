@@ -1,4 +1,4 @@
-use crate::{Glass, Theme, glass::ROOM, motion::{appear, v2, v3}, paint::picked};
+use crate::{Glass, Sheet, Theme, glass::ROOM, motion::{v2, v3}, paint::picked};
 use platform::access::{Access, Control, Role};
 use platform::comp::*;
 use platform::gfx::{Align, Font, Gfx, Scene};
@@ -24,6 +24,7 @@ pub enum From { Below, Above, RightOf, LeftOf }
 pub struct Menu<A> {
     surface: Surface,
     _scene: Scene,
+    _sheet: Sheet,
     highlight: SpriteVisual,
     access: Access,
     rows: Vec<Row<A>>,
@@ -67,9 +68,11 @@ impl<A: Clone> Menu<A> {
         let surface = Surface::new(Kind::Popup, title)?;
         let access = Access::new(&surface);
         let scene = g.scene(&surface)?;
-        let glass = Glass::new(g, theme, theme.radius.medium * s, s)?;
-        glass.place(EDGE * s, EDGE * s, w, h)?;
-        scene.root.Children()?.InsertAtTop(&glass.root)?;
+        let radius = theme.radius.medium * s;
+        let sheet = Sheet::new(g, Glass::new(g, theme, radius, s)?, radius)?;
+        sheet.place(g, [EDGE * s, EDGE * s, w, h])?;
+        scene.root.Children()?.InsertAtTop(&sheet.glass.root)?;
+        let on = sheet.on.Children()?;
         let labels = g.comp.CreateSpriteVisual()?;
         labels.SetSize(v2(w, h))?;
         labels.SetBrush(&g.draw(w, h, |c| {
@@ -88,9 +91,9 @@ impl<A: Clone> Menu<A> {
         highlight.SetSize(v2(w - 2. * PAD * s, ROW * s))?;
         highlight.SetIsVisible(false)?;
         // In high contrast the highlight is solid, so it goes on top and brings its own text.
-        if theme.contrast { glass.root.Children()?.InsertAtTop(&labels)? }
-        glass.root.Children()?.InsertAtTop(&highlight)?;
-        if !theme.contrast { glass.root.Children()?.InsertAtTop(&labels)? }
+        if theme.contrast { on.InsertAtTop(&labels)? }
+        on.InsertAtTop(&highlight)?;
+        if !theme.contrast { on.InsertAtTop(&labels)? }
 
         let (wi, hi, e) = (w as i32, h as i32, (EDGE * s) as i32);
         let (left, top) = match from {
@@ -99,11 +102,10 @@ impl<A: Clone> Menu<A> {
         let left = left.clamp(bounds.left + 8, (bounds.right - wi - 8).max(bounds.left + 8));
         let top = top.clamp(bounds.top + 8, (bounds.bottom - hi - 8).max(bounds.top + 8));
         surface.place(Rect::new(left - e, top - e, left + wi + e, top + hi + e));
-        let mut me = Self { surface, _scene: scene, highlight, access, rows, tops, size: (w, h), scale, selected: None, pointer: Pointer::default(), theme: theme.clone(), pressed: false };
+        let mut me = Self { surface, _scene: scene, _sheet: sheet, highlight, access, rows, tops, size: (w, h), scale, selected: None, pointer: Pointer::default(), theme: theme.clone(), pressed: false };
         if keyboard { me.step(g, 1)? } else { me.tell(title) }
         // It grows out of the place it was opened from.
-        let from = ((x - left + e) as f32, (y - top + e) as f32);
-        appear(&g.comp, &platform::Interface::cast(&me._scene.root)?, from, theme)?;
+        me._sheet.grow(g, theme, ((x - left + e) as f32, (y - top + e) as f32))?;
         Ok(me)
     }
 

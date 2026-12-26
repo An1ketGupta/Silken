@@ -55,6 +55,8 @@ Everything after 1.0 is a free update for people who bought it.
 | D9 | Show the Recycle Bin, and open it on click | Should |
 | D10 | Open a file by dropping it on an app icon | Should |
 | D11 | Show live window previews on hover | Should |
+| D12 | Show which app wants attention, also while the dock hides itself | Should |
+| D13 | At the bottom, move up while a hidden Windows taskbar shows itself, and back afterwards | Should |
 
 ### Top bar
 
@@ -92,6 +94,7 @@ Everything after 1.0 is a free update for people who bought it.
 | S5 | Restore the taskbar's original state on exit | Must |
 | S6 | Enter, view and deactivate a licence | Must |
 | S7 | Turn on crash reports; off by default | Must |
+| S8 | Take the accent colour and a little of the glass from the wallpaper, as a choice | Should |
 
 ### Control Center, overview and preview
 

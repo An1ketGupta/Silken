@@ -6,6 +6,7 @@ use std::cell::Cell;
 use std::sync::{Mutex, OnceLock, atomic::{AtomicU32, Ordering}, mpsc::{Sender, channel}};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::Registry::*;
 use windows::Win32::UI::{Accessibility::*, HiDpi::*, Shell::*, WindowsAndMessaging::*};
 use windows::core::{BOOL, w};
 
@@ -25,13 +26,16 @@ fn taskbars() -> Vec<Rect> {
     // Asked for, as the window itself may still be on its way there.
     let mut d = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, ..Default::default() };
     let mut all = if unsafe { SHAppBarMessage(ABM_GETTASKBARPOS, &mut d) } != 0 { vec![from(d.rc)] } else { vec![] };
-    let mut last = None;
-    while let Ok(h) = unsafe { FindWindowExW(None, last, w!("Shell_SecondaryTrayWnd"), None) } {
+    for h in others() {
         let mut r = RECT::default();
         if unsafe { IsWindowVisible(h).as_bool() && GetWindowRect(h, &mut r).is_ok() } { all.push(from(r)) }
-        last = Some(h);
     }
     all
+}
+/// The taskbars of the other monitors.
+fn others() -> impl Iterator<Item = HWND> {
+    let next = |last| unsafe { FindWindowExW(None, last, w!("Shell_SecondaryTrayWnd"), None) }.ok();
+    std::iter::successors(next(None), move |h| next(Some(*h)))
 }
 
 pub fn monitors() -> Vec<Monitor> {
@@ -75,6 +79,23 @@ pub mod taskbar {
     pub fn at_bottom() -> bool {
         let mut d = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, ..Default::default() };
         unsafe { SHAppBarMessage(ABM_GETTASKBARPOS, &mut d) == 0 || d.uEdge == ABE_BOTTOM }
+    }
+    /// Whether Windows brings a hidden taskbar up while an app flashes. There is no supported way to change this,
+    /// or to ask: this is where Windows keeps the user's choice. If that ever moves, we take it for the usual one.
+    pub fn shows_flashing() -> bool {
+        let (mut on, mut size) = (1u32, 4u32);
+        let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"), w!("TaskbarFlashing"), RRF_RT_REG_DWORD, None, Some(&mut on as *mut _ as _), Some(&mut size)) };
+        r != ERROR_SUCCESS || on != 0
+    }
+    /// How much of a taskbar is on the screen at the bottom of `r`, and its height. Nothing if there is none at the bottom.
+    pub fn at(r: Rect) -> Option<(i32, i32)> {
+        let main = unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.ok();
+        main.into_iter().chain(others()).find_map(|h| {
+            let mut b = RECT::default();
+            if unsafe { !IsWindowVisible(h).as_bool() || GetWindowRect(h, &mut b).is_err() } { return None }
+            let here = b.left < r.right && b.right > r.left && b.top > r.top + r.height() / 2 && b.top <= r.bottom && b.bottom >= r.bottom;
+            here.then_some((r.bottom - b.top, b.bottom - b.top))
+        })
     }
     pub fn set_auto_hide(on: bool) {
         if on == auto_hides() { return }
@@ -195,3 +216,24 @@ impl Moves {
 }
 impl Default for Moves { fn default() -> Self { Self::new() } }
 impl Drop for Moves { fn drop(&mut self) { self.stop() } }
+
+/// Tells when the Windows taskbar slides in or out, as [`Event::TaskbarMoved`]. Windows moves it in about eight steps.
+pub struct Slides(HWINEVENTHOOK);
+impl Slides {
+    /// None while Explorer isn't running. Make a new one when it is back.
+    pub fn new() -> Option<Self> {
+        extern "system" fn moved(_: HWINEVENTHOOK, _: u32, h: HWND, object: i32, child: i32, _: u32, _: u32) {
+            if object != OBJID_WINDOW.0 || child != 0 { return }
+            let mut name = [0; 32];
+            let n = unsafe { GetClassNameW(h, &mut name) } as usize;
+            if ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"].iter().any(|c| c.encode_utf16().eq(name[..n].iter().copied())) { post(Event::TaskbarMoved) }
+        }
+        unsafe {
+            let mut pid = 0;
+            let thread = GetWindowThreadProcessId(FindWindowW(w!("Shell_TrayWnd"), None).ok()?, Some(&mut pid));
+            let hook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(moved), pid, thread, WINEVENT_OUTOFCONTEXT);
+            (thread != 0 && !hook.is_invalid()).then_some(Self(hook))
+        }
+    }
+}
+impl Drop for Slides { fn drop(&mut self) { unsafe { let _ = UnhookWinEvent(self.0); } } }

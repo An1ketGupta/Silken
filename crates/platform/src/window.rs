@@ -11,10 +11,14 @@ use windows::core::*;
 pub(crate) const APPBAR: u32 = WM_APP + 1;
 pub(crate) const NOTICE: u32 = WM_APP + 2;
 const CLASS: PCWSTR = w!("ShellLayer.Surface");
-const CONTROL: PCWSTR = w!("ShellLayer.Control");
+/// The name by which copies find each other. Test builds can have another with `SHELL_COPY`, so that tests with hidden
+/// windows also run while the user's copy does.
+fn ours(name: &str) -> HSTRING { match std::env::var("SHELL_COPY") { Ok(c) if cfg!(debug_assertions) => format!("{name}.{c}"), _ => name.into() }.into() }
+const CONTROL: &str = "ShellLayer.Control";
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static QUIT: AtomicU32 = AtomicU32::new(0);
 static SETTINGS: AtomicU32 = AtomicU32::new(0);
+static SHELL: AtomicU32 = AtomicU32::new(0);
 thread_local!(static ON_END: RefCell<Option<Box<dyn FnMut()>>> = const { RefCell::new(None) });
 // The first half of a character that arrives in two messages, such as an emoji.
 thread_local!(static HALF: Cell<u16> = const { Cell::new(0) });
@@ -27,7 +31,7 @@ pub fn start() -> Result<Option<Session>> {
     unsafe {
         QUIT.store(RegisterWindowMessageW(w!("ShellLayer.Quit")), Ordering::Relaxed);
         SETTINGS.store(RegisterWindowMessageW(w!("ShellLayer.Settings")), Ordering::Relaxed);
-        let lock = windows::Win32::System::Threading::CreateMutexW(None, true, w!("Local\\ShellLayer.Running"))?;
+        let lock = windows::Win32::System::Threading::CreateMutexW(None, true, &ours("Local\\ShellLayer.Running"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS { return Ok(None) }
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)?;
         attach();
@@ -36,14 +40,18 @@ pub fn start() -> Result<Option<Session>> {
         let queue = CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_NONE })?;
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
         let hi = GetModuleHandleW(None)?.into();
-        let procs: [(PCWSTR, WNDPROC); 2] = [(CLASS, Some(surface)), (CONTROL, Some(control))];
+        let name = ours(CONTROL);
+        let procs: [(PCWSTR, WNDPROC); 2] = [(CLASS, Some(surface)), (PCWSTR(name.as_ptr()), Some(control))];
         for (class, f) in procs {
             RegisterClassW(&WNDCLASSW { lpfnWndProc: f, hInstance: hi, lpszClassName: class, hCursor: LoadCursorW(None, IDC_ARROW)?, hIcon: crate::notice::icon(), ..Default::default() });
         }
         // A real, never-shown top-level window: message-only windows don't receive broadcasts.
-        let control = CreateWindowExW(WS_EX_TOOLWINDOW, CONTROL, &HSTRING::from(shell_core::product::NAME), WS_POPUP, 0, 0, 0, 0, None, None, Some(hi), None)?;
+        let control = CreateWindowExW(WS_EX_TOOLWINDOW, &name, &HSTRING::from(shell_core::product::NAME), WS_POPUP, 0, 0, 0, 0, None, None, Some(hi), None)?;
         // Windows ends this with the window.
         let _ = RegisterPowerSettingNotification(control.into(), &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
+        // Tells which windows flash. Without it, the dock only misses that. Windows ends this one, too.
+        SHELL.store(RegisterWindowMessageW(w!("SHELLHOOK")), Ordering::Relaxed);
+        let _ = RegisterShellHookWindow(control);
         Ok(Some(Session { _queue: queue, control, _lock: lock }))
     }
 }
@@ -62,7 +70,7 @@ fn tell(what: PCWSTR) -> bool {
         let m = RegisterWindowMessageW(what);
         // We were just started by the user, so we may pass on the right to come to the front.
         let _ = AllowSetForegroundWindow(ASFW_ANY);
-        FindWindowW(CONTROL, None).is_ok_and(|h| PostMessageW(Some(h), m, WPARAM(0), LPARAM(0)).is_ok())
+        FindWindowW(&ours(CONTROL), None).is_ok_and(|h| PostMessageW(Some(h), m, WPARAM(0), LPARAM(0)).is_ok())
     }
 }
 
@@ -83,6 +91,8 @@ extern "system" fn control(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         WM_ENDSESSION if w.0 != 0 => ON_END.with(|o| if let Some(f) = o.borrow_mut().as_mut() { f() }),
         NOTICE => crate::notice::heard(h, l.0 as u32),
         WM_TIMER => { unsafe { let _ = KillTimer(Some(h), w.0); } post(Event::Timer(w.0)) }
+        // Without the high bit it is a new title or the dark half of a blink.
+        _ if m == SHELL.load(Ordering::Relaxed) => if w.0 as u32 == HSHELL_REDRAW | HSHELL_HIGHBIT { post(Event::Attention(crate::apps::main_window(l.0))) },
         _ if m == TASKBAR_CREATED.load(Ordering::Relaxed) => { crate::shell::ask_again(); post(Event::ExplorerRestarted) }
         _ if m == SETTINGS.load(Ordering::Relaxed) => post(Event::ShowSettings),
         _ if m == QUIT.load(Ordering::Relaxed) => post(Event::Quit),
@@ -270,3 +280,52 @@ pub fn hotkey(id: i32, s: Shortcut) -> bool {
     unsafe { RegisterHotKey(None, id, m, s.key as u32).is_ok() }
 }
 pub fn drop_hotkey(id: i32) { unsafe { let _ = UnregisterHotKey(None, id); } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::events::{run, take};
+
+    /// Shows a small window for a moment, without the focus. cargo test -p platform flashing -- --ignored
+    #[test]
+    #[ignore = "shows a window for a second"]
+    fn a_flashing_window_is_reported_and_a_new_title_is_not() {
+        let Some(session) = start().unwrap() else { panic!("another copy is running: set SHELL_COPY") };
+        let win = Surface::new(Kind::Window, "Flash test").unwrap();
+        win.place_inside(Rect::new(80, 220, 320, 300), 1.);
+        win.show(true);
+        let wait = |ms| { timer(session.id(), 99, ms); let mut seen = vec![]; run(|e| match e { Event::Timer(99) => false, Event::Attention(h) => { seen.push(h); true } _ => true }); seen };
+        wait(300);
+        unsafe { let _ = SetWindowTextW(win.h, w!("Another title")); }
+        assert!(!wait(300).contains(&win.id()), "a new title counted as flashing");
+        let f = FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd: win.h, dwFlags: FLASHW_TRAY, uCount: 1, dwTimeout: 0 };
+        unsafe { let _ = FlashWindowEx(&f); }
+        assert!(wait(700).contains(&win.id()), "flashing was not reported");
+        while take().is_some() {}
+    }
+
+    /// Flashes a small window, so that Windows brings its hidden taskbar up. cargo test -p platform sliding -- --ignored
+    #[test]
+    #[ignore = "shows a window and the taskbar for a few seconds"]
+    fn a_sliding_taskbar_is_reported() {
+        use crate::shell::{Slides, monitors, taskbar};
+        if !taskbar::auto_hides() || !taskbar::at_bottom() || !taskbar::shows_flashing() { println!("skipped: this taskbar doesn't slide in"); return }
+        let Some(session) = start().unwrap() else { panic!("another copy is running: set SHELL_COPY") };
+        let screen = monitors()[0].free;
+        assert!(taskbar::at(screen).unwrap().0 <= 4, "the taskbar is already there");
+        let _slides = Slides::new().unwrap();
+        let win = Surface::new(Kind::Window, "Taskbar test").unwrap();
+        win.place_inside(Rect::new(80, 220, 320, 300), 1.);
+        win.show(true);
+        let f = FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd: win.h, dwFlags: FLASHW_TRAY, uCount: 1, dwTimeout: 0 };
+        unsafe { let _ = FlashWindowEx(&f); }
+        // Windows sometimes takes a second before it starts.
+        timer(session.id(), 99, 4000);
+        let (mut steps, begun) = (vec![], std::time::Instant::now());
+        let there = |s: &[(u128, i32, i32)]| s.last().is_some_and(|(_, now, high)| now >= high);
+        run(|e| match e { Event::Timer(99) => false, Event::TaskbarMoved => { steps.extend(taskbar::at(screen).map(|(now, high)| (begun.elapsed().as_millis(), now, high))); !there(&steps) } _ => true });
+        println!("milliseconds, pixels on the screen, height: {steps:?}");
+        assert!(there(&steps), "the taskbar never arrived");
+        while take().is_some() {}
+    }
+}

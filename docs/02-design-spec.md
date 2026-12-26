@@ -7,12 +7,12 @@ The [interactive mockup](../mockup/index.html) shows this design in a browser. T
 1. **Calm by default.** Nothing moves unless the user does something.
 2. **One material, one motion.** Every piece shares the same glass, corners, spacing and springs.
 3. **Inspired by macOS, not copied.** We take the ideas of polish and consistency. Icons, colours, sounds, names and layouts are our own.
-4. **Native to Windows.** Use Windows fonts and accessibility settings. The accent colour is the theme's own, and Settings offers the Windows one.
+4. **Native to Windows.** Use Windows fonts and accessibility settings. The accent colour is the theme's own, and Settings offers the Windows one and the wallpaper's.
 
 ## Our own identity
 
 - **Floating pieces:** the top bar is a set of rounded groups (left, centre, right), not a full-width strip.
-- **Accent glow:** a running app is marked with a short accent-coloured pill, which widens for the active app.
+- **Accent glow:** a running app is marked with a short accent-coloured pill, which widens for the active app. The widest one, in amber, is an app that wants attention.
 - **Launcher that grows:** it opens as a single search line and expands only when there are results.
 
 ## Tokens
@@ -46,9 +46,14 @@ These belong to **Tide**, the theme of version 1.0. A theme is only values, in `
 | Primary text | `#15181D` | `#F4F5F7` |
 | Secondary text | `#474E5B` | `#BCC1CB` |
 | Accent | `#0B7A75` | `#63D4C8` |
+| Wants attention | `#A84800` | `#FFB454` |
 | Selected row | 16% accent, with a small marker | 24% accent, with a small marker |
 
-The user can choose the Windows accent or one of eight colours instead. Each is made lighter or darker until it stands out from the panel by 4.5:1.
+The user can choose the Windows accent, the wallpaper's main colour or one of eight colours instead. Each is made lighter or darker until it stands out from a solid panel by 4.5:1, and from glass over any wallpaper by 3:1.
+
+With **Wallpaper**, the glass, the solid panels and the icon tiles take a little of that hue too, without getting lighter or darker. The colour is the hue that most of the picture has. A grey wallpaper has none, so the theme's own stays.
+
+Next to an orange accent, the amber mark would say nothing. It then takes the colour of text.
 
 Text over glass must keep a contrast of at least 4.5:1 on both a white and a black wallpaper. Tests check this over black, white and every pure colour. The light base is what keeps light panels light over a dark window.
 
@@ -64,12 +69,16 @@ Text over glass must keep a contrast of at least 4.5:1 on both a white and a bla
 | Action | Motion |
 |---|---|
 | Dock magnification | Follows the pointer directly; a spring settles it when the pointer leaves |
-| Launching an app | One small bounce, repeated at most three times until its window appears |
-| Opening a panel or menu | 180 ms: fade, and scale from 97% to 100% |
+| Icons making room, and pieces of the bar changing their width | A spring that goes a little too far and comes back |
+| Launching an app | The icon crouches, jumps and lands softly, at most three times until its window appears |
+| An app that wants attention | The same, twice. Its mark then stays until the user looks |
+| Opening the Control Center or a menu | Its glass grows out of the place it was opened from, and settles in about a quarter of a second. What is on it fades in on the way |
+| Opening the launcher or window previews | The same spring, from 92% of the size |
 | The launcher's list growing or shrinking | 200 ms |
-| Pressing a button or dock icon | It darkens or shrinks a little at once |
-| Closing a panel | 110 ms fade |
-| Dock auto-hide | 200 ms slide, after a 300 ms delay |
+| Pressing a button or dock icon | It darkens or shrinks a little at once. An icon springs back |
+| Closing the Control Center | 110 ms: it shrinks towards where it came from and fades, and never goes too far |
+| Dock auto-hide | 200 ms slide, after a 300 ms delay, or 800 ms while the taskbar is up |
+| Making way for the Windows taskbar | 200 ms up and 400 ms back, starting with the taskbar's first step |
 | The text cursor | Blinks for five seconds, then stays, as in Windows |
 
 Nothing may keep moving on its own, not even unseen: while anything moves, Windows draws the whole screen 60 times a second.
@@ -84,9 +93,10 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 - **Click:** not running → launch. In the background → focus. Already in front → minimise. Several windows → show the window list.
 - **Too many icons:** shrink to 32 px first, then scroll.
 - **Neighbours:** magnification affects about two icons on each side of the pointer.
+- **Attention:** an app whose window flashes gets the amber mark until that window comes to the front or closes. A click goes straight to it, even if the app has several windows. A hidden dock comes out for four seconds. Nothing happens during a fullscreen app.
 - **Hiding:** never, always, or only while a window covers its place. The last two reserve no space.
 - **Clicks outside the visible dock** must always reach the app behind it.
-- **Windows taskbar:** if it is visible, at any edge, the dock and the bar sit beside it, never on it.
+- **Windows taskbar:** if it is visible, at any edge, the dock and the bar sit beside it, never on it. If it hides itself and slides in, for whatever reason, a dock at the bottom slides up above it, and back when it leaves. While one of the dock's menus is open, the dock stays where it is.
 
 ### Top bar
 
@@ -131,6 +141,8 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 One window with these pages: General, Dock, Top bar, Launcher, Appearance, Licence, Privacy and About. Changes apply immediately, with no Save button.
 
 It is an ordinary window with a title bar, and is in the dock like any other app. It opens from the bar's menu, the dock's menu, or by starting the program again. The last piece that is on can't be turned off.
+
+While the taskbar hides, General also says that Windows still brings it up for an app that wants attention, and has a button for the Windows page where the user can turn that off. The text goes away once they have.
 
 While a shortcut is being recorded, our own shortcuts are let go so they can be recognised as taken. Windows gives a shortcut held by another app to that app, so pressing one of those does nothing here.
 
@@ -181,4 +193,4 @@ After three crashes within five minutes, only Settings opens, with a **Start nor
 - Every control has a name, role and state that Narrator can read.
 - A shortcut moves keyboard focus into the dock and the top bar, and focus is always visible.
 - Anything done by dragging also has a menu item, such as **Move left** for a pinned app.
-- Nothing is conveyed by colour alone: the active app has a wider pill as well as an accent colour.
+- Nothing is conveyed by colour alone: the active app has a wider pill as well as an accent colour, and one that wants attention the widest. Narrator says "wants attention".

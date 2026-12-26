@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn the_shadow_falls_downwards_and_fits_its_room() {
-        let sys = platform::theme::System { dark: false, accent: [0; 3], transparency: true, animations: true, energy_saver: false, contrast: None };
+        let sys = platform::theme::System { dark: false, accent: [0; 3], transparency: true, animations: true, energy_saver: false, contrast: None, wall: None };
         let t = Theme::new(&sys, &Settings::default());
         for (room, casts, s) in [(ROOM, &HIGH_CASTS, 1.), (ROOM, &HIGH_CASTS, 1.5), (LOW, &LOW_CASTS, 1.25)] {
             let m = (room * s).ceil();

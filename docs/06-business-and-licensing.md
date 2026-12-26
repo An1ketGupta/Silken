@@ -9,6 +9,7 @@ Competitors were checked on 24 December 2026, and Dodo's fees and the names agai
 | **[Muelle](https://github.com/crafter-station/Muelle)** | Free, open source (MIT) | Native Rust dock, top bar, search, window previews, genie effect. Claims 3.1 MB idle memory and over 124,000 downloads | **The biggest threat.** Covers our dock, top bar and launcher, for free |
 | **[MyDockFinder](https://store.steampowered.com/app/1787090/MyDockFinder/)** | About $4.99 on Steam | Dock, top bar, system panel, animations. 84% positive from 964 English reviews | Shows that people pay for this. Its page acknowledges occasional crashes |
 | **[Seelen UI](https://github.com/eythaann/Seelen-UI)** | Free, open source (AGPL-3.0) | Dock, toolbar, launcher, tiling and themes, in 70+ languages. Needs WebView2 | Very flexible, but aimed at people who enjoy configuring |
+| **[Smooth](https://github.com/fursonek/smooth)** | Free, open source (GPL-3.0; three of its crates MIT or Apache-2.0) | Native Rust replacement for the taskbar, Start, Alt+Tab and quick settings: a bar of glass islands, and a pill for media, timers, notifications and the clipboard. Version 0.4, called early by its author | The strongest on motion and look. We must not copy code from the GPL parts. It replaces more of Windows than we do, which is also its risk |
 
 ### Can we still charge?
 

@@ -71,6 +71,8 @@ Magnified icons need empty space above the dock, and that space must not swallow
 | Reserve space for the bar and dock | `SHAppBarMessage` | Must handle Explorer restarting |
 | Auto-hide the taskbar | `ABM_GETSTATE`, `ABM_SETSTATE` | Save the original state first |
 | Detect window changes | `SetWinEventHook`, out-of-context | No code enters other apps |
+| Notice flashing windows | `RegisterShellHookWindow`, `HSHELL_REDRAW` with the high bit | Sent at every blink. Windows doesn't say when an app stops by itself, so the mark stays until the window is looked at. Microsoft documents it but may change it; the dock would then only miss the marks |
+| Wallpaper's main colour | `IDesktopWallpaper`, `WM_SETTINGCHANGE` | Reads the picture of the main monitor, small, on the worker thread. 42 ms on the development PC, 2 ms if it is the same file as before |
 | List windows | `EnumWindows`, plus cloaked and owner checks | Rules must filter out hidden and helper windows |
 | Group windows by app | AppUserModelID, then executable path | Packaged apps need special handling |
 | List and launch apps | `shell:AppsFolder`, `IApplicationActivationManager`, `ShellExecuteEx` | Covers desktop and Store apps |
@@ -100,6 +102,12 @@ Store policy 10.2.8 requires supported methods, and the user's consent, for chan
 
 An auto-hidden taskbar appears when the pointer touches its screen edge, so it can slide over a dock at the bottom. Extending the input window to the screen edge prevents this. The taskbar still opens when the pointer touches the edge beside the dock.
 
+### Taskbar while an app flashes
+
+Windows brings a hidden taskbar up while an app wants attention, over a dock at the bottom, and keeps it there. Only the user can stop this, with "Show flashing on taskbar apps" on the Windows taskbar page. There is no supported way to change it for them, so we only link to the page. We read where Windows keeps the choice (`TaskbarFlashing`) to know whether to show the link, and change nothing there.
+
+For everyone else, the dock makes way. Windows really moves the taskbar's window, in about 8 steps over 0.2 s to show it and 13 over 0.4 s to hide it, and announces each step (`EVENT_OBJECT_LOCATIONCHANGE`, from the taskbar's thread only). `Slides` passes these on, and `layout::lift` turns the first step in each direction into one movement of the dock. While the taskbar stands still, nothing is sent. The names of the taskbar's windows aren't documented; if they change, the dock just stays where it is.
+
 ### Taskbar at another edge (Windows 11 26H2)
 
 `Monitor::free` is the monitor without any taskbar that is always visible. The dock, the bar and their menus and panels go inside it, and move when it changes. Windows can only hide its taskbar at the bottom, so elsewhere our switch for that is off.
@@ -116,6 +124,7 @@ An auto-hidden taskbar appears when the pointer touches its screen edge, so it c
 | `licence.bin` | Trial start or activation, encrypted with Windows DPAPI for the Windows account |
 | `runs.toml` | Starts that have not ended properly yet, for safe mode |
 | `wallpaper.toml`, `wallpaper-*.jpg` | The user's own wallpaper, to put it back, and ours. Only if ours was turned on |
+| `wallpaper-colour.toml` | The main colour of the wallpaper, so starting doesn't show another accent first. Only if the accent is taken from it |
 | `crash.txt`, `last-crash.txt` | The latest crash report, only if the user turned them on |
 | `logs/` | Up to 5 MB, with no file names, window titles or searches |
 

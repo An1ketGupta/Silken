@@ -48,7 +48,7 @@ pub struct Settings {
     /// Set the Windows taskbar to auto-hide while we run. Off until the user agrees.
     pub hide_taskbar: bool,
     pub mode: Mode,
-    /// "#RRGGBB", or "windows" to follow the Windows accent colour. Nothing means the theme's own.
+    /// "#RRGGBB", "windows" to follow the Windows accent colour, or "wallpaper". Nothing means the theme's own.
     pub accent: Option<String>,
     /// Show the theme's wallpaper while we run. Off until the user agrees.
     pub wallpaper: bool,
@@ -83,6 +83,8 @@ pub struct Overview { pub enabled: bool }
 
 pub const VERSION: u32 = 1;
 pub const WINDOWS_ACCENT: &str = "windows";
+/// The main colour of the wallpaper, which the glass then takes a little of too.
+pub const WALL_ACCENT: &str = "wallpaper";
 
 impl Default for Settings {
     fn default() -> Self { Self { version: VERSION, welcomed: false, hide_taskbar: false, mode: Mode::Auto, accent: None, wallpaper: false, crash_reports: false, dock: Dock::default(), bar: Bar::default(), launcher: Launcher::default(), control_center: ControlCenter::default(), overview: Overview::default() } }
@@ -101,7 +103,7 @@ impl Settings {
         // With everything off there would be nothing left to turn it on with.
         if !self.bar.enabled && !self.launcher.enabled { self.dock.enabled = true }
         self.launcher.shortcut = Shortcut::parse(&self.launcher.shortcut).map_or_else(|| shortcut::DEFAULT.into(), |s| s.to_string());
-        if self.accent.as_deref().is_some_and(|a| a != WINDOWS_ACCENT && parse_color(a).is_none()) { self.accent = None }
+        if self.accent.as_deref().is_some_and(|a| ![WINDOWS_ACCENT, WALL_ACCENT].contains(&a) && parse_color(a).is_none()) { self.accent = None }
         self
     }
 }
@@ -139,6 +141,7 @@ mod tests {
     fn bad_values_are_repaired() {
         let s: Settings = toml::from_str("accent = \"#ééé\"\n[dock]\nsize = 900.0").unwrap();
         let s = s.tidy();
+        for a in [WINDOWS_ACCENT, WALL_ACCENT] { assert_eq!(Settings { accent: Some(a.into()), ..Default::default() }.tidy().accent.as_deref(), Some(a)) }
         let mut off = Settings::default();
         (off.dock.enabled, off.bar.enabled) = (false, false);
         off.launcher.shortcut = "Banana".into();

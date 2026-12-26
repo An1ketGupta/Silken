@@ -71,6 +71,22 @@ All desktop tests pass on this build: `test-dock` 25, `test-bar` 18, `test-looks
 
 **Not tested:** the installed package (`test-package` needs Developer Mode, which is off), the dock coming back once nothing covers it (your own maximised window was always there), Narrator, a real second monitor, sleep and wake, a real Explorer restart, and switching Wi-Fi.
 
+### After M8: feel
+
+Built on the branch `feel` on 2026-12-26, after looking at [Smooth](https://github.com/fursonek/smooth) and trying the app with six others: an attention mark in the dock (D12), a way to keep the taskbar down, colours from the wallpaper (S8, taken from M10), and livelier motion.
+
+Lint, unit tests and the release build pass; the program is 2.8 MB. The dock's marks and hop, a menu growing and a bar piece changing its width were checked frame by frame in windows outside the screen. 960 hidden openings of the Control Center left no memory behind. The new accent was tried on one real wallpaper.
+
+It was also photographed on the real desktop for under a minute, beside the 24-hour run (F4): the glass with the wallpaper's colour in light and dark, the Control Center growing from its button, the menu, the new choice in Settings, and the attention mark. The pictures show that Windows' hidden taskbar starts to come up about 0.1 s after an app flashes, and covers the lower half of a dock at the bottom, with the mark.
+
+So the dock now moves up above the taskbar and back (D13). How Windows moves its taskbar was measured, and the rule has a unit test.
+
+It was then filmed on the desktop: the dock went up 60 pixels with the taskbar, stayed clear of it with its mark in view, and came back to the same place. On the way back it was ahead of the taskbar and lay over it for a moment, so it now takes 400 ms.
+
+The desktop tests for the five pieces this changed most pass on the `fast` build: `test-dock` 29, with the new checks for attention and for moving above the taskbar, `test-bar` 18, `test-looks` 6, `test-panel` 13 and `test-settings` 39. `test-dock` skipped the dock coming back once nothing covers it, as a maximised window of the user's was there. `test-bar` needed a second try, because the pointer slipped.
+
+**Open:** the slower way back hasn't been seen yet. The desktop tests for the other pieces, such as the launcher, whose opening springs now too, the overview and the wallpaper, weren't run again. Also open: how smooth it is, what the shell messages cost over a day, and whether the Windows option really keeps the taskbar down here. One user on Microsoft's forum says so.
+
 ### Earlier results
 
 | Measured on the release build | Result | Limit |
@@ -300,7 +316,7 @@ The steps are in the [launch guide](08-launch-guide.md). **Start on the first da
 
 - Four to six themes made by us, each with a light and a dark version, a wallpaper and an accent colour
 - A page in Settings that shows them as pictures and switches at once
-- An accent colour taken from the user's wallpaper, as a choice
+- ~~An accent colour taken from the user's wallpaper, as a choice~~ Built early, see [feel](#after-m8-feel)
 
 **A theme is data, never code.** It sets colours, transparency, corners, shadows, the dock's marker and the feel of the animations. It is read once when chosen, so it can't slow drawing down. It doesn't set the height of the bar or the size of the dock. If its text would be hard to read, the glass becomes more solid.
 

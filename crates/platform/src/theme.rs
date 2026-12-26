@@ -15,6 +15,8 @@ pub struct System {
     pub energy_saver: bool,
     /// Window, text, highlight and highlighted-text colours, when high contrast is on.
     pub contrast: Option<[Rgb; 4]>,
+    /// The main colour of the wallpaper. Takes time to find, so [`read`] leaves it out.
+    pub wall: Option<Rgb>,
 }
 
 pub fn read() -> System {
@@ -34,5 +36,6 @@ pub fn read() -> System {
         animations: s.as_ref().is_ok_and(|s| s.AnimationsEnabled().unwrap_or(true)),
         energy_saver: power.SystemStatusFlag == 1,
         contrast: hc.dwFlags.contains(HCF_HIGHCONTRASTON).then(|| [sys(COLOR_WINDOW), sys(COLOR_WINDOWTEXT), sys(COLOR_HIGHLIGHT), sys(COLOR_HIGHLIGHTTEXT)]),
+        wall: None,
     }
 }

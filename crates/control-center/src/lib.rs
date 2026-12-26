@@ -12,13 +12,13 @@ use platform::shell::Monitor;
 use platform::status::{Status, Watch};
 use platform::window::{Kind, Surface, timer};
 use platform::worker::{Job, Worker};
-use platform::{Event, Interface, Key, Rect, Result, Value, WinId, apps};
+use platform::{Event, Key, Rect, Result, Value, WinId, apps};
 use shell_core::apps::Handle;
 use shell_core::panel::{step, value_at};
 use shell_core::pointer::Pointer;
 use std::rc::Rc;
-use ui::motion::{appear, fade, v2, v3};
-use ui::{Glass, Theme, glass::ROOM as SHADE, paint};
+use ui::motion::{v2, v3};
+use ui::{Glass, Sheet, Theme, glass::ROOM as SHADE, paint};
 
 const TIMER_SETTLE: usize = 40;
 const TIMER_GONE: usize = 41;
@@ -33,13 +33,13 @@ const STEP: i32 = 2;
 
 /// Where to open, and what to go back to.
 #[derive(Clone, Copy, Debug)]
-pub struct Place { pub monitor: Monitor, /** Free space above the panel, such as the top bar. */ pub top: f32, pub keyboard: bool, /** The app that gets the keyboard back. */ pub back: Handle }
+pub struct Place { pub monitor: Monitor, /** Free space above the panel, such as the top bar. */ pub top: f32, pub keyboard: bool, /** The app that gets the keyboard back. */ pub back: Handle, /** Where across the screen it was asked for, if with a button. The panel grows from there. */ pub from: Option<i32> }
 
 struct Panel {
     surface: Surface,
-    scene: Scene,
+    _scene: Scene,
     access: Access,
-    glass: Glass,
+    sheet: Sheet,
     place: Place,
     items: Vec<Item>,
     pictures: Vec<SpriteVisual>,
@@ -92,8 +92,7 @@ impl ControlCenter {
         let mut p = Panel::new(&self.g, &self.theme, place)?;
         p.fill(&self.g, &self.theme, items, height)?;
         if place.keyboard { let first = p.items.iter().find(|i| i.active()).map(|i| i.part); p.light(&self.g, &self.theme, first, true)? }
-        let s = place.monitor.scale;
-        appear(&self.g.comp, &p.scene.root.cast()?, ((ROOM[0] + WIDTH) * s, ROOM[1] * s), &self.theme)?;
+        p.sheet.grow(&self.g, &self.theme, p.opener())?;
         p.surface.show(true);
         p.surface.activate();
         self.panel = Some(p);
@@ -106,7 +105,7 @@ impl ControlCenter {
         (self.held, self.wheel) = (None, 0.);
         if give_back && p.place.back != 0 && !apps::minimized(p.place.back) { apps::focus(p.place.back) }
         if self.theme.animate {
-            fade(&self.g.comp, &p.scene.root.cast()?, 0., self.theme.time.close)?;
+            p.sheet.shrink(&self.g, &self.theme, p.opener())?;
             self.closing = Some(p);
             timer(self.control, TIMER_GONE, self.theme.time.close + 10);
         }
@@ -245,11 +244,12 @@ impl Panel {
         let surface = Surface::new(Kind::Popup, "Control Center")?;
         let access = Access::new(&surface);
         let scene = g.scene(&surface)?;
-        let glass = Glass::new(g, t, t.radius.large * s, s)?;
-        scene.root.Children()?.InsertAtTop(&glass.root)?;
+        let radius = t.radius.large * s;
+        let sheet = Sheet::new(g, Glass::new(g, t, radius, s)?, radius)?;
+        scene.root.Children()?.InsertAtTop(&sheet.glass.root)?;
         let glow = g.comp.CreateSpriteVisual()?;
         glow.SetIsVisible(false)?;
-        Ok(Self { surface, scene, access, glass, place, items: vec![], pictures: vec![], glow, lit: None, keyboard: false, pressed: None, drag: None, pointer: Pointer::default() })
+        Ok(Self { surface, _scene: scene, access, sheet, place, items: vec![], pictures: vec![], glow, lit: None, keyboard: false, pressed: None, drag: None, pointer: Pointer::default() })
     }
 
     /// Shows these items, reusing what is already there.
@@ -267,8 +267,8 @@ impl Panel {
             let [left, top, right, bottom] = ROOM.map(|e| (e * s).round());
             let (x, y) = (r.right - (MARGIN * s).round() as i32 - w as i32, r.top + (self.place.top * s).round() as i32);
             self.surface.place(Rect::new(x - left as i32, y - top as i32, x + w as i32 + right as i32, y + h as i32 + bottom as i32));
-            self.glass.place(left, top, w, h)?;
-            let all = self.glass.root.Children()?;
+            self.sheet.place(g, [left, top, w, h])?;
+            let all = self.sheet.on.Children()?;
             for p in self.pictures.drain(..) { all.Remove(&p)? }
             if self.glow.Parent().is_ok() { all.Remove(&self.glow)? }
             for i in &items {
@@ -294,6 +294,12 @@ impl Panel {
         Ok(())
     }
 
+    /// The point on its top edge below whatever opened it, in window pixels.
+    fn opener(&self) -> (f32, f32) {
+        let s = self.place.monitor.scale;
+        let left = self.place.monitor.free.right as f32 - (MARGIN + WIDTH + ROOM[0]) * s;
+        (self.place.from.map_or((ROOM[0] + WIDTH) * s, |x| x as f32 - left), ROOM[1] * s)
+    }
     /// Pointer position inside the panel, at 100% scaling.
     fn inside(&self, x: i32, y: i32) -> (f32, f32) { let s = self.place.monitor.scale; (x as f32 / s - ROOM[0], y as f32 / s - ROOM[1]) }
     fn at(&self, x: i32, y: i32) -> Option<Part> { let (x, y) = self.inside(x, y); self.items.iter().find(|i| i.active() && i.contains(x, y)).map(|i| i.part) }
@@ -424,7 +430,7 @@ mod tests {
     #[test]
     fn text_on_tiles_is_readable_over_any_wallpaper() {
         for dark in [false, true] {
-            let sys = System { dark, accent: [0, 120, 212], transparency: true, animations: true, energy_saver: false, contrast: None };
+            let sys = System { dark, accent: [0, 120, 212], transparency: true, animations: true, energy_saver: false, contrast: None, wall: None };
             let t = Theme::new(&sys, &Settings::default());
             let over = |top: Rgba, under: Rgba| { let m = |i: usize| top[i] * top[3] + under[i] * (1. - top[3]); [m(0), m(1), m(2), 1.] };
             for wall in 0..8 {
@@ -451,7 +457,7 @@ mod keyboard {
         let g = Gfx::new().unwrap();
         let t = Theme::new(&platform::theme::read(), &Default::default());
         let monitor = platform::shell::monitors()[0];
-        let mut p = Panel::new(&g, &t, Place { monitor, top: 8., keyboard: true, back: 0 }).unwrap();
+        let mut p = Panel::new(&g, &t, Place { monitor, top: 8., keyboard: true, back: 0, from: None }).unwrap();
         let show = |p: &mut Panel, s: &Status| { let (items, height) = layout(s, None); p.fill(&g, &t, items, height).unwrap() };
         // Opened before Windows has told us about the Wi-Fi switch.
         let early = Status::default();
@@ -496,7 +502,7 @@ mod leaks {
         let session = start().unwrap().expect("another copy is running");
         let (g, control) = (Gfx::new().unwrap(), session.id());
         let theme = Theme::new(&platform::theme::read(), &Default::default());
-        let place = Place { monitor: platform::shell::monitors()[0], top: 8., keyboard: false, back: 0 };
+        let place = Place { monitor: platform::shell::monitors()[0], top: 8., keyboard: false, back: 0, from: None };
         let state = |n: u32| Status {
             wifi: Some(Radio { on: true, ..Default::default() }), bluetooth: Some(Radio { on: n.is_multiple_of(2), ..Default::default() }),
             brightness: Some((n % 100) as u8), volume: Some(Volume { percent: (n * 7 % 100) as u8, muted: false }),
@@ -506,7 +512,7 @@ mod leaks {
         };
         let fill = |p: &mut Panel, n: u32| { let (items, height) = layout(&state(n), None); p.fill(&g, &theme, items, height).unwrap() };
         let mut kept = Panel::new(&g, &theme, place).unwrap();
-        let mut opening = |n: u32| { let mut p = Panel::new(&g, &theme, place).unwrap(); fill(&mut p, n) };
+        let mut opening = |n: u32| { let mut p = Panel::new(&g, &theme, place).unwrap(); fill(&mut p, n); p.sheet.grow(&g, &theme, p.opener()).unwrap() };
         let mut changing = |n: u32| for i in 0..4 { fill(&mut kept, n + i) };
         let kinds: [(&str, &mut dyn FnMut(u32)); 2] = [("opening", &mut opening), ("changing", &mut changing)];
         let mut worst: f32 = 0.;
