@@ -127,5 +127,6 @@
 | 2026-12-26 | Alt+Tab stays with Windows | It refuses to give that shortcut to an app, and we don't use keyboard hooks | Confirmed by test |
 | 2026-12-26 | One Bluetooth page: the list that can pair and connect, in the new look, with the battery from the other one | Two branches had each built a page. The user asked to combine them | Agreed |
 | 2026-12-26 | Esc closes what was opened last, on every page | One branch closed the panel, the other went back a step. The second loses less by accident | Proposed |
+| 2026-12-26 | The 24-hour run waits until the look and behaviour are final | A shorter run found no leak, and later changes would make a full run now worthless | Agreed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".
