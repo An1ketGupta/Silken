@@ -1,0 +1,40 @@
+name: Something doesn't work
+description: A crash, a fault or something that looks wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Leave out anything private, also in pictures. Security problems don't belong here; use *Report a vulnerability* on the Security page.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Say what you did just before.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the app
+      description: Settings, About
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Version of Windows
+      description: Press Windows+R and enter winver
+      placeholder: 24H2, 26100.1234
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Graphics card, monitors and scaling
+      placeholder: Intel Iris Xe, two monitors, 125% and 100%
+  - type: textarea
+    id: report
+    attributes:
+      label: Crash report
+      description: If you turned on crash reports, it is in Settings, under Privacy. Read it first.
+      render: text

@@ -2,6 +2,8 @@
 //!
 //!   shell-layer                run, or show the settings of the copy that is already running
 //!   shell-layer --quit         ask the running copy to exit
+//!   shell-layer --close              the same, and wait until it is gone. The setup uses this before an update
+//!   shell-layer --uninstall          exit, put everything back that we changed, and delete what we stored
 //!   shell-layer --data <dir>   keep settings somewhere else, for testing
 //!   shell-layer --split        treat the screen as two monitors with different scaling, for testing
 //!   shell-layer --look <list>  pretend Windows uses `contrast` and/or `still` (no animations), for testing
@@ -13,6 +15,7 @@
 #![windows_subsystem = "windows"]
 #![forbid(unsafe_code)]
 mod claude;
+mod leave;
 
 use bar::Bar;
 use control_center::{ControlCenter, Place, View};
@@ -94,8 +97,11 @@ fn main() {
     // Claude Code waits for this one, so it does nothing else.
     if args.first().is_some_and(|a| a == shell_core::agents::FLAG) { return platform::agents::hook() }
     if args.iter().any(|a| a == "--quit") { std::process::exit(!ask_to_quit() as i32) }
+    if args.iter().any(|a| a == "--close") { std::process::exit(!platform::window::close_running() as i32) }
     let dir = args.iter().position(|a| a == "--data").and_then(|i| args.get(i + 1)).map(PathBuf::from)
         .or_else(|| std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("ShellLayer"))).unwrap_or_else(|| PathBuf::from("."));
+    // Before anything is written there.
+    if args.iter().any(|a| a == "--uninstall") { std::process::exit(leave::undo(&dir)) }
     let log = dir.join("logs").join("shell.log");
     let note = { let log = log.clone(); move |s: &str| {
         let _ = std::fs::create_dir_all(log.parent().unwrap());
@@ -435,7 +441,6 @@ impl Shell<'_> {
     fn step_overview(&mut self, by: isize) {
         if let Some(o) = &mut self.overview { let r = o.step(here(), platform::apps::front().map_or(0, |f| f.0), by); self.check("overview", r) }
     }
-    fn site(&self, page: &str) { if let Some(a) = product::page(page) { self.worker.send(Job::Open(a)) } }
     fn check(&self, what: &str, r: Result<()>) { if let Err(e) = r { (self.note)(&format!("{what}: {e}")) } }
 }
 
@@ -717,7 +722,8 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     }
                     settings::Request::Exit => return false,
                     settings::Request::Source => s.worker.send(Job::Open(product::SOURCE.into())),
-                    settings::Request::Site(p) => s.site(p),
+                    settings::Request::Read(p) => s.worker.send(Job::Open(product::page(p))),
+                    settings::Request::Releases => s.worker.send(Job::Open(product::releases())),
                     settings::Request::Licences => s.show_licences(),
                     settings::Request::CopyReport => if let Some(r) = s.known().report { clipboard::copy(&r); },
                     settings::Request::EmailReport => if let (Some(r), Some(to)) = (s.known().report, product::support()) { s.worker.send(Job::Open(shell_core::crash::email(to, &format!("{} crash report", product::NAME), &r))) },

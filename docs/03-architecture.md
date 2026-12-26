@@ -91,13 +91,13 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 | Live previews | `DwmRegisterThumbnail` | Drawn above everything else in our window, can't fade, and has nothing for a minimised window, which gets its icon instead |
 | Shortcuts | `RegisterHotKey` | Fails cleanly if already taken |
 | File search | Windows Search through OLE DB | Finds only indexed locations. 0.1-0.4 s per search on the development PC |
-| Start with Windows | `StartupTask` in a package, otherwise the `Run` registry key | If the user turned it off in Windows, only Windows can turn it back on |
+| Start with Windows | The `Run` registry key, and `StartupApproved` to see whether the user turned it off | If they did so in Windows Settings or Task Manager, only they can turn it back on there |
 | Volume | Core Audio | Sends change events |
 | Battery | Power setting notifications | Sends change events |
 | Network status | Network List Manager | Sends change events |
-| Now playing | `GlobalSystemMediaTransportControlsSessionManager` | Check the package capability |
+| Now playing | `GlobalSystemMediaTransportControlsSessionManager` | Works without a package |
 | Going to what plays | The player's `SourceAppUserModelId`, window titles, and UI Automation for the tabs of a browser | Windows names the app, but neither window nor tab, so the title of the track decides. Only after a click, and on a thread of its own. It reads the names of tabs and never looks inside a page. Finding one takes about 0.05 s in Edge, Chrome and Brave. `AutoSetFocus` has to be off, or choosing a tab may wait 2 s for the keyboard |
-| Wi-Fi and Bluetooth switches | `Windows.Devices.Radios` | Sends change events. Needs the `radios` package capability |
+| Wi-Fi and Bluetooth switches | `Windows.Devices.Radios` | Sends change events |
 | Headphones that take over the sound | `IMMNotificationClient` | Also works for headphones with a cable. Windows only says it for the output in use |
 | New screenshots | `FindFirstChangeNotification` on the folder for screenshots | Works for Win+PrtScn, and for the Snipping Tool while it saves by itself, as it does by default. Nothing is read from the clipboard |
 | Dragging files in and out | `RegisterDragDrop`, `SHDoDragDrop` | Files only. A picture dragged from a web page often isn't a file |
@@ -132,11 +132,11 @@ Claude Code starts our program with `--agent-hook` when it asks for permission, 
 
 ### Supported APIs only
 
-Store policy 10.2.8 requires supported methods, and the user's consent, for changes to the Windows experience. So we don't:
+We change the Windows experience only with supported methods and the user's consent, so that a Windows update breaks little and everything can be put back. So we don't:
 
 - use undocumented calls, such as `SetWindowCompositionAttribute` or the internal virtual desktop interfaces
 - inject code, patch Explorer, or hide the taskbar window by force
-- use accessibility APIs to control other apps
+- use accessibility APIs to control other apps, except to choose the browser tab that plays, after a click on it
 
 ### Taskbar and dock on the same edge (proven in M0)
 
@@ -206,7 +206,27 @@ Files are written to a temporary copy and then swapped in, so a crash can't corr
 | Explorer restarts | Listen for `TaskbarCreated` and register again |
 | Graphics device is lost | Recreate it and redraw |
 | An app runs as administrator | We can show it, but Windows may block some actions on it |
-| Uninstalled while running | An MSIX package can't run its own cleanup, so auto-hide may remain. Settings and the help page explain how to turn it off |
+| Uninstalled while running, or after a crash | The uninstaller first starts `shell-layer --uninstall`, see [below](#installing-and-uninstalling). If that can't close the running copy, nothing is removed |
+
+## Installing and uninstalling
+
+`tools\setup.ps1` builds one setup program with Inno Setup. It installs into `%LOCALAPPDATA%\Programs` for one user, without administrator rights. The program holds Microsoft's C runtime (`.cargo\config.toml`), because a new Windows doesn't bring `VCRUNTIME140.dll` along.
+
+- **Updating:** the setup runs the new program with `--close`. That asks the running copy to exit, waits, and after 10 seconds ends it. Settings stay.
+- **Uninstalling** runs `--uninstall` (`leave.rs`) before any file goes:
+
+| What we changed | How it goes back |
+|---|---|
+| A running copy | Closed first, or it would write its files again |
+| Taskbar on auto-hide | From `restore.toml`, which is on the disk since before the change, so a crash doesn't matter |
+| Wallpaper | From `wallpaper.toml`, for each monitor. One that the user chose since stays. If they had deleted their picture, our copy of it is the one on the desktop, so that file is kept |
+| Starting with Windows | The `Run` value, and Windows' note on whether it may |
+| Claude Code's settings | Only our hooks are taken out |
+| `%LOCALAPPDATA%\ShellLayer` | Only files we know are deleted. Anything else stays, with the folder |
+
+Its exit code says what couldn't be put back, and the uninstaller tells the user how to do that by hand. Reserved screen space, shortcuts and the strip over the taskbar's edge end with the program. Wi-Fi networks and paired devices stay, as the user added them to Windows.
+
+`tools\test-setup.ps1` and `tools\test-leave.ps1` check all of this.
 
 ## Performance limits
 
@@ -237,15 +257,13 @@ Loading the graphics driver costs about 28 MB, so we draw icons and text in soft
 
 ## Security and privacy
 
-- The app opens no internet connection of its own. Web searches, emails, the website and the source code open in the user's own programs, when they choose it.
+- The app opens no internet connection of its own. Web searches, the help, the source code and new versions open in the user's own programs, when they choose it.
 - The code is public, so nothing in it may be secret, and no protection may depend on others not knowing it.
-- Crash reports have no server. The user reads the report in Settings and sends it from their own email program. It holds the error with everything in quotes removed, the call stack as `module+offset`, the app version and the Windows build. There is no memory dump. `tools\read-crash.ps1` turns the offsets into source lines, using the `.pdb` file kept for each version.
-- The released program contains no folder names of the PC it was built on. `tools\package.ps1` refuses to continue if it does.
+- Crash reports have no server. The user reads the report in Settings and copies it into an issue. It holds the error with everything in quotes removed, the call stack as `module+offset`, the app version and the Windows build. There is no memory dump. `tools\read-crash.ps1` turns the offsets into source lines, using the `.pdb` file kept for each version.
+- The released program contains no folder names of the PC it was built on. `tools\setup.ps1` refuses to continue if it does.
 - Review new dependencies. `tools\check-release.ps1` checks their licences, and asks osv.dev, which includes the RustSec list, about known holes.
 
 ## References
 
 - [SHAppBarMessage](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shappbarmessage) and [ABM_SETSTATE](https://learn.microsoft.com/en-us/windows/win32/shell/abm-setstate)
 - [DWM_SYSTEMBACKDROP_TYPE](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwm_systembackdrop_type)
-- [Microsoft Store policies](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies)
-- [How packaged desktop apps run](https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-behind-the-scenes)

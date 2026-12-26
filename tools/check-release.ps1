@@ -6,10 +6,12 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot; $script:open = 0
 function Check($what, $problem) { if ($problem) { $script:open++; "OPEN $what`: $problem" } else { "OK   $what" } }
 
-$need = 'site', 'source', 'support', 'author', 'store_identity', 'store_publisher', 'store_link' | Where-Object { -not $Info[$_] }
+$need = 'source', 'author' | Where-Object { -not $Info[$_] }
 Check 'product.toml is filled in' $(if ($need) { "missing $($need -join ', ')" })
 Check 'the name is final' $(if ($Info.name_final -ne 'yes') { "$($Info.name) is only for now" })
-Check 'the version suits the Store' $(if ($Info.version.StartsWith('0.')) { "$($Info.version) starts with 0" })
+Check 'the version is a release' $(if ($Info.version.StartsWith('0.')) { "$($Info.version) starts with 0" })
+Check 'the pages use the name' $((Get-ChildItem "$root\HELP.md", "$root\PRIVACY.md", "$root\README.md" | Where-Object { [IO.File]::ReadAllText($_) -notmatch [regex]::Escape($Info.name) }).Name -join ', ')
+Check 'there are release notes' $(if (-not (Test-Path "$root\docs\releases\$($Info.version).md")) { "write docs\releases\$($Info.version).md" })
 
 [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
 # Without signing in, as anyone else would see it.
@@ -35,8 +37,12 @@ try {
   Check 'no crate has a known hole or warning' ($holes -join ', ')
 } catch { Check 'no crate has a known hole or warning' "could not ask: $_" }
 
-$file = "$root\target\package\$(($Info.name -replace '\W+', '-').Trim('-'))-$($Info.version).msix"
-Check 'the package for the Store is built' $(if (-not (Test-Path $file)) { 'run tools\package.ps1' } elseif ((Get-Item $file).LastWriteTime -lt (Get-ChildItem "$root\crates", "$root\product.toml", "$root\Cargo.toml" -Recurse -File | Measure-Object LastWriteTime -Maximum).Maximum) { 'it is older than the code' })
+# Only to test it. GitHub builds the one that people get (.github\workflows\release.yml).
+$file = "$root\target\setup\$(($Info.name -replace '\W+', '-').Trim('-'))-$($Info.version)-setup.exe"
+Check 'the setup program builds' $(if (-not (Test-Path $file)) { 'run tools\setup.ps1' } elseif ((Get-Item $file).LastWriteTime -lt (Get-ChildItem "$root\crates", "$root\product.toml", "$root\Cargo.toml" -Recurse -File | Measure-Object LastWriteTime -Maximum).Maximum) { 'it is older than the code' })
+# The public repository must not show it, and git keeps it in every commit.
+$mails = @(git -C $root log --all --format='%ae%n%ce' | Sort-Object -Unique | Where-Object { $_ -notlike '*noreply*' })
+Check 'no private email address is in the history' $(if ($mails) { "$($mails.Count) in this repository. Publish it with tools\make-public.ps1" })
 Check 'everything is committed' $(if ($changed) { "$(@($changed).Count) changed files" })
 "`n$open open. The rest of the checklist is in docs\05-test-and-release.md"
 exit [int]($open -gt 0)

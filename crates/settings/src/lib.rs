@@ -53,8 +53,10 @@ pub enum Request {
     Licences,
     /// Open the source code.
     Source,
-    /// Open this page of the website.
-    Site(&'static str),
+    /// Open a page about the app, by its file name.
+    Read(&'static str),
+    /// Open the page with new versions.
+    Releases,
 }
 
 /// What the window opens with.
@@ -350,7 +352,8 @@ impl Window {
             Act::DeleteReport => self.out.push(Request::DeleteReport),
             Act::Licences => self.out.push(Request::Licences),
             Act::Source => self.out.push(Request::Source),
-            Act::Site(p) => self.out.push(Request::Site(p)),
+            Act::Read(p) => self.out.push(Request::Read(p)),
+            Act::Releases => self.out.push(Request::Releases),
             Act::Back | Act::Next => {
                 let n = self.step.unwrap_or(0);
                 if a == Act::Next && n + 1 >= STEPS { self.finish(); return Ok(()) }

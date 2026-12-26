@@ -1,6 +1,6 @@
 # Developer guide
 
-A desktop layer for Windows 11 in native Rust, free and open source under the MIT licence. Requirements, design, limits and decisions are in `docs/`. Read the relevant one before changing behaviour, and add a row to the decision log in `docs/07-risks-and-decisions.md` when a decision changes.
+A desktop layer for Windows 11 in native Rust, free and open source under the GPL-3.0. Requirements, design, limits and decisions are in `docs/`. Read the relevant one before changing behaviour, and add a row to the decision log in `docs/07-risks-and-decisions.md` when a decision changes.
 
 ## Commands (PowerShell)
 
@@ -19,9 +19,11 @@ A desktop layer for Windows 11 in native Rust, free and open source under the MI
 | Pictures of the bar and every panel in `target\pictures`, without showing a window | `cargo test -p bar -p notch -p control-center -p dock -p start -p ui pictures -- --ignored` |
 | A real Claude Code against our hooks: listens for 100 seconds and denies every request. Start Claude Code yourself, with the hooks in a file for `--settings` and the same `SHELL_COPY` | `cargo test -p platform live_denies -- --ignored --nocapture` |
 | Crash reports and their page in Settings (about a minute; shows a window and takes the focus, but doesn't use the mouse) | `tools\test-crash.ps1` |
-| Desktop tests from an installed package (needs Developer Mode) | `tools\test-package.ps1` |
-| Package for the Store, or `-Test` for a local one | `tools\package.ps1` |
-| Website into `target\site`; `-Preview -Complete` fills gaps with made-up values | `tools\make-site.ps1` |
+| The README's pictures, from the ones above | `python tools\make-pictures.py` |
+| Installs, updates and uninstalls a test version; shows nothing on screen and leaves your own copy alone | `tools\test-setup.ps1` |
+| Uninstalling puts the real taskbar and wallpaper back, also after a crash (exit your own copy first) | `tools\test-leave.ps1` |
+| The setup program that people download, or `-Test` for a separate test version | `tools\setup.ps1` |
+| The public version of this repository, as one commit without private addresses | `tools\make-public.ps1 -To <folder>` |
 | What still stands in the way of a release | `tools\check-release.ps1` |
 | Source lines for a crash report | `tools\read-crash.ps1 <report.txt>` |
 | After changing a dependency: the licence list in the app | `tools\make-licences.ps1` |
@@ -34,19 +36,19 @@ A desktop layer for Windows 11 in native Rust, free and open source under the MI
 
 Tests that use hidden windows skip themselves while a copy of the app runs. With `$env:SHELL_COPY = 'test'`, test builds go by another name and run beside it.
 The desktop tests move the real mouse, so run them one at a time and leave the PC alone. **Ask the user first, every time.** They refuse to start during a call or while the PC is in use, and stop if someone moves the mouse. Don't work around that. They use the `fast` build unless `$env:SHELL_PROFILE = 'release'`.
-`--data <dir>` keeps settings elsewhere, and `--split` treats one screen as two monitors with different scaling. `--look contrast,still` pretends Windows uses high contrast and no animations, and `--look solid` that transparency is off. `--timing` logs each step of starting and how long the launcher and overview take. `--only <text>` limits the overview to windows whose title starts with it, so tests never touch the user's windows. `--no-setup` skips the first-run questions. `--crash panic` or `fault` crashes on purpose. `--agent-hook` is what Claude Code starts; with `--data`, its settings file is only touched if `CLAUDE_CONFIG_DIR` says where it is.
+`--data <dir>` keeps settings elsewhere, and `--split` treats one screen as two monitors with different scaling. `--look contrast,still` pretends Windows uses high contrast and no animations, and `--look solid` that transparency is off. `--timing` logs each step of starting and how long the launcher and overview take. `--only <text>` limits the overview to windows whose title starts with it, so tests never touch the user's windows. `--no-setup` skips the first-run questions. `--crash panic` or `fault` crashes on purpose. `--close` exits and waits, and `--uninstall` also undoes and deletes everything of ours: **without `--data` that means the user's own settings.** `--agent-hook` is what Claude Code starts; with `--data`, its settings file is only touched if `CLAUDE_CONFIG_DIR` says where it is.
 
 ## Rules
 
-- The name and addresses are only in `product.toml`. Use `shell_core::product`, never the text itself.
+- The name and addresses are only in `product.toml`. Use `shell_core::product`, never the text itself. Only README.md, HELP.md and PRIVACY.md repeat the name.
 - The app sends nothing by itself. A web search or an email opens in the user's own program, and only when they choose it.
-- Never copy code from GPL or AGPL projects, or from ones without a licence.
-- What the app stores or sends is promised in `site\privacy.html`. Change both together.
+- Never copy code from projects without a licence, or under one that doesn't fit the GPL-3.0. Say where copied code is from, and keep its notice.
+- What the app stores or sends is promised in `PRIVACY.md`. Change both together.
 - `platform` is the only crate that calls Windows or uses `unsafe`. `core` holds rules that can be unit-tested. `dock`, `bar`, `notch`, `launcher`, `start`, `control-center`, `overview` and `settings` don't depend on each other.
 - Supported Windows APIs only. No code injection, keyboard hooks or forced hiding of the taskbar.
 - Every callback posts an `Event`, and `platform::run` delivers them one at a time. Never do slow work in a handler; use `Worker` or the status thread.
 - React to events; don't poll. The clock's one-minute timer is the only regular one, plus one a second while the music card or the notch is open and something plays, and the notch's own while its focus timer or stopwatch runs: once a minute, or once a second on their page and in the last minute.
-- Always give back what we take from the desktop: reserved space and the taskbar setting, including after a crash.
+- Always give back what we take from the desktop: reserved space and the taskbar setting, including after a crash. Whatever we change or store outside the program's folder must also be undone in `crates\app\src\leave.rs`, which uninstalling runs.
 - Animations run in the compositor. Don't drive them from timers, and never let one repeat without an end: even unseen, it makes Windows draw all the time.
 - Every control needs a name and role through `Access`, and must work from the keyboard.
 - Logs never contain file names, window titles, media titles, device names, anything from notifications or anything from Claude Code.

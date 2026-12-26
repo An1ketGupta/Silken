@@ -13,7 +13,7 @@ Each milestone ends with something you can run. The next one starts only when it
 | **M6** | Crash reports, packaging and website | Medium | Private |
 | **M7** | The look: as good as the approved mockup, or better | Large | Beta |
 | **M8** | Performance and reliability: measured, not assumed | Medium | Beta |
-| **M9** | Accounts, Store, beta and launch | Medium, mostly yours | **1.0, first public release** |
+| **M9** | Setup program, public repository, test and launch | Medium | **1.0, first public release** |
 | **M10** | A choice of themes | Medium | 1.1 |
 | **M11** | A cleaner Windows around our pieces | Medium | 1.2 |
 | **M12** | File preview | Medium | 1.3 |
@@ -183,6 +183,16 @@ Unit tests start small programs that quit when asked, only hide, refuse, or hang
 `test-edge` ran twice on 27 December with the release build. The first run failed a check about Ctrl+Esc and stopped before it reached the arrow. In the second, all 10 checks of the arrow pass, 5 with the dock at the left and 5 at the bottom, and 3 about Ctrl+Esc fail. From the log, our Start seems to have come back once after Windows reported its own late, and once the second press of Win+. seems to have opened ours, so the next presses did the opposite. Neither cause is confirmed.
 
 **Open:** those two, in the code for the Windows key, and quitting real apps.
+
+### After background apps: ready for GitHub
+
+Built on 27 December 2026 on the branch `release-setup`, after you decided against the Store, the website and the MIT licence.
+
+- **The program didn't start on a PC without Microsoft's C runtime.** It now holds it. The setup program is 3.6 MB and the program 3.9 MB.
+- `test-setup` installs, updates and uninstalls a test version beside your own copy: all 15 checks pass.
+- Lint and all unit tests pass.
+
+**Open:** `test-leave`, the real taskbar and wallpaper after uninstalling, hasn't run yet. The other desktop tests haven't run on this version. GitHub's builds haven't run, because nothing is public yet. Nobody has installed it on a clean PC.
 
 ### Earlier results
 
@@ -396,19 +406,18 @@ These also need you, for a few minutes each: Narrator, a real second monitor, sl
 
 ## M9: Launch
 
-The steps are in the [launch guide](08-launch-guide.md). **Start on the first day,** because these wait for other people:
+Your steps are in the [launch guide](08-launch-guide.md).
 
-| Step | Who | Waits for |
-|---|---|---|
-| Final name, web address and support email | You | Nobody |
-| Licence confirmed, and the repository made public | You | Nobody |
-| Partner Center account, and an early build with a limited audience | You, with a build from us | Microsoft: [usually up to three business days](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-certification-process) |
-| Legal check of the privacy policy | You | Whoever checks them |
-| Website online, first as "coming soon" | Both | Nobody |
-| `test-package` and the certification kit | Us | Nobody |
-| Beta with 10 to 20 people | You find them, we fix what they report | About a week |
+| Step | Who |
+|---|---|
+| Name and logo | You choose |
+| Setup program that puts everything back, help, privacy, GitHub builds | Done |
+| All desktop tests on the final version, then the 24-hour test | Us, while you leave the PC alone |
+| What a script can't try: Narrator, a second monitor, sleep, Wi-Fi, headphones | You |
+| Public repository | You, with the folder from `tools\make-public.ps1` |
+| Test with 5 to 10 people | You find them, we fix what they report |
 
-**Done when:** the [release checklist](05-test-and-release.md#release-checklist) is complete, and a stranger can go from the website to a working dock without help, and can build the app from a fresh clone.
+**Done when:** the [release checklist](05-test-and-release.md#release-checklist) is complete, and a stranger can go from the GitHub page to a working dock without help, uninstall it without a trace, and build it from a fresh clone.
 
 ## M10: Themes
 
@@ -431,7 +440,7 @@ Each starts with a small prototype, because it depends on what Windows supports.
 
 **Not possible with supported methods, as far as we found:** restyling File Explorer, Windows' own Start menu (ours opens in its place), other apps' title bars or the lock screen, and replacing the volume pop-up.
 
-**Done when:** each works from the Store package, and exiting puts Windows back as it was.
+**Done when:** each works from the setup program, and exiting puts Windows back as it was.
 
 ## M12: File preview
 
@@ -445,22 +454,9 @@ Estimates from 25 December 2026. For comparison, M0 to M6 took about 38 hours fr
 |---|---|---|---|
 | **M7** | 3-5 hours | About 1 hour, to look and decide two or three times | - |
 | **M8** | 3-4 hours | 1-2 hours. Also leave the PC alone for about 15 minutes per test round | 24 hours for F4 |
-| **M9** | About 1 hour, plus fixes | 1 day, spread out | Up to 3 business days for the Store, about a week for the beta |
 | **M10** | 2-4 hours | About 1 hour, to choose the themes | - |
 | **M11** | 3-5 hours | About 1 hour | - |
 | **M12** | 2-4 hours | Half an hour | - |
-
-### The next three days
-
-| Day | Claude | You |
-|---|---|---|
-| **26 December** | M7: V1 to V5. Early Store build | Choose the name, open the accounts, look at the new glass and icons |
-| **27 December** | M7: V6 to V8, then V9 and V10 if time allows. M8: F1, F3, F6 and F7 | Approve the look. Send the early build to the Store |
-| **28 December** | M8: F2, F5, F8, and start F4. Website as "coming soon" | Narrator, second monitor, sleep and wake. Find beta testers |
-
-**So on 28 December the build for the beta can be ready, not the release.** Beta testers get it through the Store, so they also wait for its first check. 26 and 27 December are a weekend: if that check takes the full three business days, it ends on 30 December. The release also needs the week of beta. Skipping the beta would save that week, but other people's PCs are the biggest thing we haven't tested.
-
-If time runs short, V9, V10, F9, F10 and F11 move to 1.1. The other items stay.
 
 ## Later ideas, not promised
 

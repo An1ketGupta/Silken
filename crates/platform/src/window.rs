@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
-use windows::Win32::System::{LibraryLoader::GetModuleHandleW, Power::{POWERBROADCAST_SETTING, RegisterPowerSettingNotification}, SystemServices::GUID_CONSOLE_DISPLAY_STATE, WinRT::*};
+use windows::Win32::System::{LibraryLoader::GetModuleHandleW, Power::{POWERBROADCAST_SETTING, RegisterPowerSettingNotification}, SystemServices::GUID_CONSOLE_DISPLAY_STATE, Threading::{CreateMutexW, OpenMutexW, OpenProcess, PROCESS_TERMINATE, SYNCHRONIZATION_SYNCHRONIZE, TerminateProcess}, WinRT::*};
 use windows::Win32::UI::{Controls::WM_MOUSELEAVE, HiDpi::*, Input::{Ime::*, KeyboardAndMouse::*}, WindowsAndMessaging::*};
 use windows::core::*;
 
@@ -30,6 +30,9 @@ thread_local!(static ON_END: RefCell<Option<Box<dyn FnMut()>>> = const { RefCell
 // The first half of a character that arrives in two messages, such as an emoji.
 thread_local!(static HALF: Cell<u16> = const { Cell::new(0) });
 
+/// Held by the running copy.
+const LOCK: &str = "Local\\ShellLayer.Running";
+
 /// Per-thread setup. Keep it alive for as long as the program runs.
 pub struct Session { _queue: windows::System::DispatcherQueueController, control: HWND, _lock: HANDLE }
 
@@ -38,7 +41,7 @@ pub fn start() -> Result<Option<Session>> {
     unsafe {
         QUIT.store(RegisterWindowMessageW(w!("ShellLayer.Quit")), Ordering::Relaxed);
         SETTINGS.store(RegisterWindowMessageW(w!("ShellLayer.Settings")), Ordering::Relaxed);
-        let lock = windows::Win32::System::Threading::CreateMutexW(None, true, &ours("Local\\ShellLayer.Running"))?;
+        let lock = CreateMutexW(None, true, &ours(LOCK))?;
         if GetLastError() == ERROR_ALREADY_EXISTS { return Ok(None) }
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)?;
         attach();
@@ -72,6 +75,30 @@ impl Session {
 
 /// Asks a running copy to exit cleanly, or to show its settings. Returns whether one was found.
 pub fn ask_to_quit() -> bool { tell(w!("ShellLayer.Quit")) }
+/// Asks a running copy to exit, and waits until it is gone. One that hangs is ended: what it changed is noted on the disk.
+/// Returns whether none runs any more.
+pub fn close_running() -> bool {
+    let runs = || unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &ours(LOCK)).map(|h| { let _ = CloseHandle(h); }) }.is_ok();
+    let began = std::time::Instant::now();
+    let mut asked = false;
+    while runs() {
+        let late = began.elapsed().as_secs();
+        // One that is just starting has no window yet.
+        if !asked { asked = ask_to_quit() }
+        if late >= 15 { return false }
+        if late >= 10 { end_running() }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    true
+}
+fn end_running() {
+    unsafe {
+        let mut id = 0;
+        let Ok(h) = FindWindowW(&ours(CONTROL), None) else { return };
+        GetWindowThreadProcessId(h, Some(&mut id));
+        if let Ok(p) = OpenProcess(PROCESS_TERMINATE, false, id) { let _ = TerminateProcess(p, 1); let _ = CloseHandle(p); }
+    }
+}
 pub fn ask_for_settings() -> bool { tell(w!("ShellLayer.Settings")) }
 fn tell(what: PCWSTR) -> bool {
     unsafe {

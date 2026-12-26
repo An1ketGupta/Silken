@@ -1,0 +1,15 @@
+name: Idea
+description: Something you would like it to do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do that you can't do now?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+      description: Look first at what we don't build and why, in docs/01-product-requirements.md.

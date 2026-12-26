@@ -1,0 +1,38 @@
+# Builds the setup program from a tag such as v1.0.0 and puts it into a draft release. Someone has to look at the draft and publish it.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag and the version agree
+        shell: powershell
+        run: |
+          . tools\product.ps1
+          if ($env:GITHUB_REF_NAME -ne "v$($Info.version)") { throw "$env:GITHUB_REF_NAME, but Cargo.toml says $($Info.version)" }
+          if ($Info.name_final -ne 'yes') { throw 'the name is not final' }
+          if (-not (Test-Path "docs\releases\$($Info.version).md")) { throw "docs\releases\$($Info.version).md is missing" }
+      - name: Lint, unit tests and release build
+        shell: powershell
+        run: tools\check.ps1
+      - name: Setup program
+        shell: powershell
+        run: |
+          tools\setup.ps1
+          . tools\product.ps1
+          Compress-Archive "target\symbols\$($Info.version)\*" "target\setup\symbols-$($Info.version).zip"
+      - name: Draft release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . tools\product.ps1
+          $files = Get-ChildItem target\setup -File | Where-Object Name -match '(-setup\.exe|\.sha256|^symbols-.*\.zip)$'
+          gh release create $env:GITHUB_REF_NAME $files.FullName --draft --verify-tag --title "$($Info.name) $($Info.version)" --notes-file "docs\releases\$($Info.version).md"
+          if ($LASTEXITCODE) { exit 1 }

@@ -1,0 +1,66 @@
+# Privacy policy of Skerry
+
+*Last changed on 27 December 2026*
+
+Skerry doesn't record how you use it, shows no advertising and needs no account. What it knows about you stays on your PC. It sends nothing by itself.
+
+This policy covers the Skerry app. An1ket Gupta publishes it. Questions go to the [issues on GitHub](../../issues), where everyone can read them, or [in private](../../security/advisories/new).
+
+## What stays on your PC
+
+| | |
+|---|---|
+| Your settings | What you chose in Settings and the apps in your dock. |
+| One colour | The main colour of your wallpaper, only if you take the accent colour from it. Skerry reads the picture for this and doesn't copy it. |
+| Launcher history | The apps, settings pages and paths of the files you opened from the launcher and from Start, and when, so the launcher can list them and put favourites first. Never what you typed. You can clear it in Settings, under Launcher. |
+| Apps you pinned | To the dock and to Start. |
+| A list of your apps | So the launcher opens quickly. |
+| A log | Technical notes for solving problems, without file names, window titles or searches. |
+| The last crash report | Only if you turned crash reports on. |
+
+To do its work, Skerry reads the names and pictures of your open windows, which apps have an icon on the Windows taskbar, what is playing and which apps play sound, the names, state and battery of your sound and Bluetooth devices, and the state of your network, battery, brightness and volume. It shows them to you and neither stores nor sends them. When you click what is playing in the notch, it also reads the names of the tabs in the browser that plays it, to find the right one. It keeps none of them and never looks inside a page.
+
+If you let Skerry hide the Windows taskbar, the Windows key opens our Start. While you hold that key, Skerry checks whether you press another one with it, so that Windows' own shortcuts keep working. It doesn't note which one.
+
+Start and the notch show your name, and Start also the files you opened lately. Skerry reads both from Windows when it needs them and doesn't store them. You can turn the files off in Settings, under Launcher.
+
+The notch remembers which files you dropped on it, and shows new pictures from your Screenshots folder. It keeps only where they are, in memory, until you exit Skerry. It never copies, stores or sends them. You can turn the screenshots off in Settings, under Notch.
+
+If you turn on the clipboard page of the notch, Skerry reads the texts you copy from then on and keeps the last 50, and those you pin, to show them to you. This is off until you turn it on. It leaves out what an app marks as private, as most password managers do; an app that doesn't mark a password can't be told from others. When you copy a picture or files, it only says that something was copied and doesn't look at what it is. The texts stay in memory until you exit Skerry or turn it off. It never stores, logs or sends them.
+
+If you connect Claude Code to the notch, Claude Code tells Skerry when it starts, stops, uses a tool or asks for permission. This is off until you turn it on. Skerry then adds its hooks to Claude Code's settings file, and takes them out when you turn it off. It keeps the name of the folder Claude Code works in, and what it asks for, such as a command, a web address or the place of a file, to show it to you. It leaves out what you write to Claude Code, what Claude Code writes back and what is in your files. All of this stays in memory until you exit Skerry or turn it off. Skerry never stores, logs or sends it. The only thing that goes back is your answer, to Claude Code on this PC.
+
+If you turn on notifications, Skerry also reads the notifications in Windows, to list them for you and to find sign-in codes in them. This is off until you turn it on, and Windows asks you too. They stay in memory while Skerry runs. It never stores, logs or sends them. A code goes to the clipboard only when you choose Copy, and is kept out of the clipboard history and other devices.
+
+When you open the list of Wi-Fi networks or Bluetooth devices, Skerry asks Windows for the names of those around you. Windows may ask whether Skerry may use your location, because nearby networks could reveal it. Skerry uses this only to show the list, and never works out, stores or sends where you are. A Wi-Fi password you type goes to Windows, which saves it like any other network's. Skerry doesn't keep it.
+
+## What leaves your PC, and when
+
+Only what you choose to send, in these two cases.
+
+### When you search the web
+
+If you choose a web search in the launcher, your browser opens the search engine you picked, with the words you typed. Until you choose it, nothing you type is sent.
+
+### When you send a crash report
+
+Crash reports are off until you turn them on. A report holds the kind of error, where in our program it happened, and the versions of Skerry and Windows. It is shown to you, and leaves your PC only if you send it yourself. If you copy it into a report on GitHub, everyone can read it there.
+
+## GitHub
+
+You get Skerry, its help and this page from GitHub, and what you write to us there is public. GitHub sees your internet address and shows us totals, such as the number of downloads. Its own privacy statement applies. Skerry opens these pages in your browser only when you choose them, and never looks for new versions by itself.
+
+## Changed copies
+
+Skerry is open source, so others may publish changed versions. This policy covers only the one we publish.
+
+## Your choices
+
+- Uninstalling Skerry deletes what it stored on your PC, and takes its hooks out of Claude Code's settings.
+- We hold nothing about you, except what you write to us. You can ask us to delete that.
+- We don't sell or rent information about you to anyone.
+- If you think we handle your information wrongly, please tell us. You can also complain to the data protection authority where you live.
+
+## Changes
+
+If this policy changes, the new version appears here with a new date. A change that sends more than is listed above will also be announced in the app's release notes before it takes effect.

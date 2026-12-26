@@ -1,8 +1,8 @@
-# Draws the logo at every size that Windows, the Store and the website need, into tools\package\assets.
+# Draws the logo for the program and its setup, tools\setup\app.ico, and for the README, docs\pictures\logo.png.
 # The files are kept in the repository, so run this only after changing the drawing.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
-$dir = "$PSScriptRoot\package\assets"; New-Item -ItemType Directory $dir -Force | Out-Null
+$dir = "$(Split-Path $PSScriptRoot)\docs\pictures"; New-Item -ItemType Directory $dir -Force | Out-Null
 
 # A wave over a shoreline of three dots: the bar's menu mark above, the dock below.
 function New-Logo([int]$Width, [int]$Height, [double]$Part) {
@@ -28,17 +28,7 @@ function New-Logo([int]$Width, [int]$Height, [double]$Part) {
 }
 function Save($bitmap, $name) { $bitmap.Save("$dir\$name.png", [System.Drawing.Imaging.ImageFormat]::Png); $bitmap.Dispose() }
 
-foreach ($scale in 100, 125, 150, 200, 400) {
-  $f = $scale / 100
-  Save (New-Logo ([int](44 * $f)) ([int](44 * $f)) 0.92) "Square44x44Logo.scale-$scale"
-  Save (New-Logo ([int](150 * $f)) ([int](150 * $f)) 0.5) "Square150x150Logo.scale-$scale"
-  Save (New-Logo ([int](50 * $f)) ([int](50 * $f)) 0.92) "StoreLogo.scale-$scale"
-}
-# The taskbar and Alt+Tab use these. Without the "unplated" ones, Windows puts a coloured square behind them.
-foreach ($n in 16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256) {
-  foreach ($kind in '', '_altform-unplated', '_altform-lightunplated') { Save (New-Logo $n $n 1.0) "Square44x44Logo.targetsize-$n$kind" }
-}
-Save (New-Logo 300 300 1.0) 'store-listing-300'
+Save (New-Logo 300 300 1.0) 'logo'
 
 # The program's own icon, with one picture for each size.
 $sizes = 16, 20, 24, 32, 40, 48, 64, 256
@@ -49,5 +39,5 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
   $n = [byte]($sizes[$i] % 256); $w.Write($n); $w.Write($n); $w.Write([uint16]0); $w.Write([uint16]1); $w.Write([uint16]32); $w.Write([uint32]$pictures[$i].Length); $w.Write([uint32]$at); $at += $pictures[$i].Length
 }
 foreach ($p in $pictures) { $w.Write($p) }
-[IO.File]::WriteAllBytes("$PSScriptRoot\package\app.ico", $o.ToArray())
-"$(@(Get-ChildItem $dir).Count) pictures, icon $([math]::Round($o.Length / 1KB)) KB"
+[IO.File]::WriteAllBytes("$PSScriptRoot\setup\app.ico", $o.ToArray())
+"icon $([math]::Round($o.Length / 1KB)) KB"

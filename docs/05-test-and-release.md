@@ -42,27 +42,23 @@ You use each build for normal work and note anything that feels slow, jumpy or s
 
 ## How users get the app
 
+Only from GitHub since 27 December 2026: a setup program on the releases page of the public repository. `.github/workflows/release.yml` builds it from the tag, so everyone can see which code it came from.
+
 | Path | Cost | What users see | Decision |
 |---|---|---|---|
-| **MSIX through the Microsoft Store** | Free signing | No SmartScreen warning | **Recommended** |
+| **Setup program from GitHub, not signed** | Free | "Windows protected your PC" on every new version, until enough people have used it. Smart App Control can block it completely | **For the first release.** The README explains the warning |
+| The same, signed through the [SignPath Foundation](https://signpath.org/terms) | Free for open source, if it accepts the project | The foundation as the publisher. Warnings at first, but the reputation carries over to new versions | **Next.** It wants a project that is already released and known, built by GitHub, with two-factor sign-in |
+| Signed with an OV certificate | About $150-300 a year | The same early warnings | Not worth it for a free app |
+| MSIX through the Microsoft Store | Free signing | No warning | Not wanted for now. The scripts for it are in the history before 27 December 2026 |
 | Building it from the source code | Free | Needs Rust and the Windows SDK | Always possible |
-| Download from GitHub, signed through the [SignPath Foundation](https://signpath.org/terms) | Free for open source, if it accepts the project | The publisher shown is the foundation | **Second choice**, for people without the Store. Apply once the code is public |
-| Installer signed with an OV certificate | About $150-300 a year | A warning at first, until enough people install it | Not worth it for a free app |
-| Installer signed with Azure Artifact Signing | About $10 a month | Same early warnings | Individuals in the USA and Canada only |
-| Unsigned installer | Free | A warning on every version. Smart App Control can block it completely | **Not recommended.** People would learn to ignore the warning |
 
-**Recommended flow:** the website and the README present the app. Their button opens the free Store listing. Every release is also a tag on GitHub, so anyone can see which code it was built from.
-
-Microsoft [allows free and open-source apps](https://www.windowscentral.com/microsoft/microsoft-removes-restrictions-on-generally-free-and-open-source-apps-in-microsoft-store) in the Store if the people who made them list them.
-
-Updates come through the Store, so we don't need to build an updater. Copies from GitHub or built from the source don't update by themselves.
+The app never looks for new versions by itself. "See the latest version" in Settings opens the releases page, and the new setup goes over the old version.
 
 ## Versions
 
 - `1.2.3`: 1 is a major version, 2 adds features, 3 fixes problems.
 - Every release has a tag such as `v1.2.3` and short, plain release notes.
-- Where the Store allows it, roll out in stages: 10%, then 50%, then everyone.
-- If a release goes wrong, stop the rollout and publish a fixed version with a higher number.
+- If a release goes wrong, mark it as a pre-release so that it is no longer the latest, and publish a fixed version with a higher number.
 
 ## Release checklist
 
@@ -72,30 +68,29 @@ Nothing is ticked until it has been checked on the version that is released. `to
 - [ ] All automated and manual tests pass
 - [ ] Every performance limit is met, including the 24-hour run
 - [ ] No known crash, and no bug that leaves the desktop unusable
-- [ ] Install, update and uninstall tested on a clean PC
+- [ ] `tools\test-setup.ps1` and `tools\test-leave.ps1` pass
+- [ ] Install, update and uninstall tested on a clean PC, with the file downloaded from GitHub
 - [ ] A fresh clone builds with only the steps in the README
 
 **Open source**
 - [ ] The repository is public, with `LICENSE`, `README.md` and `CONTRIBUTING.md`
 - [ ] Nothing private is in the code or its history
 - [ ] Security problems can be reported in private
-- [ ] The release has its tag, and its `.pdb` is kept
+- [ ] The release has its tag, its notes, the SHA-256 and the symbols
 
-**Legal and store**
+**Legal**
 - [ ] The final name has been checked for trademarks
 - [ ] No Apple or Microsoft artwork, fonts or names used as ours
 - [ ] The privacy policy is published
 - [ ] The licences of the parts others wrote are listed in the app
-- [ ] The Store listing says that it is free and open source, and links to the code
 
 **Support**
 - [ ] The help page covers taskbar restore and uninstalling
-- [ ] The support email works
+- [ ] Issues and private security reports are turned on
 
 ## Sources
 
 - [Code signing options](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)
 - [SmartScreen reputation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
-- [Microsoft Store FAQ](https://learn.microsoft.com/en-us/windows/apps/publish/faq/get-started-with-the-microsoft-store)
 
-Checked 24 December 2026, SignPath and the rules for open-source apps on 26 December, and the [Store policies](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies) (version 7.20) on 25 December 2026.
+Checked 24 December 2026, SignPath and SmartScreen again on 27 December.

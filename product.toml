@@ -1,24 +1,15 @@
-# What the app, the package and the website say about the product. This is the only place to change them.
-# Everything left empty is something only the maintainer can fill in. docs/08-launch-guide.md says where each comes from.
-# `tools\check-release.ps1` lists what is still missing. Nothing here is secret.
+# What the app and its setup say about the product. This is the only place to change them.
+# HELP.md, PRIVACY.md and README.md also hold the name. `tools\check-release.ps1` lists what is still missing. Nothing here is secret.
 
 # A temporary name until the final one is decided (docs/06-open-source.md#name).
 name = "Skerry"
-# "yes" once the name is chosen for good and the trademark checks are done. Only tools\check-release.ps1 reads it.
+# "yes" once the name is chosen for good and the trademark checks are done.
 name_final = "no"
 tagline = "A calm, polished desktop for Windows 11"
 
-# The address of the website, without a slash at the end, such as "https://example.com".
-site = ""
-# Where the source code is, without a slash at the end.
+# Where the source code, the help and the downloads are, without a slash at the end.
 source = "https://github.com/An1ketGupta/Floww-Shell_Layer"
-# Where people write to when it shouldn't be public, such as a security problem.
+# An email address for crash reports that may be public. Empty hides the button for it.
 support = ""
-# Who publishes it, as in the Store and the privacy policy.
-author = ""
-
-# From Partner Center, under Product identity.
-store_identity = ""
-store_publisher = ""
-# The Store listing's address, for the website's download button.
-store_link = ""
+# Who publishes it, as the setup says.
+author = "An1ket Gupta"
