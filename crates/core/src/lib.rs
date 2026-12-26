@@ -30,3 +30,4 @@ pub mod tint;
 pub mod timer;
 pub mod track;
 pub mod wallpaper;
+pub mod winkey;

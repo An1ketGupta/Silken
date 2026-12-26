@@ -24,12 +24,13 @@ use platform::finder::Finder;
 use platform::shell::{Guard, Monitor, Native, StartWatch, Watcher, give_to, here, native, taskbar};
 use platform::notes::{Listener, Notes};
 use platform::status::Watch;
-use platform::window::{WinKey, above_tab, ask_for_settings, ask_to_quit, drop_hotkey, hotkey, last_pressed, timer};
+use platform::window::{WinKey, above_tab, ask_for_settings, ask_to_quit, drop_hotkey, forget_windows_key, hotkey, last_pressed, timer, windows_key_pressed};
 use platform::worker::{Job, Worker};
 use platform::{Event, Rect, Result, WinId, clipboard, crash, gfx::Gfx, notice};
 use serde::{Deserialize, Serialize};
 use platform::wallpaper::{self, Ask, Wall};
 use settings::{Known, Page, Start};
+use shell_core::winkey::is_start;
 use shell_core::{agents::Link, apps::{App, Handle}, product, runs::Runs, search::History, settings::{Mode, Settings, WALL_ACCENT}, shortcut::Shortcut, store};
 use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
 use ui::Theme;
@@ -356,6 +357,8 @@ impl Shell<'_> {
         let middle = || self.screens.iter().find(|m| m.rect.contains(x, y)).or(self.screens.first()).map(|m| (*m, ((m.free.left + m.free.right) / 2, m.free.bottom - (8. * m.scale) as i32), ui::menu::From::Above));
         let Some((monitor, at, from)) = from_dock.or_else(middle) else { return Ok(false) };
         let top = if self.bar.is_some() { bar::BELOW } else { 8. };
+        // From here on, a press of it may be for Search.
+        forget_windows_key();
         match &mut self.start { Some(x) => x.toggle(start::Place { monitor, top, at, from, keyboard }), None => Ok(false) }
     }
     /// Takes the Windows key while the taskbar is hidden and our Start can answer, or gives it back.
@@ -368,7 +371,11 @@ impl Shell<'_> {
     /// first, and ours opens once that has happened.
     /// Windows gives Search the keyboard a moment before it says that it is really Start, so for Search we wait to be `sure`.
     fn replace_windows(&mut self, sure: bool) -> Result<()> {
-        let Some(seen) = native() else {
+        let seen = native();
+        let theirs = matches!(seen, Some(Native::Start | Native::Search));
+        if let Some(x) = &mut self.start { x.theirs(theirs) }
+        if let Some(l) = &mut self.launcher { l.theirs(theirs) }
+        let Some(seen) = seen else {
             if platform::apps::front().is_some() { self.taskbar_asked = false }
             return match self.instead.take() {
                 Some(Instead::Start(keyboard)) => self.toggle_start(keyboard).map(|_| ()),
@@ -379,16 +386,19 @@ impl Shell<'_> {
         // It didn't close in time, so it stays, and nothing may open later by surprise.
         if self.instead.is_some() { if sure { self.instead = None } return Ok(()) }
         if !self.taskbar_away() { return Ok(()) }
-        let seen = if seen == Native::Search && self.start_watch.as_ref().is_some_and(|w| w.visible()) { Native::Start } else { seen };
+        let announced = self.start_watch.as_ref().is_some_and(|w| w.visible());
+        let closed_ours = sure && self.start.as_ref().is_some_and(|x| x.is_open() || x.just_left());
+        let seen = if seen == Native::Search && is_start(announced, closed_ours, self.win_key.is_some().then(windows_key_pressed)) { Native::Start } else { seen };
         match seen {
             Native::Search if !sure => timer(self.control, TIMER_SEARCH, 90),
             // Pressed again, it closes.
             Native::Start => if let Some(open) = self.start.as_mut().map(|x| x.is_open() || x.just_left()) {
-                if open && let Some(x) = &mut self.start { x.close(false)? }
+                // Closed as if it had noticed by itself, because Windows may report its own once more.
+                if open && let Some(x) = &mut self.start && x.is_open() { x.leave()?; x.theirs(true) }
                 self.close_theirs(if open { Instead::Nothing } else { Instead::Start(false) });
             },
             Native::Search => if let Some(open) = self.launcher.as_mut().map(|l| l.is_open() || l.just_left()) {
-                if open && let Some(l) = &mut self.launcher { l.hide()? }
+                if open && let Some(l) = &mut self.launcher && l.is_open() { l.leave()?; l.theirs(true) }
                 self.close_theirs(if open { Instead::Nothing } else { Instead::Search });
             },
             Native::Taskbar => if !self.taskbar_asked {
@@ -548,6 +558,11 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
         if matches!(e, Event::Foreground | Event::WindowsStart(_) | Event::Timer(TIMER_SEARCH)) {
             let began = std::time::Instant::now();
             let was = s.start.as_ref().is_some_and(|x| x.is_open());
+            // Shows in which order Windows reports its own, which differs from time to time.
+            if timing {
+                let what = match e { Event::Foreground => "front changed", Event::WindowsStart(true) => "start came", Event::WindowsStart(false) => "start went", _ => "time is up" };
+                step(&format!("{what}: windows' own {:?}, visible {}, ours open {was}, waiting {}", native(), s.start_watch.as_ref().is_some_and(|w| w.visible()), s.instead.is_some()));
+            }
             let r = s.replace_windows(matches!(e, Event::Timer(TIMER_SEARCH)));
             s.check("start", r);
             if last_pressed() != pressed { pressed = last_pressed(); step(&format!("asked for the front at {pressed}")) }
