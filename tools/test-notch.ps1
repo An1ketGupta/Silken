@@ -34,7 +34,8 @@ try {
   Go @low
   Check 'with nothing to show it is hidden' (Wait-For { Is-Away }) (Notch)
   Shot 'away'
-  Go $mid 0; Start-Sleep -Milliseconds 900; Check 'and stays closed under the pointer' (-not (Is-Open)) (Notch)
+  Go $mid 0; Start-Sleep -Milliseconds 900; Check 'under the pointer it comes out with a name, and stays closed' ((Find 'Notch, *') -and -not (Is-Open)) (Notch)
+  Shot 'named'
   [Desk]::Click($false); Check 'a click opens it' (Wait-For { Is-Open } 1500) (Notch)
   Shot 'open'
   Go @low; Check 'closes after the pointer has left' (Wait-For { Is-Away } 1500) (Notch)
@@ -105,8 +106,10 @@ try {
     Check 'typing finds one' (Wait-For { (Find 'Shell test one,*') -and -not (Find 'Shell test two,*') }) (Notch)
     Shot 'copies-find'; [Desk]::Keys(0x0D); Check 'Enter copies it again' (Wait-For { $clip::GetText() -eq 'Shell test one' }) (Notch)
     Check 'and the notch says so' (Wait-For { Find 'Copied' } 1500) (Notch)
+    Go @low; [void](Wait-For { -not (Is-Open) } 1500); Start-Sleep -Milliseconds 1700
+    $clip::SetText('Shell test one'); Check 'it says so for what is copied elsewhere, too' (Wait-For { Find 'Copied' } 1500) (Notch); Shot 'copied'; Start-Sleep -Milliseconds 1700
     # It opens on the running timer.
-    Go @low; Go $mid 4; [void](Wait-For { Is-Open } 1500); Click 'Clipboard'; [void](Wait-For { Find 'Shell test one,*' }); Click 'Pin'; Click 'Clear'
+    Go $mid 4; [void](Wait-For { Is-Open } 1500); Click 'Clipboard'; [void](Wait-For { Find 'Shell test one,*' }); Click 'Pin'; Click 'Clear'
     Check 'Clear leaves the pinned one' (Wait-For { (Find 'Shell test one,*') -and -not (Find 'Shell test two,*') }) (Notch)
   }
   Click 'Music'; Go @low; [void](Wait-For { -not (Is-Open) } 1500)

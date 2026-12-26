@@ -171,6 +171,13 @@ fn whole(w: f32, h: f32, label: String) -> Item { Item { help: "Opens the notch"
 /// The hidden notch. Nothing can be seen, but the edge of the screen can still be pressed.
 pub fn away(files: usize) -> Page { (vec![whole(AWAY, HIGH, match files { 0 => "Notch".into(), 1 => "Notch, 1 file".into(), n => format!("Notch, {n} files") })], AWAY, HIGH) }
 
+/// The notch with nothing to show but who it belongs to. `room` is the most width that the bar leaves for it.
+pub fn named_after(g: &Gfx, body: f32, name: &str, room: f32) -> Page {
+    let wide = (g.text_width(name, Font::Bold, body) + 2.).min(TITLE).min((room - 2. * PAD).max(20.)).ceil();
+    let w = ((wide + 2. * PAD) / 2.).ceil().max(AWAY.min(room.max(60.)) / 2.) * 2.;
+    (vec![Item::plain([((w - wide) / 2.).round(), 0., wide, HIGH], text(name, Font::Bold, body, Ink::Strong)), whole(w, HIGH, format!("Notch, {name}"))], w, HIGH)
+}
+
 /// The closed notch with what is playing, or else with the time that runs. `waits` is how many things Claude Code waits for, and `room` the most width that the bar leaves for it.
 pub fn closed(g: &Gfx, body: f32, media: Option<&Media>, waits: usize, time: &Clock, room: f32) -> Page {
     // Someone who waits matters more than the time.
@@ -600,6 +607,10 @@ pub mod tests {
             assert!(w <= room.max(86.) + 1. && h == HIGH, "{room}: {w}");
             assert!(v.iter().all(|i| i.area[0] >= 0. && i.area[0] + i.area[2] <= w + 0.01));
             assert_eq!(v.iter().filter(|i| i.active()).count(), 1);
+        }
+        for (name, room) in ["Ada", "A First Name That Goes On And On Until The End"].into_iter().flat_map(|n| [1000., 200., 90.].map(|r| (n, r))) {
+            let (v, w, h) = named_after(g, 13., name, room);
+            assert!(w <= room + 1. && h == HIGH && v.iter().all(|i| i.area[0] >= 0. && i.area[0] + i.area[2] <= w), "{name} {room}: {w}");
         }
         let time = Some(("24 min".into(), "24 minutes left".into(), true));
         assert_eq!(closed(g, 13., None, 0, &time, 1000.).0[1].label, "Notch, 24 minutes left");

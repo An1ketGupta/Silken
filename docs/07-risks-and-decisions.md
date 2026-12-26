@@ -180,5 +180,8 @@ Questions 2 and 4 were about selling and are gone.
 | 2026-12-27 | Find these apps in a list that Windows keeps for its own Settings page, although it isn't documented | We only read it, and the function that says which icons are there now is documented. If the list goes away, ours is empty and nothing else breaks | Proposed |
 | 2026-12-27 | Quit goes through the Restart Manager. Ending an app by force is offered only after it didn't quit, and asks first | A close message only hides most of these apps, and force can lose unsaved work | Agreed. Tested on programs of our own that quit, hide, refuse and hang; not yet on other apps |
 | 2026-12-27 | Parts of Windows, such as Windows Security, are listed but can't be quit | It would only take away a warning sign | Agreed |
+| 2026-12-27 | The hidden notch comes out with the user's first name when the pointer is at the top edge, or when the bar slides in | You asked for it. Before, nothing showed that a notch was there | Agreed. That it comes along with the bar is proposed |
+| 2026-12-27 | Resting on the name opens the notch after 1.2 seconds instead of half a second, and only if there is something on it | The name would be gone before anyone has read it. A click opens it at once | Proposed |
+| 2026-12-27 | The notch says "Copied" when something is copied, but only while the clipboard page is on | You asked for it. While that page is off, we promise not to look at the clipboard. "Say when something changes" turns it off | Agreed, the condition is proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

@@ -756,6 +756,9 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
         // A bar that hides itself stays while a card is open below it, and comes when the pointer is at the hidden notch, which lies over its edge.
         let needed = s.panel.as_ref().and_then(|p| p.open_on()).or_else(|| s.screens.first().map(|m| m.rect).filter(|_| s.notch.as_ref().is_some_and(|n| n.touched())));
         if let Some(b) = &mut s.bar { b.keep(needed) }
+        // The hidden notch comes and goes with it.
+        let out = s.bar.as_ref().zip(s.screens.first()).is_some_and(|(b, m)| b.is_out(m.rect));
+        if let Some(n) = &mut s.notch { let r = n.along(out); s.check("notch", r) }
         if rebuild { step("rebuilding"); let r = s.build(); s.check("rebuild", r); step("rebuilt") }
         if rebuild || matches!(e, Event::Foreground | Event::Fullscreen { .. } | Event::WindowList(_) | Event::Timer(TIMER_RESERVE | TIMER_REBUILD)) { s.guard(); s.take_windows_key() }
         if matches!(e, Event::Foreground | Event::WindowList(_) | Event::Timer(TIMER_EDGE)) { s.guard.raise() }

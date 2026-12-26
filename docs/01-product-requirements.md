@@ -75,9 +75,9 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 
 | ID | Requirement | Priority |
 |---|---|---|
-| N1 | A notch in the middle of the top edge that shows what is playing, opens for the track, and is hidden while it has nothing to show | Should |
+| N1 | A notch in the middle of the top edge that shows what is playing, opens for the track, and is hidden while it has nothing to show. The pointer at the top edge then brings it out with the user's first name | Should |
 | N2 | Say for a moment when the PC charges, the battery is low, or headphones connect | Should |
-| N3 | Take files, show new screenshots, and hand both out again by dragging or copying | Should |
+| N3 | Take files, say when something was copied, show new screenshots, and hand both out again by dragging or copying | Should |
 | N4 | Clipboard history with search and pins, off until the user turns it on, and a focus timer with a stopwatch | Should |
 | N5 | Receive files from a phone over Wi-Fi with a QR code. Left out at your request on 26 December 2026 | Could |
 | N6 | Show when Claude Code waits or is done, and allow or deny what it asks for. Only once the user has connected it | Should |

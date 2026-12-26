@@ -166,6 +166,8 @@ Both came together on 27 December 2026: the page for Claude Code has its button 
 
 **Added on 27 December 2026** at your request: a click on what is playing goes to its window or tab, and a cross hides the notch (N7). A test chooses tabs in Edge, Chrome and Brave on a desktop that nobody sees. `test-notch` passed 56 of 57 checks on the `fast` build, among them all the new ones and the page for Claude Code on the combined version. The other one was a mistake of the test: it expected the copied texts where the notch opens on the running timer. It is corrected, but hasn't run again. **Open:** going to a player hasn't been tried on the real desktop, nor with Firefox, Spotify or a second virtual desktop.
 
+**Added on 27 December 2026** at your request, on the branch `notch-idle`: the hidden notch comes out with your first name when the pointer is at the top edge or the bar slides in, and it says "Copied" when you copy something. Unit tests, hidden windows and pictures in all looks pass. **Open:** `test-notch`, which now checks both, hasn't run with these changes.
+
 **Open for stage 3:** the menu of a copied text, and a timer that ends while the PC sleeps. The test for noticing copies runs on a hidden clipboard of its own, so it never touches the user's. Pinned texts are gone after exiting, because nothing copied is stored; whether they should stay is up to you.
 
 **Open for stage 2:** a real screenshot with the Snipping Tool, dragging from and to Explorer and onto a dock icon, the menu of a file, and copying and pasting files.

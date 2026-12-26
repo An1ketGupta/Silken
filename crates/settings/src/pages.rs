@@ -165,7 +165,7 @@ impl Facts<'_> {
                     };
                     v.push(switch("Say when Claude Code waits", help, n.agents, Act::NotchAgents));
                     v.push(switch("Sound when the focus timer ends", "The one that Windows uses for reminders", n.sound, Act::NotchSound));
-                    v.push(switch("Say when something changes", "For a few seconds: charging, a low battery, headphones that connect, and new screenshots", n.news, Act::NotchNews));
+                    v.push(switch("Say when something changes", "For a few seconds: charging, a low battery, headphones that connect, new screenshots, and what you copy while the notch keeps it", n.news, Act::NotchNews));
                     v.push(switch("Hide it when sharing the screen", "It also stays out of screenshots and recordings", n.private, Act::NotchPrivate));
                     v.push(Item::Text("Drop files on the notch to keep them at hand, and drag them out where you need them. The files themselves stay where they are. The list is gone when you exit.".into()));
                     v.push(Item::Text("While it is hidden, click the middle of the top edge or press Ctrl+Alt+N to open it.".into()));
