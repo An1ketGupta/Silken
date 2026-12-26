@@ -10,7 +10,7 @@ fn stage(g: &Gfx, set: &Set, bar: bool) -> (Stage, Looks) {
     (Stage::new(g, &l).unwrap(), l)
 }
 fn page(g: &Gfx, s: &Status, shown: Shown) -> Page {
-    match shown { Shown::Away => content::away(2), Shown::Closed => content::closed(g, 13., s.media.as_ref(), 0, &None, 600.), Shown::News => content::news(g, 13., &News::Shot, None), Shown::Music => content::music(s.media.as_ref(), None, 0),
+    match shown { Shown::Away => content::away(2), Shown::Named => content::named_after(g, 13., s.media.as_ref().map_or("Ada", |m| &m.title), 600.), Shown::Closed => content::closed(g, 13., s.media.as_ref(), 0, &None, 600.), Shown::News => content::news(g, 13., &News::Shot, None), Shown::Music => content::music(s.media.as_ref(), None, 0),
         Shown::Files => {
             let (mut shelf, mut thumbs) = (Shelf::default(), Thumbs::new());
             shelf.add(&[r"C:\a\one.png".into(), format!(r"C:\a\{}.txt", s.media.as_ref().map_or("", |m| &m.title))]);
@@ -42,7 +42,7 @@ fn windows_accepts_the_shape_and_words_fit() {
     content::tests::only_what_shows_whole_can_be_allowed(&g);
     for floating in [false, true] {
         let (mut st, l) = stage(&g, &Set { floating, ..Default::default() }, true);
-        for shown in [Shown::Away, Shown::Closed, Shown::Away, Shown::Music, Shown::Files, Shown::Clips, Shown::Closed, Shown::News, Shown::Files, Shown::Timer, Shown::Agents, Shown::Music] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
+        for shown in [Shown::Away, Shown::Named, Shown::Away, Shown::Closed, Shown::Named, Shown::Music, Shown::Files, Shown::Clips, Shown::Closed, Shown::News, Shown::Files, Shown::Timer, Shown::Agents, Shown::Music] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
         // Drawing it again leaves the overview and our panels in front.
         let above = Surface::new(Kind::Panel, "Above").unwrap();
         above.raise();
@@ -132,6 +132,68 @@ fn it_hides_until_something_happens(g: &Gfx, control: WinId) {
     n.agents.answered(1);
     n.show().unwrap();
     assert_eq!(n.stage.shown, Some(Shown::Away));
+    it_shows_the_name(&mut n);
+    it_says_that_something_was_copied(&mut n);
+}
+
+/// The pointer at the edge, or the bar, brings the user's name out while nothing else is going on.
+fn it_shows_the_name(n: &mut Notch) {
+    let win = n.stage.input.id();
+    let does = |n: &mut Notch, all: &[Event]| { for e in all { n.handle(e).unwrap() } n.stage.shown.unwrap() };
+    let (comes, leaves, waits) = (|| Event::Move { win, x: 60, y: 0 }, || Event::Leave { win }, || Event::Timer(TIMER_CALL));
+    (n.clips, n.agents) = (Clips::default(), Agents::default());
+    // It is still there from before.
+    does(n, &[leaves(), waits()]);
+    assert_eq!(does(n, &[comes(), waits()]), Shown::Away, "nobody knows the name yet");
+    assert_eq!(does(n, &[Event::Person("ada lovelace".into())]), Shown::Named);
+    assert!(n.items().iter().any(|i| i.label == "Notch, Ada") && n.touched(), "the bar stays, too");
+    assert_eq!(does(n, &[Event::Timer(TIMER_MIND)]), Shown::Named, "there is nothing to open it for");
+    assert_eq!(does(n, &[leaves()]), Shown::Named, "not at once");
+    assert_eq!(does(n, &[waits()]), Shown::Away);
+    assert_eq!(does(n, &[comes(), leaves(), waits()]), Shown::Away, "the pointer only passed by");
+    n.along(true).unwrap();
+    assert_eq!((n.stage.shown, n.touched()), (Some(Shown::Named), false));
+    // A click opens it, and afterwards it is as before.
+    n.press(Part::Open).unwrap();
+    assert_eq!(n.stage.shown, Some(Shown::Music));
+    n.think(Mind::close).unwrap();
+    assert_eq!(n.stage.shown, Some(Shown::Named));
+    n.along(false).unwrap();
+    assert_eq!(n.stage.shown, Some(Shown::Away));
+    // With something to open it for, resting there does that, too.
+    n.clips.add("Text".into(), 0);
+    assert_eq!(does(n, &[comes(), waits()]), Shown::Named);
+    assert_eq!(does(n, &[Event::Timer(TIMER_MIND)]), Shown::Clips);
+    assert_eq!(does(n, &[leaves(), Event::Timer(TIMER_MIND)]), Shown::Away);
+    // What goes on comes first, and one that was sent away stays away.
+    n.along(true).unwrap();
+    let plays = |on: bool| Event::Status(Status { media: laptop().media.filter(|_| on), ..laptop() });
+    assert_eq!(does(n, &[plays(true)]), Shown::Closed);
+    n.press(Part::Open).unwrap();
+    n.press(Part::Hide).unwrap();
+    assert_eq!(n.stage.shown, Some(Shown::Away));
+    assert_eq!(does(n, &[plays(false), Event::Timer(TIMER_BACK)]), Shown::Named);
+    n.along(false).unwrap();
+}
+
+fn it_says_that_something_was_copied(n: &mut Notch) {
+    let copied = |n: &mut Notch, s: Option<&str>| { n.handle(&Event::Copied(s.map(str::to_string))).unwrap(); n.news.clone() };
+    n.stage.hidden = false;
+    n.clips = Clips::default();
+    assert_eq!(copied(n, Some("Text")), None, "the user doesn't want copied texts kept, so nothing is said about them");
+    n.set.clips = true;
+    assert_eq!((copied(n, Some("Text")), n.stage.shown, n.choose_page()), (Some(News::Copied), Some(Shown::News), Shown::Clips));
+    n.handle(&Event::Timer(TIMER_NEWS)).unwrap();
+    assert_eq!((n.stage.shown, copied(n, None), n.found.len()), (Some(Shown::Away), Some(News::Copied), 1), "a picture isn't kept");
+    // A screenshot is copied and saved, in any order.
+    n.say(News::Shot).unwrap();
+    assert_eq!((copied(n, None), n.news.take()), (Some(News::Shot), Some(News::Shot)));
+    n.set.news = false;
+    assert_eq!(copied(n, Some("Text")), None, "turned off");
+    n.set.news = true;
+    n.mind.hide();
+    assert_eq!(copied(n, Some("Text")), None, "sent away");
+    n.mind.back();
 }
 
 /// Opens and closes a hidden notch again and again. cargo test --profile fast -p notch leaks -- --ignored --nocapture
@@ -154,7 +216,7 @@ fn leaks_nothing() {
             // Another track each time, and now and then none.
             if let Some(m) = &mut s.media { m.title = format!("Track {round} {n}") }
             if n % 5 == 0 { s.media = None }
-            for shown in [Shown::Away, Shown::Closed, Shown::News, Shown::Music, Shown::Files, Shown::Clips, Shown::Timer, Shown::Agents] { st.show(&g, &l.theme, &l.set, shown, page(&g, &s, shown)).unwrap(); settle(6) }
+            for shown in [Shown::Away, Shown::Named, Shown::Closed, Shown::News, Shown::Music, Shown::Files, Shown::Clips, Shown::Timer, Shown::Agents] { st.show(&g, &l.theme, &l.set, shown, page(&g, &s, shown)).unwrap(); settle(6) }
             if n % 10 == 0 { st = stage(&g, &Set::default(), true).0 }
         }
         settle(500);

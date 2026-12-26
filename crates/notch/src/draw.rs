@@ -238,6 +238,7 @@ mod tests {
             crate::content::Clocks { times: &t, now }.page()
         };
         let pages: Vec<(&str, Page)> = vec![
+            ("named", crate::content::named_after(&g, 13., "Ada", 900.)), ("named-long", crate::content::named_after(&g, 13., "Wolfeschlegelsteinhausenbergerdorff", 900.)),
             ("playing", closed(&g, 13., Some(&st), 0, &None, 900.)), ("paused", closed(&g, 13., Some(&paused), 0, &None, 180.)),
             ("charging", news(&g, 13., &News::Charging(64), None)), ("low", news(&g, 13., &News::Low(20), None)), ("headphones", news(&g, 13., &News::Headphones("WH-1000XM5".into()), None)),
             ("music", music(Some(&st), None, 0)), ("music-plain", music(Some(&plain), None, 0)), ("music-none", music(None, None, 0)), ("music-keys", music(Some(&st), None, 0)), ("music-source", music(Some(&st), None, 0)), ("shot", news(&g, 13., &News::Shot, Some(wide.clone()))),

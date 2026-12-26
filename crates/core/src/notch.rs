@@ -2,8 +2,12 @@
 
 /// Resting on the notch this long opens it. Passing over it on the way to a window's title bar doesn't.
 pub const OPEN_AFTER: u32 = 140;
-/// The same where the notch is hidden and only the edge of the screen feels the pointer, which also goes there for other things.
+/// The same where the user sent the notch away and only the edge of the screen feels the pointer, which also goes there for other things.
 pub const OPEN_HIDDEN: u32 = 500;
+/// The same where it has nothing to show but the user's name, which would be gone before it is read.
+pub const OPEN_NAMED: u32 = 1200;
+/// Resting at the edge this long brings the hidden notch out with the name. The bar takes as long.
+pub const COME_AFTER: u32 = 180;
 /// A paused track stays in sight this long.
 pub const LINGER: u32 = 10_000;
 /// It stays this long after the pointer has left, so missing its edge isn't punished.
@@ -65,6 +69,13 @@ impl News {
     pub fn time(&self) -> u32 { match self { News::Shot => NEWS + 2000, News::Time(_) | News::Waits(_) => 10_000, News::Finished(_) => NEWS + 2000, News::Copied => 1500, _ => NEWS } }
     /// The user asked for it, so it isn't one of those that can be turned off.
     pub fn asked_for(&self) -> bool { matches!(self, News::Time(_) | News::Copied | News::Waits(_) | News::Finished(_)) }
+}
+
+/// What to call someone whose full name or account this is: the first name, which a comma puts last. Many type their account in small letters.
+pub fn first_name(person: &str) -> String {
+    let first = person.split_once(',').map(|p| p.1).filter(|p| !p.trim().is_empty()).unwrap_or(person);
+    let mut c = first.split_whitespace().next().unwrap_or_default().trim_matches(',').chars();
+    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
 }
 
 /// The battery is worth a word at these.
@@ -179,6 +190,10 @@ mod tests {
         assert_eq!(power((64, true), (64, false)), None);
         assert_eq!([(21, 20), (20, 19), (12, 9), (6, 5), (5, 4)].map(|(a, b)| power((a, false), (b, false))), [Some(News::Low(20)), None, Some(News::Low(9)), Some(News::Low(5)), None]);
         assert_eq!(power((15, true), (15, false)), Some(News::Low(15)));
+    }
+    #[test]
+    fn it_calls_people_by_their_first_name() {
+        for (all, first) in [("ada lovelace", "Ada"), ("Lovelace, Ada", "Ada"), ("Ada", "Ada"), ("Ada,", "Ada"), ("élise", "Élise"), ("王小明", "王小明"), ("  ", ""), ("", ""), (",", "")] { assert_eq!(first_name(all), first, "{all}") }
     }
     #[test]
     fn the_nearer_neighbour_limits_the_width() {

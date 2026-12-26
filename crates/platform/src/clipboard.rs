@@ -3,7 +3,7 @@ use crate::events::{Event, post};
 use std::sync::{Mutex, mpsc::{Sender, channel}};
 use std::time::Duration;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
-use windows::Win32::System::{DataExchange::*, Memory::*, Ole::CF_UNICODETEXT};
+use windows::Win32::System::{DataExchange::*, Memory::*, Ole::{CF_BITMAP, CF_DIB, CF_HDROP, CF_UNICODETEXT}};
 use windows::core::w;
 
 struct Open;
@@ -86,8 +86,9 @@ impl Drop for Copies {
 /// Something was copied. What it is, nobody has looked at yet.
 pub(crate) fn changed() { if let Some(r) = &*READER.lock().unwrap() { let _ = r.send(()); } }
 
-/// The text that was just copied, unless its app asks others to leave it alone. Then not even the text is read.
-fn copied() -> Option<String> {
+/// What was just copied, as [`Event::Copied`] has it. None if nothing was, or if its app asks others to leave it alone.
+/// Then not even a text is read. Pictures and files never are.
+fn copied() -> Option<Option<String>> {
     let _open = Open::patient(20, 15)?;
     let has = |name| unsafe { let f = RegisterClipboardFormatW(name); IsClipboardFormatAvailable(f).is_ok().then_some(f) };
     let skip = has(w!("ExcludeClipboardContentFromMonitorProcessing")).or(has(w!("Clipboard Viewer Ignore"))).is_some();
@@ -101,7 +102,9 @@ fn copied() -> Option<String> {
         n
     });
     if shell_core::clips::is_private(skip, can) { return None }
-    text(shell_core::clips::LONGEST)
+    let there = |f| unsafe { IsClipboardFormatAvailable(f) }.is_ok();
+    if there(CF_UNICODETEXT.0 as u32) { return Some(text(shell_core::clips::LONGEST)) }
+    [CF_HDROP, CF_DIB, CF_BITMAP].iter().any(|f| there(f.0 as u32)).then_some(None)
 }
 
 #[cfg(test)]
@@ -142,21 +145,22 @@ mod tests {
             crate::run(|e| match e { Event::Copied(s) => { got = Some(s); false } Event::Timer(99) => false, _ => true });
             got
         };
-        let put_with = |s: &str, name: PCWSTR, n: u32| unsafe {
+        let put_as = |all: &[(u32, Vec<u8>)]| unsafe {
             let _open = Open::new().unwrap();
             EmptyClipboard().unwrap();
-            for (f, bytes) in [(RegisterClipboardFormatW(name), n.to_le_bytes().to_vec()), (CF_UNICODETEXT.0 as u32, crate::wide(s).iter().flat_map(|c| c.to_le_bytes()).collect())] {
+            for (f, bytes) in all {
                 let m = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).unwrap();
                 (GlobalLock(m) as *mut u8).copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
                 let _ = GlobalUnlock(m);
-                SetClipboardData(f, Some(HANDLE(m.0))).unwrap();
+                SetClipboardData(*f, Some(HANDLE(m.0))).unwrap();
             }
         };
+        let put_with = |s: &str, name: PCWSTR, n: u32| put_as(&[(unsafe { RegisterClipboardFormatW(name) }, n.to_le_bytes().to_vec()), (CF_UNICODETEXT.0 as u32, crate::wide(s).iter().flat_map(|c| c.to_le_bytes()).collect())]);
         copy("before");
         let watch = Copies::watch().unwrap();
         assert_eq!(next(), None, "only what is copied from now on");
         copy("Größe 👍");
-        assert_eq!(next().as_deref(), Some("Größe 👍"));
+        assert_eq!(next(), Some(Some("Größe 👍".into())));
         copy_secret("123456");
         assert_eq!(next(), None);
         put_with("password", w!("ExcludeClipboardContentFromMonitorProcessing"), 1);
@@ -164,9 +168,15 @@ mod tests {
         put_with("password", w!("Clipboard Viewer Ignore"), 1);
         assert_eq!(next(), None);
         put_with("fine", w!("CanIncludeInClipboardHistory"), 1);
-        assert_eq!(next().as_deref(), Some("fine"));
+        assert_eq!(next(), Some(Some("fine".into())));
         copy(&"x".repeat(shell_core::clips::LONGEST + 1));
-        assert_eq!(next(), None);
+        assert_eq!(next(), Some(None), "too long to keep, but it was copied");
+        put_as(&[(CF_HDROP.0 as u32, vec![0; 24])]);
+        assert_eq!(next(), Some(None), "files");
+        put_as(&[(CF_HDROP.0 as u32, vec![0; 24]), (unsafe { RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")) }, vec![1; 4])]);
+        assert_eq!(next(), None, "private files");
+        { let _open = Open::new().unwrap(); unsafe { EmptyClipboard() }.unwrap(); }
+        assert_eq!(next(), None, "emptied");
         drop(watch);
         copy("after");
         assert_eq!(next(), None);

@@ -28,7 +28,7 @@ use shell_core::agents::{Agents, Link, What};
 use shell_core::apps::Handle;
 use shell_core::clips::Clips;
 use shell_core::edit::Line;
-use shell_core::notch::{LINGER, Mind, News, OPEN_HIDDEN, power};
+use shell_core::notch::{CLOSE_AFTER, COME_AFTER, LINGER, Mind, News, OPEN_HIDDEN, OPEN_NAMED, first_name, power};
 use shell_core::panel::{step, value_at};
 use shell_core::pointer::Pointer;
 use shell_core::settings::Notch as Set;
@@ -54,6 +54,8 @@ const TIMER_TIMES: usize = 85;
 const TIMER_READY: usize = 86;
 /// Nothing has played for a while, so a notch that was sent away is as usual again.
 const TIMER_BACK: usize = 87;
+/// The pointer has rested at the edge where the notch is hidden, or left it a moment ago.
+const TIMER_CALL: usize = 88;
 /// Between two videos nothing plays for a moment, in milliseconds.
 const PAUSE: u32 = 5000;
 /// A click this soon after a request came into sight was meant for something else, in milliseconds.
@@ -75,10 +77,10 @@ pub enum Request { /** Keep what is copied from now on. */ KeepCopies, /** Conne
 
 /// What the notch is showing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Shown { /** Nothing is going on, so nothing can be seen. */ Away, Closed, News, Music, Files, Clips, Timer, Agents }
+enum Shown { /** Nothing is going on, so nothing can be seen. */ Away, /** The same while the pointer is at the top edge: only the user's name. */ Named, Closed, News, Music, Files, Clips, Timer, Agents }
 /// The pages, from left to right.
 const PAGES: [(Shown, Part); 5] = [(Shown::Music, Part::Music), (Shown::Files, Part::Files), (Shown::Clips, Part::Clips), (Shown::Timer, Part::Timer), (Shown::Agents, Part::Agents)];
-impl Shown { fn open(self) -> bool { !matches!(self, Shown::Away | Shown::Closed | Shown::News) } }
+impl Shown { fn open(self) -> bool { !matches!(self, Shown::Away | Shown::Named | Shown::Closed | Shown::News) } }
 
 /// What the menu of a file or of a copied text does.
 #[derive(Clone, Copy)]
@@ -100,7 +102,7 @@ struct Stage {
     input: Surface,
     monitor: Monitor,
     shape: Shape,
-    layers: [Layer; 8],
+    layers: [Layer; 9],
     shown: Option<Shown>,
     /// Where the page begins inside the input window, in pixels.
     at: (f32, f32),
@@ -125,6 +127,12 @@ pub struct Notch {
     lingers: bool,
     stage: Stage,
     mind: Mind,
+    /// What to call the user. Empty until Windows has told us.
+    name: String,
+    /// The pointer wants to see the notch, although nothing is going on.
+    called: bool,
+    /// So does the bar behind it, which hides at other times.
+    along: bool,
     news: Option<News>,
     /// The app that played when the user sent the notch away. It stays away while that one goes on.
     quiet: String,
@@ -186,8 +194,9 @@ impl Notch {
         let stage = Stage::new(&g, &l)?;
         let shots = l.set.shots.then(Shots::watch).flatten();
         let copies = l.set.clips.then(Copies::watch).flatten();
-        let mut n = Self { g, worker, finder, watch, control, theme: l.theme, set: l.set, bar: l.bar, room: f32::MAX, status: None, lingers: false, stage, mind: Mind::default(), news: None, quiet: String::new(), lit: None, keyboard: false, pressed: None, pointer: Pointer::default(), drag: false, held: None, shelf: Shelf::default(), thumbs: Thumbs::new(), tab: Shown::Music, first_file: 0, over: false, grab: None, carrying: false, clips: Clips::default(), found: vec![], first_clip: 0, line: Line::default(), typing: false, selecting: false, times: Times::default(), menu: None, agents: Agents::default(), link: Link::Off, ears: None, seen: None, _shots: shots, _copies: copies, back: 0, out: vec![] };
+        let mut n = Self { g, worker, finder, watch, control, theme: l.theme, set: l.set, bar: l.bar, room: f32::MAX, status: None, lingers: false, stage, mind: Mind::default(), name: String::new(), called: false, along: false, news: None, quiet: String::new(), lit: None, keyboard: false, pressed: None, pointer: Pointer::default(), drag: false, held: None, shelf: Shelf::default(), thumbs: Thumbs::new(), tab: Shown::Music, first_file: 0, over: false, grab: None, carrying: false, clips: Clips::default(), found: vec![], first_clip: 0, line: Line::default(), typing: false, selecting: false, times: Times::default(), menu: None, agents: Agents::default(), link: Link::Off, ears: None, seen: None, _shots: shots, _copies: copies, back: 0, out: vec![] };
         n.connect(l.link);
+        n.finder.person();
         n.show()?;
         n.refresh_fullscreen();
         n.raise();
@@ -296,7 +305,7 @@ impl Notch {
         self.wait(None);
         if self.mind.is_open() { self.closed() }
         self.mind.forget();
-        (self.news, self.pointer, self.over, self.grab, self.menu) = (None, Pointer::default(), false, None, None);
+        (self.news, self.pointer, self.over, self.grab, self.menu, self.called) = (None, Pointer::default(), false, None, None, false);
     }
     /// The bar reaches across the whole screen and takes clicks, so the notch has to be in front of it.
     pub fn raise(&self) { if !self.stage.hidden { self.stage.picture.raise(); self.stage.input.raise() } }
@@ -306,6 +315,7 @@ impl Notch {
         // Pixels at this scaling are close enough to measure text by.
         match (what, &self.news) {
             (Shown::Away, _) => content::away(self.shelf.len()),
+            (Shown::Named, _) => content::named_after(&self.g, body, &self.name, self.room),
             (Shown::Music, _) => content::music(self.media(), self.held, system::now_ms()),
             (Shown::Files, _) => Waiting { shelf: &self.shelf, thumbs: &self.thumbs, first: self.first_file, over: self.over, shots: self.set.shots }.page(),
             (Shown::News, Some(n)) => content::news(&self.g, body, n, self.shelf.all().first().and_then(|e| self.thumbs.get(&e.path)).cloned()),
@@ -339,6 +349,7 @@ impl Notch {
         let first = match self.news {
             _ if self.over => Shown::Files,
             Some(News::Shot) => Shown::Files,
+            Some(News::Copied) => Shown::Clips,
             Some(News::Time(_)) => Shown::Timer,
             Some(News::Waits(_) | News::Finished(_)) => Shown::Agents,
             // Someone who waits comes before the music.
@@ -351,12 +362,20 @@ impl Notch {
         if matches!(self.news, Some(News::Time(_))) { return first }
         std::iter::once(first).chain(PAGES.map(|p| p.0)).find(|p| self.useful(*p)).unwrap_or(Shown::Music)
     }
-    /// The pointer is at the edge where the notch is hidden. The bar lies there too.
-    pub fn touched(&self) -> bool { self.stage.shown == Some(Shown::Away) && !self.stage.hidden && self.mind.inside() }
+    /// The pointer is where the notch is hidden, or on the user's name there. The bar lies there too.
+    pub fn touched(&self) -> bool { self.idle() && !self.stage.hidden && self.mind.inside() }
+    fn idle(&self) -> bool { matches!(self.stage.shown, Some(Shown::Away | Shown::Named)) }
+    /// The bar behind it, which hides at other times, came into sight or went away.
+    pub fn along(&mut self, bar: bool) -> Result<()> {
+        if std::mem::replace(&mut self.along, bar) == bar { return Ok(()) }
+        self.show()
+    }
+    /// Whether to show the name. One that the user sent away stays away, as something plays.
+    fn greets(&self) -> bool { (self.called || self.along) && !self.name.is_empty() && !self.mind.is_away() }
 
     /// Shows the current state. Draws only what changed.
     fn show(&mut self) -> Result<()> {
-        let shown = if self.mind.is_open() { self.tab } else if self.news.is_some() { Shown::News } else if self.busy() { Shown::Closed } else { Shown::Away };
+        let shown = if self.mind.is_open() { self.tab } else if self.news.is_some() { Shown::News } else if self.busy() { Shown::Closed } else if self.greets() { Shown::Named } else { Shown::Away };
         let ready = self.glance(shown);
         let page = self.page(shown, ready);
         let (t, set) = (self.theme.clone(), self.set.clone());
@@ -455,6 +474,7 @@ impl Notch {
     }
     fn closed(&mut self) {
         self.watch.notch(Some(false));
+        self.called &= self.mind.inside();
         (self.lit, self.keyboard, self.pressed, self.drag, self.held, self.first_file) = (None, false, None, false, None, 0);
         (self.typing, self.selecting, self.first_clip) = (false, false, 0);
         if !self.line.is_empty() { self.line.clear(); self.find() }
@@ -638,15 +658,20 @@ impl Notch {
             Event::Timer(TIMER_BACK) => return if self.media().is_some() { Ok(()) } else { self.think(Mind::back) },
             Event::Timer(TIMER_SECOND) => return self.show(),
             Event::Timer(TIMER_SETTLE) => { if !self.drag { self.held = None } return self.show() }
+            Event::Timer(TIMER_CALL) => { self.called = self.mind.inside(); return self.show() }
+            Event::Person(ref name) => { self.name = first_name(name); return self.show() }
             Event::Timer(TIMER_LINGER) => { self.lingers = false; return self.show() }
             // The PC may have slept past the end.
             Event::Timer(TIMER_TIMES) | Event::ClockChanged => return self.tick(),
             Event::Copied(ref s) => {
                 // One may still have been on its way when the user turned it off.
                 if !self.set.clips { return Ok(()) }
-                self.clips.add(s.clone(), system::now_ms());
-                self.find();
-                return if self.mind.is_open() && self.tab == Shown::Clips { self.show() } else { Ok(()) };
+                if let Some(s) = s { self.clips.add(s.clone(), system::now_ms()); self.find() }
+                if self.mind.is_open() { return if self.tab == Shown::Clips { self.show() } else { Ok(()) } }
+                // Unlike a text that was picked here, this can be turned off. It never takes the place of something else:
+                // a screenshot, for one, is copied and saved at the same time.
+                let quiet = self.mind.is_away() || !self.set.news || !matches!(self.news, None | Some(News::Copied));
+                return if quiet { Ok(()) } else { self.say(News::Copied) };
             }
             Event::Screenshot(ref path) => {
                 self.shelf.shot(path);
@@ -683,9 +708,10 @@ impl Notch {
                 }
                 if !self.mind.inside() {
                     // Where it is hidden, the pointer may have come for something else. A click still opens it, whatever is in it.
-                    let away = self.stage.shown == Some(Shown::Away);
-                    let ms = self.mind.enter(self.set.hover && (!away || PAGES.iter().any(|p| self.useful(p.0))));
-                    self.wait(ms.map(|ms| if away { OPEN_HIDDEN } else { ms }))
+                    let idle = self.idle();
+                    let ms = self.mind.enter(self.set.hover && (!idle || PAGES.iter().any(|p| self.useful(p.0))));
+                    self.wait(ms.map(|ms| if self.mind.is_away() { OPEN_HIDDEN } else if idle { OPEN_NAMED } else { ms }));
+                    timer(self.control, TIMER_CALL, COME_AFTER);
                 }
                 if self.drag { let v = self.value(x); return self.choose(v) }
                 if self.selecting { let at = self.letter(x); self.line.go_to(at, true); return self.show() }
@@ -729,6 +755,7 @@ impl Notch {
             Event::Leave { .. } => {
                 let ms = self.mind.leave();
                 self.wait(ms);
+                timer(self.control, TIMER_CALL, CLOSE_AFTER);
                 if self.drag { return Ok(()) }
                 self.pressed = None;
                 if self.keyboard { Ok(()) } else { self.light(None, false) }
@@ -936,7 +963,7 @@ impl Notch {
         self.stage.access.set("Notch", Role::Toolbar, &c, focus);
     }
 }
-impl Drop for Notch { fn drop(&mut self) { for t in [TIMER_MIND, TIMER_NEWS, TIMER_SECOND, TIMER_SETTLE, TIMER_LINGER, TIMER_TIMES, TIMER_READY, TIMER_BACK] { cancel_timer(self.control, t) } self.watch.notch(None) } }
+impl Drop for Notch { fn drop(&mut self) { for t in [TIMER_MIND, TIMER_NEWS, TIMER_SECOND, TIMER_SETTLE, TIMER_LINGER, TIMER_TIMES, TIMER_READY, TIMER_BACK, TIMER_CALL] { cancel_timer(self.control, t) } self.watch.notch(None) } }
 
 impl Layer {
     fn new(g: &Gfx) -> Result<Self> {
@@ -996,7 +1023,7 @@ impl Stage {
         picture.place(Rect::new(mid - half, r.top, mid + half, r.top + ((MARGIN + MOST[1] + ROOM + SWING) * s).ceil() as i32));
         shape.root.SetOffset(v3(half as f32, 0.))?;
         scene.root.Children()?.InsertAtTop(&shape.root)?;
-        let layers = [Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?];
+        let layers = [Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?];
         Ok(Self { _news: news, access, drops, picture, _scene: scene, input, monitor: l.monitor, shape, layers, shown: None, at: (0., 0.), hidden: true })
     }
 

@@ -49,8 +49,9 @@ pub enum Event {
     Dragged { win: WinId, dropped: bool },
     /// Windows saved a new screenshot. Only sent while someone holds [`crate::shots::Shots`].
     Screenshot(String),
-    /// A text was copied in some app. Only sent while someone holds [`crate::clipboard::Copies`], and never for private ones.
-    Copied(String),
+    /// Something was copied in some app: a text, or None for a picture, files or a text that is too long. Only sent while
+    /// someone holds [`crate::clipboard::Copies`], and never for what is private.
+    Copied(Option<String>),
     /// Claude Code said something, on this connection. Only sent while someone holds [`crate::agents::Agents`].
     Agent(u64, shell_core::agents::Said),
     /// Whoever asked on this connection no longer waits for an answer.

@@ -230,6 +230,8 @@ impl Bar {
         if going { timer(self.control, TIMER_GONE, if self.theme.animate { self.theme.time.travel + 20 } else { 1 }) }
         Ok(())
     }
+    /// Whether a bar that hides itself is in sight on this monitor at the moment.
+    pub fn is_out(&self, monitor: Rect) -> bool { self.set.bar.hide && self.strips.iter().any(|s| s.monitor.rect == monitor && s.away == Away::No) }
     /// Something else needs the bar on this monitor: a card below it, or the hidden notch that lies over its edge.
     pub fn keep(&mut self, monitor: Option<Rect>) {
         if monitor == self.kept { return }
@@ -621,7 +623,9 @@ mod tests {
         let (rests, leaves) = (|| Event::Move { win, x: 300, y: 0 }, || Event::Leave { win });
         let gone = [Event::Timer(TIMER_GO), Event::Timer(TIMER_GONE)];
         assert_eq!((b.strips[0].away, high(&b) > 30), (Away::No, true), "it shows itself after starting");
+        assert!(b.is_out(screen.rect));
         assert_eq!((does(&mut b, &gone), high(&b)), (Away::Yes, FEELER));
+        assert!(!b.is_out(screen.rect));
         assert_eq!(does(&mut b, &[rests()]), Away::Yes, "not at once");
         assert_eq!(does(&mut b, &[leaves(), Event::Timer(TIMER_COME)]), Away::Yes, "the pointer only passed by");
         assert_eq!(does(&mut b, &[rests(), Event::Timer(TIMER_COME)]), Away::No);
