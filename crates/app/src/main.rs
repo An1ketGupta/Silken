@@ -23,7 +23,7 @@ use overview::Overview;
 use platform::shell::{Monitor, Watcher, here, taskbar};
 use platform::notes::{Listener, Notes};
 use platform::status::Watch;
-use platform::window::{ask_for_settings, ask_to_quit, drop_hotkey, hotkey, start, timer};
+use platform::window::{above_tab, ask_for_settings, ask_to_quit, drop_hotkey, hotkey, start, timer};
 use platform::worker::{Job, Worker};
 use platform::{Event, Rect, Result, WinId, clipboard, crash, gfx::Gfx, notice};
 use serde::{Deserialize, Serialize};
@@ -226,7 +226,7 @@ impl Shell<'_> {
     }
     fn known(&self) -> Known {
         let report = self.set.crash_reports.then(|| std::fs::read_to_string(self.dir.join(LAST_CRASH)).ok()).flatten();
-        Known { safe: self.safe, aside: !taskbar::at_bottom(), flashes: self.flashes, problem: self.problem.clone(), licence: self.licence.view(), report, wall: self.fixed_wall.then_some("Your wallpaper changes by itself, so we couldn't put it back. Choose a picture in Windows first") }
+        Known { safe: self.safe, aside: !taskbar::at_bottom(), flashes: self.flashes, above_tab: above_tab().map(|k| k.1), problem: self.problem.clone(), licence: self.licence.view(), report, wall: self.fixed_wall.then_some("Your wallpaper changes by itself, so we couldn't put it back. Choose a picture in Windows first") }
     }
     /// The parts that can wait until the dock and bar are visible.
     fn finish(&mut self) -> Result<()> {
@@ -260,14 +260,13 @@ impl Shell<'_> {
         if ended == self.locked { return self.refresh() }
         (self.locked, self.window) = (ended, None);
         if ended {
-            drop_hotkey(launcher::HOTKEY);
-            for (id, _) in FIXED { drop_hotkey(id) }
+            release_shortcuts();
         }
         self.build()?;
         self.listen();
         self.taskbar.borrow_mut().hide(self.set.hide_taskbar && !ended && !self.safe);
         self.worker.send(Job::Wallpaper(Some(self.wallpaper())));
-        if !ended && !self.safe { fixed_shortcuts(); self.take_shortcut(None) }
+        if !ended && !self.safe { self.fixed_shortcuts(); self.take_shortcut(None) }
         self.open(Start::Page(Page::Licence))
     }
     /// Tells the user something quietly, at most one thing at a time and never during setup.
@@ -306,6 +305,16 @@ impl Shell<'_> {
         if !self.set.wallpaper { self.worker.send(Job::Wallpaper(None)) }
         Ok(())
     }
+    /// Asks for the shortcuts that can't be changed, and returns those that another app has.
+    fn fixed_shortcuts(&self) -> Vec<String> {
+        let mut all: Vec<_> = FIXED.into_iter().map(|(id, key)| (id, Shortcut { ctrl: true, alt: true, shift: false, win: false, key: key as u16 }, format!("Ctrl+Alt+{key}"))).collect();
+        // Another app may have a use for these, so they are only taken for the overview.
+        for id in [overview::NEXT, overview::PREVIOUS] { drop_hotkey(id) }
+        if let Some((key, name)) = above_tab().filter(|_| self.set.overview.enabled) {
+            for (id, shift) in [(overview::NEXT, false), (overview::PREVIOUS, true)] { all.push((id, Shortcut { ctrl: false, alt: true, shift, win: false, key }, format!("Alt+{}{name}", if shift { "Shift+" } else { "" }))) }
+        }
+        all.into_iter().filter(|(id, keys, _)| !hotkey(*id, *keys)).map(|x| x.2).collect()
+    }
     /// Asks for the launcher's shortcut. If another app has it, goes back to `old`.
     fn take_shortcut(&mut self, old: Option<&str>) {
         self.problem.clear();
@@ -333,14 +342,16 @@ impl Shell<'_> {
     fn toggle_overview(&mut self, keyboard: bool) {
         if let Some(o) = &mut self.overview { let r = o.toggle(here(), platform::apps::front().map_or(0, |f| f.0), keyboard); self.check("overview", r) }
     }
+    /// Goes to the next window or the one before, for as long as Alt is held.
+    fn step_overview(&mut self, by: isize) {
+        if let Some(o) = &mut self.overview { let r = o.step(here(), platform::apps::front().map_or(0, |f| f.0), by); self.check("overview", r) }
+    }
     fn site(&self, page: &str) { if let Some(a) = product::page(page) { self.worker.send(Job::Open(a)) } }
     fn check(&self, what: &str, r: Result<()>) { if let Err(e) = r { (self.note)(&format!("{what}: {e}")) } }
 }
 
-/// Asks for the shortcuts that can't be changed, and returns the keys that another app has.
-fn fixed_shortcuts() -> Vec<char> {
-    FIXED.into_iter().filter(|(id, key)| !hotkey(*id, Shortcut { ctrl: true, alt: true, shift: false, win: false, key: *key as u16 })).map(|f| f.1).collect()
-}
+/// Lets every shortcut go.
+fn release_shortcuts() { for id in FIXED.map(|f| f.0).into_iter().chain([launcher::HOTKEY, overview::NEXT, overview::PREVIOUS]) { drop_hotkey(id) } }
 
 /// A released program must never take a licence from anywhere but the real shop.
 fn pretend_shop() -> Option<product::Shop> {
@@ -388,7 +399,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     step("on screen");
     let _windows = Watcher::new();
     if locked { s.open(Start::Ended)? } else if safe { s.open(Start::Page(Page::General))? } else {
-        for key in fixed_shortcuts() { note(&format!("Ctrl+Alt+{key} is taken by another app")) }
+        for keys in s.fixed_shortcuts() { note(&format!("{keys} is taken by another app")) }
         s.take_shortcut(None);
     }
     // Also puts the user's own back if a crash left ours.
@@ -482,6 +493,11 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             s.check("overview", done)
         }
         if matches!(e, Event::Hotkey(overview::HOTKEY)) { all = Some(true) }
+        if let Event::Hotkey(id @ (overview::NEXT | overview::PREVIOUS)) = e {
+            let began = std::time::Instant::now();
+            s.step_overview(if id == overview::NEXT { 1 } else { -1 });
+            step(&format!("overview stepped in {:.1} ms", began.elapsed().as_secs_f32() * 1000.));
+        }
         if let Some(b) = &mut s.bar {
             let done = b.handle(&e);
             for r in b.requests() {
@@ -537,8 +553,8 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     settings::Request::StartupApps => s.worker.send(Job::Open("ms-settings:startupapps".into())),
                     settings::Request::TaskbarPage => s.worker.send(Job::Open("ms-settings:taskbar".into())),
                     // All of ours are let go, or pressing one would do its job instead of being recorded.
-                    settings::Request::Recording(true) => { drop_hotkey(launcher::HOTKEY); for (id, _) in FIXED { drop_hotkey(id) } }
-                    settings::Request::Recording(false) => { if !s.safe { fixed_shortcuts(); } s.take_shortcut(None) }
+                    settings::Request::Recording(true) => release_shortcuts(),
+                    settings::Request::Recording(false) => { if !s.safe { s.fixed_shortcuts(); } s.take_shortcut(None) }
                     settings::Request::Forget => match &mut s.launcher { Some(l) => l.forget(), None => s.save("history.toml", &History::default()) },
                     settings::Request::Welcomed => { s.set.welcomed = true; s.save("settings.toml", &s.set) }
                     // In safe mode there would be nothing left on screen to reach us by.
@@ -548,7 +564,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                         // From here on, crashes count afresh.
                         ended_well();
                         taskbar.borrow_mut().hide(s.set.hide_taskbar);
-                        fixed_shortcuts();
+                        s.fixed_shortcuts();
                         s.take_shortcut(None);
                         s.listen();
                         s.worker.send(Job::Wallpaper(Some(s.wallpaper())));
@@ -578,6 +594,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             if n.bar.enabled != s.set.bar.enabled { platform::shell::ask_again() }
             let old = std::mem::replace(&mut s.set, n);
             if (old.launcher.enabled, &old.launcher.shortcut) != (s.set.launcher.enabled, &s.set.launcher.shortcut) { s.take_shortcut(Some(&old.launcher.shortcut)) }
+            if old.overview.enabled != s.set.overview.enabled && !s.locked && !s.safe { s.fixed_shortcuts(); }
             rebuild = true;
             s.save("settings.toml", &s.set);
             match (old.control_center.listens(), s.set.control_center.listens()) {

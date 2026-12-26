@@ -52,6 +52,10 @@ public class Desk{
  // Esc for a Windows panel, such as Quick Settings, that a test has just opened.
  public static void EscPanel(){Mine();string n="";try{n=System.Diagnostics.Process.GetProcessById((int)FrontPid()).ProcessName;}catch{}if(Array.IndexOf(new[]{"ShellExperienceHost","ShellHost","explorer","StartMenuExperienceHost"},n)<0){stopped=true;throw new Exception("STOPPED: someone else's window came to the front ("+n+")");}Tap(0x1B);}
  static void Tap(byte k){keybd_event(k,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(30);keybd_event(k,0,2,IntPtr.Zero);Ours();System.Threading.Thread.Sleep(80);}
+ // Holds Alt down or lets it go. Whoever holds it must let it go in a finally, or the user's keyboard is left with it.
+ public static void Alt(bool down){if(down)Mine();keybd_event(0x12,0,down?0u:2u,IntPtr.Zero);Ours();}
+ // Presses a key while Alt is held. Together they are a shortcut, so no app gets them.
+ public static void WithAlt(byte k){Mine();Tap(k);}
  public static void Keys(params byte[] k){Mine();ForUs(k);foreach(var x in k)keybd_event(x,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(30);for(int i=k.Length-1;i>=0;i--)keybd_event(k[i],0,2,IntPtr.Zero);Ours();System.Threading.Thread.Sleep(80);}
  // Presses keys and returns how many milliseconds later a window of ours is visible, or -1.
  public static long Opens(string t,params byte[] k){Mine();var s=System.Diagnostics.Stopwatch.StartNew();foreach(var x in k)keybd_event(x,0,0,IntPtr.Zero);long at=WaitVisible(t,2000);if(at>=0)at=s.ElapsedMilliseconds;for(int i=k.Length-1;i>=0;i--)keybd_event(k[i],0,2,IntPtr.Zero);Ours();System.Threading.Thread.Sleep(80);return at;}

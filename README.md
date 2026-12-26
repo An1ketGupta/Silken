@@ -21,7 +21,7 @@ To stop it, choose **Exit** from the wave menu at the top left, or run:
 .\target\release\shell-layer.exe --quit
 ```
 
-Right-click the dock's background for its settings. `Ctrl+Alt+D` moves the keyboard to the dock and `Ctrl+Alt+B` to the bar. `Ctrl+Alt+C` opens the Control Center and `Ctrl+Alt+W` the window overview. Developer notes are in [CLAUDE.md](CLAUDE.md).
+Right-click the dock's background for its settings. `Ctrl+Alt+D` moves the keyboard to the dock and `Ctrl+Alt+B` to the bar. `Ctrl+Alt+C` opens the Control Center and `Ctrl+Alt+W` the window overview. Hold Alt and press the key above Tab to switch windows. Developer notes are in [CLAUDE.md](CLAUDE.md).
 
 ## Docs
 

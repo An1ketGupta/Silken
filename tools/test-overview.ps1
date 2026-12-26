@@ -1,4 +1,4 @@
-# The window overview with 20 windows on two pretend monitors, from the keyboard and with the pointer. Takes over mouse and keyboard for about a minute and a half.
+# The window overview with 20 windows on two pretend monitors, from the keyboard and with the pointer. Takes over mouse and keyboard for about two minutes.
 # Only this test's own windows are shown and closed, never yours. Pictures go to scratch\overview-<look>.png.
 . "$PSScriptRoot\desk.ps1"
 . "$PSScriptRoot\frames.ps1"
@@ -18,7 +18,7 @@ function Open-It { if (-not (Wait-For { -not (Is-Open) })) { throw 'the overview
 function Open-Windows($a) { Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\window.ps1`" $a" -PassThru }
 function Start-With($more) { $script:Shell = Start-Process $Exe "--no-setup --timing --only `"Ov `" $more --data `"$data`"" -PassThru; [void][Desk]::WaitVisible('Dock picture', 5000); Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000) }
 $bar, $work = [Desk]::Taskbar(), [Desk]::Work()
-$mine = @(Open-Windows "-Titles `"$((1..20 | ForEach-Object { 'Ov {0:00}' -f $_ }) -join ',')`" -Minimized 2 -Seconds 150")
+$mine = @(Open-Windows "-Titles `"$((1..20 | ForEach-Object { 'Ov {0:00}' -f $_ }) -join ',')`" -Minimized 2 -Seconds 260")
 try {
   if (-not (Wait-For { [Desk]::Front() -like 'Ov *' } 15000)) { throw 'the test windows did not open' }
   Start-Sleep -Milliseconds 800; $front = [Desk]::Front()
@@ -62,6 +62,26 @@ try {
   $t = Tile '*minimised'; $to = $t.Name -replace ',.*'; Go $t.X $t.Y; [Desk]::Click($false)
   Check 'choosing a minimised window restores it' (Wait-For { [Desk]::Front() -eq $to -and -not (Is-Open) -and -not [Desk]::IsIconic([Desk]::GetForegroundWindow()) }) "$([Desk]::Front())"
   Open-It; Go 6 540; [Desk]::Click($false); Check 'a click beside the windows goes back' (Wait-For { -not (Is-Open) -and [Desk]::Front() -eq $to }) "$([Desk]::Front())"
+
+  # Typing narrows the windows down.
+  Open-It; $a, $b, $c = Shown | Where-Object { $_.Type -eq 'ListItem' -and $_.Name -notlike '*minimised' } | Select-Object -First 3 | ForEach-Object { $_.Name -replace ',.*' }
+  foreach ($d in $a.Substring(3).ToCharArray()) { [Desk]::Keys([byte][char]$d) }; Check 'typing finds windows' (Wait-For { @(Shown | Where-Object Type -eq 'ListItem').Count -eq 1 -and (Tile "$a*") }) "$(@(Shown | Where-Object Type -eq 'ListItem').Count) left"
+  [Desk]::Shot(0, 0, 1920, 1080, "$Root\scratch\overview-find.png")
+  [Desk]::Keys(0x1B); Check 'the first Esc brings all back' (Wait-For { @(Shown | Where-Object Type -eq 'ListItem').Count -gt 5 })
+  [Desk]::Keys(0x1B); Check 'the second one closes it' (Wait-For { -not (Is-Open) })
+
+  # Holding Alt. The windows used last are known, so it must go to exactly these.
+  foreach ($n in $a, $b, $c) { Open-It; $t = Tile "$n*"; Go $t.X $t.Y; [Desk]::Click($false); [void](Wait-For { [Desk]::Front() -eq $n -and -not (Is-Open) }) }
+  Start-Sleep -Milliseconds 400
+  try {
+    [Desk]::Alt($true); [Desk]::WithAlt(0xC0); [Desk]::Alt($false)
+    Check 'a quick press goes to the window before' (Wait-For { [Desk]::Front() -eq $b }) "$([Desk]::Front())"; [void](Wait-For { -not (Is-Open) })
+    Start-Sleep -Milliseconds 400; [Desk]::Alt($true); [Desk]::WithAlt(0xC0)
+    Check 'holding Alt shows the windows' (Wait-For { (Is-Open) -and (Focused) -like "$c*" }) "$(Focused)"
+    Start-Sleep -Milliseconds 400; [Desk]::Shot(0, 0, 1920, 1080, "$Root\scratch\overview-held.png"); Check 'and they stay' (Is-Open)
+    [Desk]::WithAlt(0xC0); Check 'another press goes on' (Wait-For { (Focused) -like "$a*" }) "$(Focused)"
+    [Desk]::Alt($false); Check 'letting go switches' (Wait-For { [Desk]::Front() -eq $a -and -not (Is-Open) }) "$([Desk]::Front())"
+  } finally { [Desk]::Alt($false) }
 
   # A window with a question must not leave it hidden behind the overview.
   $mine += Open-Windows '-Titles "Ov ask" -Ask -Seconds 60'

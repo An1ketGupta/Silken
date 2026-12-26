@@ -115,5 +115,8 @@
 | 2026-12-26 | Look for sign-in codes with fixed rules on this PC, and copy them without the clipboard history | Nothing may leave the PC, and a code shouldn't stay behind | Proposed |
 | 2026-12-26 | The Dark look switch changes only our pieces | Windows has no supported way for apps to change its own | Proposed |
 | 2026-12-26 | Put a panel somewhere at once with a 1 ms animation if it may still be moving | A value that is simply set during an animation gets lost, so a panel whose contents changed while it opened stayed cut off. Filmed outside the screen in 24 cases | Confirmed by test |
+| 2026-12-26 | Alt with the key above Tab switches windows, and letting go of Alt chooses | You asked for a better Alt+Tab, which Windows keeps for itself. This is the nearest free key. Our window has the keyboard while it is open, so Windows tells it about Alt without a hook | Agreed |
+| 2026-12-26 | Keep our own list of which window was used last | Windows' order starts with windows that always stay on top, so the one before would often be wrong | Proposed |
+| 2026-12-26 | Windows in the overview are cards in the look of the panels, and typing narrows them down | You asked for a better look. It replaces plain pictures with a title below | Agreed, look waiting for approval |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

@@ -35,12 +35,12 @@ Measured on 25 December 2026 on the release build, on the same PC (24 GB, Window
 | Startup to visible dock | 0.45-0.48 s for a new copy, 0.20-0.34 s later | 1 s |
 | Dock icons complete | 0.3 s after the dock, from the second start on. The first time ever, over a second | - |
 | Late frames while hovering | None of 581. Our own processor use: 3.3% of one core | 1% |
-| Late frames of the overview, over the last runs | 1.2-1.8% | 5% |
+| Late frames of the overview, over the last runs | 1.2-1.8%. With the new cards 3.6%, in one run on the `fast` build on 26 December | 5% |
 | Launcher shortcut to visible | 5-15 ms | 100 ms |
 | Launcher work per key press | At most 4.7 ms | 50 ms |
 | Memory after using dock, bar and launcher | 26 MB | 60 MB |
 | Memory after 50 openings of Settings | 25.9 MB after 7, 26.4 MB after 50, so it levels off | Level |
-| Memory over 120 openings of the overview with 20 windows | 13-16 MB, level | Level |
+| Memory over 120 openings of the overview with 20 windows | 13-16 MB, level. With the new cards 19-21 MB, level, on the `fast` build on 26 December | Level |
 | Program size, with 0.7 MB of wallpaper | 2.7 MB; the package is 1.8 MB | 15 MB |
 
 **What the glass costs** (`tools\measure-glass.ps1`, three rounds)

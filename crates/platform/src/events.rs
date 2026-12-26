@@ -27,6 +27,8 @@ pub enum Event {
     RightUp { win: WinId, x: i32, y: i32 },
     /// `with` tells which of Shift and Ctrl were down.
     Key { win: WinId, key: Key, with: With },
+    /// Alt was let go while one of our panels had the keyboard.
+    AltUp { win: WinId },
     /// Text from the keyboard or an input method, in a window that is `Keys::Typing`.
     Typed { win: WinId, text: String },
     /// A combination pressed in a window that is `Keys::Recording`. None if it can't be a shortcut.

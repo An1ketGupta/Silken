@@ -2,24 +2,34 @@
 //!
 //! Windows draws the live pictures above everything else in our window. Titles and buttons
 //! therefore go beside a picture, never on it.
+//!
+//! It opens in two ways. To browse, it stays until something is chosen, and typing narrows it down. While
+//! switching, it is there as long as Alt is held, and letting go chooses. Alt needs no hook: our window has
+//! the keyboard, so Windows tells it.
 #![forbid(unsafe_code)]
 mod screen;
 
 use platform::gfx::Gfx;
 use platform::shell::Monitor;
-use platform::window::{cancel_timer, timer};
+use platform::window::{alt_down, cancel_timer, timer};
 use platform::worker::{Job, Worker};
-use platform::{Event, Key, Result, WinId, apps};
+use platform::{Event, Key, Result, Value, WinId, apps};
 use screen::Screen;
 use shell_core::apps::{App, Handle, Window};
-use shell_core::overview::{Area, Way, keep_order, toward};
+use shell_core::overview::{Area, Way, keep_order, matches, toward};
 use std::{collections::HashMap, rc::Rc};
 use ui::Theme;
 use ui::motion::fade;
 
 const TIMER_GONE: usize = 50;
 const TIMER_ASK: usize = 51;
+const TIMER_REVEAL: usize = 52;
 pub const HOTKEY: i32 = 5;
+/// While Alt is held: to the next window, and back.
+pub const NEXT: i32 = 6;
+pub const PREVIOUS: i32 = 7;
+/// Whoever lets go of Alt sooner only wants the window before this one, and sees nothing flash by.
+const BRIEF: u32 = 90;
 
 /// Icons by app and size.
 type Icons = HashMap<(String, u32), platform::comp::CompositionSurfaceBrush>;
@@ -48,6 +58,14 @@ struct Open {
     /// In reading order, monitor by monitor.
     tiles: Vec<Tile>,
     order: Vec<Handle>,
+    /// The monitor where each window was first shown. It stays there.
+    homes: HashMap<Handle, usize>,
+    typed: String,
+    /// Open only as long as Alt is held.
+    held: bool,
+    /// Can't be seen yet.
+    waiting: bool,
+    filled: bool,
     lit: Option<Spot>,
     keyboard: bool,
     pressed: Option<Option<Spot>>,
@@ -62,6 +80,8 @@ pub struct Overview {
     theme: Theme,
     monitors: Vec<Monitor>,
     windows: Vec<Window>,
+    /// Windows in the order they were last in front.
+    recent: Vec<Handle>,
     icons: Icons,
     open: Option<Open>,
     /// Fading out.
@@ -73,7 +93,7 @@ pub struct Overview {
 impl Overview {
     pub fn new(g: Rc<Gfx>, worker: Worker, control: WinId, theme: Theme, monitors: &[Monitor]) -> Self {
         worker.send(Job::ListWindows);
-        Self { g, worker, control, theme, monitors: monitors.to_vec(), windows: vec![], icons: HashMap::new(), open: None, closing: vec![], asked: None }
+        Self { g, worker, control, theme, monitors: monitors.to_vec(), windows: vec![], recent: vec![], icons: HashMap::new(), open: None, closing: vec![], asked: None }
     }
 
     /// Call when a setting, the look or the monitors changed. If that concerns the open overview, it closes.
@@ -87,35 +107,69 @@ impl Overview {
     /// Opens on every monitor, or closes. The one that contains `here` takes the keyboard. `back` is the app to return to.
     pub fn toggle(&mut self, here: (i32, i32), back: Handle, keyboard: bool) -> Result<()> {
         if self.open.is_some() { return self.leave(true) }
+        self.open(here, back, false)?;
+        let Some(o) = &mut self.open else { return Ok(()) };
+        if keyboard { let first = o.start(); o.light(first, true)? }
+        Ok(())
+    }
+
+    /// Goes to the next window, or the one before. Opens first if needed, and then stays only while Alt is held.
+    pub fn step(&mut self, here: (i32, i32), back: Handle, by: isize) -> Result<()> {
+        if let Some(o) = &mut self.open { return o.hop(by) }
+        self.open(here, back, true)?;
+        let Some(o) = &mut self.open else { return Ok(()) };
+        let first = o.start().filter(|s| o.tiles[s.tile].window == back);
+        o.light(first, true)?;
+        o.hop(by)?;
+        // If Alt went up before the keyboard was ours, nobody told us.
+        if !alt_down() { return self.let_go() }
+        timer(self.control, TIMER_REVEAL, BRIEF);
+        Ok(())
+    }
+    fn let_go(&mut self) -> Result<()> {
+        let to = self.open.as_ref().and_then(|o| o.lit.map(|l| o.tiles[l.tile].window));
+        if let Some(w) = to { apps::focus(w) }
+        self.leave(to.is_none())
+    }
+
+    fn open(&mut self, here: (i32, i32), back: Handle, held: bool) -> Result<()> {
         self.closing.clear();
         // The list may be a moment old. A new one is on its way.
         self.worker.send(Job::ListWindows);
         self.icons.retain(|k, _| self.windows.iter().any(|w| w.app.key == k.0));
-        let mut o = Open::build(&self.g, &self.theme, &self.monitors, here, back)?;
-        o.fill(&self.g, &self.theme, &self.windows, &self.icons)?;
-        if keyboard { let first = o.start(); o.light(first, true)? }
+        let mut o = Open::build(&self.g, &self.theme, &self.monitors, here, back, held)?;
+        o.fill(&self.g, &self.theme, &self.ranked(back), &self.icons)?;
         self.ask_for_icons(&o);
-        for s in o.screens.iter().rev() { s.show(&self.g, &self.theme)? }
+        for s in o.screens.iter_mut().rev() { s.show(&self.theme)? }
         self.open = Some(o);
         Ok(())
+    }
+
+    /// The windows, the one in front first and then by when they were last used.
+    /// Windows' own order starts with those that always stay on top, used or not.
+    fn ranked(&self, back: Handle) -> Vec<Window> {
+        let mut all = self.windows.clone();
+        all.sort_by_key(|w| (w.handle != back, self.recent.iter().position(|h| *h == w.handle).unwrap_or(usize::MAX)));
+        all
     }
 
     fn ask_for_icons(&self, o: &Open) {
         let mut asked: Vec<(&str, u32)> = vec![];
         for t in &o.tiles {
-            let size = o.screens[t.screen].icon(t.at);
-            if self.icons.contains_key(&(t.app.key.clone(), size)) || asked.contains(&(&t.app.key, size)) { continue }
-            asked.push((&t.app.key, size));
-            self.worker.send(Job::Icon(t.app.clone(), size));
+            for size in o.screens[t.screen].icons(t.at) {
+                if self.icons.contains_key(&(t.app.key.clone(), size)) || asked.contains(&(&t.app.key, size)) { continue }
+                asked.push((&t.app.key, size));
+                self.worker.send(Job::Icon(t.app.clone(), size));
+            }
         }
     }
 
     fn leave(&mut self, give_back: bool) -> Result<()> {
         let Some(o) = self.open.take() else { return Ok(()) };
-        cancel_timer(self.control, TIMER_ASK);
+        for id in [TIMER_ASK, TIMER_REVEAL] { cancel_timer(self.control, id) }
         self.asked = None;
         if give_back && o.back != 0 && !apps::minimized(o.back) { apps::focus(o.back) }
-        if self.theme.animate {
+        if self.theme.animate && !o.waiting {
             for mut s in o.screens { s.empty(); fade(&self.g.comp, &s.root()?, 0., self.theme.time.close)?; self.closing.push(s) }
             timer(self.control, TIMER_GONE, self.theme.time.close + 10);
         }
@@ -124,18 +178,30 @@ impl Overview {
 
     pub fn handle(&mut self, e: &Event) -> Result<()> {
         match e {
+            Event::Foreground => {
+                if let Some((h, false)) = apps::front() { self.recent.retain(|r| *r != h); self.recent.insert(0, h) }
+                return Ok(());
+            }
+            Event::Timer(TIMER_REVEAL) => {
+                let Some(o) = &mut self.open else { return Ok(()) };
+                o.waiting = false;
+                for s in o.screens.iter_mut().rev() { s.reveal(&self.theme)? }
+                return Ok(());
+            }
             Event::WindowList(w) => {
                 self.windows = w.clone();
+                self.recent.retain(|h| w.iter().any(|w| w.handle == *h));
+                let all = self.ranked(self.open.as_ref().map_or(0, |o| o.back));
                 let Some(o) = &mut self.open else { return Ok(()) };
-                if o.fill(&self.g, &self.theme, &self.windows, &self.icons)? { let o = self.open.as_ref().unwrap(); self.ask_for_icons(o) }
+                if o.fill(&self.g, &self.theme, &all, &self.icons)? { let o = self.open.as_ref().unwrap(); self.ask_for_icons(o) }
                 return Ok(());
             }
             Event::Icon { app, size, pixels, dressed: false } => {
                 let Some(o) = &self.open else { return Ok(()) };
-                let wanted = |t: &Tile| t.app.key == app.key && o.screens[t.screen].icon(t.at) == *size;
+                let wanted = |t: &Tile| t.app.key == app.key && o.screens[t.screen].icons(t.at).any(|i| i == *size);
                 if !o.tiles.iter().any(wanted) { return Ok(()) }
                 let brush = self.g.image(*size, pixels)?;
-                for t in o.tiles.iter().filter(|t| wanted(t)) { o.screens[t.screen].set_icon(t.at, &brush)? }
+                for t in o.tiles.iter().filter(|t| wanted(t)) { o.screens[t.screen].set_icon(t.at, *size, &brush)? }
                 self.icons.insert((app.key.clone(), *size), brush);
                 return Ok(());
             }
@@ -148,7 +214,18 @@ impl Overview {
             _ => {}
         }
         let Some(o) = &mut self.open else { return Ok(()) };
-        if matches!(e, Event::Deactivated { win } if *win == o.screens[0].id()) { return self.leave(false) }
+        let main = o.screens[0].id();
+        if o.held && matches!(e, Event::AltUp { win } if *win == main) { return self.let_go() }
+        if let Some(typed) = o.typing(e) {
+            let back = o.back;
+            let all = self.ranked(back);
+            let Some(o) = &mut self.open else { return Ok(()) };
+            o.find(&self.g, &self.theme, typed, &all, &self.icons)?;
+            let o = self.open.as_ref().unwrap();
+            self.ask_for_icons(o);
+            return Ok(());
+        }
+        if matches!(e, Event::Deactivated { win } if *win == main) { return self.leave(false) }
         match o.handle(e)? {
             Answer::Stay => Ok(()),
             Answer::Back => self.leave(true),
@@ -166,11 +243,11 @@ impl Overview {
 
 impl Open {
     /// Makes the windows, without showing them.
-    fn build(g: &Gfx, t: &Theme, monitors: &[Monitor], here: (i32, i32), back: Handle) -> Result<Self> {
+    fn build(g: &Gfx, t: &Theme, monitors: &[Monitor], here: (i32, i32), back: Handle, held: bool) -> Result<Self> {
         let mut m = monitors.to_vec();
         m.sort_by_key(|m| !m.rect.contains(here.0, here.1));
-        let screens = m.iter().enumerate().map(|(i, m)| Screen::new(g, t, *m, i == 0)).collect::<Result<Vec<_>>>()?;
-        Ok(Self { screens, tiles: vec![], order: vec![], lit: None, keyboard: false, pressed: None, back })
+        let screens = m.iter().enumerate().map(|(i, m)| Screen::new(g, t, *m, i == 0, held)).collect::<Result<Vec<_>>>()?;
+        Ok(Self { screens, tiles: vec![], order: vec![], homes: HashMap::new(), typed: String::new(), held, waiting: held, filled: false, lit: None, keyboard: false, pressed: None, back })
     }
 
     /// Shows these windows, reusing pictures that are already there. Returns whether anything changed.
@@ -179,24 +256,25 @@ impl Open {
         let mut now: Vec<&Window> = windows.iter().collect();
         now.sort_by_key(|w| w.minimized);
         let order = keep_order(&self.order, &now.iter().map(|w| w.handle).collect::<Vec<_>>());
-        let same = !self.order.is_empty() && order == self.order
-            && self.tiles.iter().all(|x| windows.iter().any(|w| (w.handle, w.minimized, &w.title) == (x.window, x.minimized, &x.title)));
-        if same { return Ok(false) }
-
         let old = self.lit.map(|l| (l, self.tiles[l.tile].window, l.tile));
         let mut on: Vec<Vec<&Window>> = vec![vec![]; self.screens.len()];
         for h in &order {
             let w = windows.iter().find(|w| w.handle == *h).unwrap();
-            // A window stays on the monitor where it was first shown.
-            let known = self.tiles.iter().find(|x| x.window == *h).map(|x| x.screen);
-            on[known.unwrap_or_else(|| self.nearest(*h))].push(w);
-        }
-        self.tiles.clear();
-        for (i, (s, list)) in self.screens.iter_mut().zip(&on).enumerate() {
-            s.fill(g, t, list, icons, i == 0 && order.is_empty())?;
-            self.tiles.extend(list.iter().enumerate().map(|(at, w)| Tile { window: w.handle, title: w.title.clone(), app: w.app.clone(), minimized: w.minimized, screen: i, at }));
+            let home = self.homes.get(h).copied().unwrap_or_else(|| self.nearest(*h));
+            self.homes.insert(*h, home);
+            if matches(&self.typed, &w.title, &w.app.name) { on[home].push(w) }
         }
         self.order = order;
+        let same = self.filled && self.tiles.len() == on.iter().map(Vec::len).sum()
+            && self.tiles.iter().all(|x| on[x.screen].get(x.at).is_some_and(|w| (w.handle, w.minimized, &w.title) == (x.window, x.minimized, &x.title)));
+        if same { return Ok(false) }
+        self.filled = true;
+        let none = on.iter().all(Vec::is_empty).then_some(if self.typed.is_empty() { "No open windows" } else { screen::NOTHING });
+        self.tiles.clear();
+        for (i, (s, list)) in self.screens.iter_mut().zip(&on).enumerate() {
+            s.fill(g, t, list, icons, none.filter(|_| i == 0))?;
+            self.tiles.extend(list.iter().enumerate().map(|(at, w)| Tile { window: w.handle, title: w.title.clone(), app: w.app.clone(), minimized: w.minimized, screen: i, at }));
+        }
         // If the chosen window is gone, its neighbour takes over, so several can be closed in a row.
         (self.lit, self.pressed) = (None, None);
         for s in &self.screens { s.light(None, self.keyboard)? }
@@ -219,6 +297,40 @@ impl Open {
     fn start(&self) -> Option<Spot> {
         let tile = self.tiles.iter().position(|t| t.window == self.back).or((!self.tiles.is_empty()).then_some(0))?;
         Some(Spot { tile, close: false })
+    }
+
+    /// Goes through the windows in the order they were last used, whichever monitor they are on.
+    fn hop(&mut self, by: isize) -> Result<()> {
+        let all: Vec<usize> = self.order.iter().filter_map(|h| self.tiles.iter().position(|t| t.window == *h)).collect();
+        if all.is_empty() { return Ok(()) }
+        // If nothing is chosen, as when the desktop was in front, it begins at an end.
+        let at = self.lit.and_then(|l| all.iter().position(|t| *t == l.tile)).map_or(if by > 0 { -1 } else { all.len() as isize }, |i| i as isize);
+        self.light(Some(Spot { tile: all[(at + by).rem_euclid(all.len() as isize) as usize], close: false }), true)
+    }
+
+    /// What the text becomes, if this event is about typing.
+    fn typing(&self, e: &Event) -> Option<String> {
+        if self.held { return None }
+        let main = self.screens[0].id();
+        let to = match e {
+            Event::Typed { win, text } if *win == main => format!("{}{text}", self.typed).trim_start().chars().take(60).collect(),
+            Event::Key { win, key: Key::Back, with } if *win == main => { let mut t = self.typed.clone(); if with.ctrl { t.clear() } else { t.pop(); } t }
+            // The first Esc brings all windows back.
+            Event::Key { win, key: Key::Escape, .. } if *win == main && !self.typed.is_empty() => String::new(),
+            Event::Set { win, id: screen::FIELD, value: Value::Text(t) } if *win == main => t.clone(),
+            _ => return None,
+        };
+        Some(to)
+    }
+    fn find(&mut self, g: &Gfx, t: &Theme, typed: String, windows: &[Window], icons: &Icons) -> Result<()> {
+        if typed == self.typed { return Ok(()) }
+        self.typed = typed;
+        self.screens[0].typed(g, t, &self.typed)?;
+        self.fill(g, t, windows, icons)?;
+        let best = if self.typed.is_empty() { self.start() } else { self.order.iter().find_map(|h| self.tiles.iter().position(|t| t.window == *h)).map(|tile| Spot { tile, close: false }) };
+        self.light(best, true)?;
+        self.tell();
+        Ok(())
     }
 
     /// Every window's place across all monitors.
@@ -271,9 +383,9 @@ impl Open {
             Event::Move { win, x, y } => {
                 let Some(s) = self.screens.iter_mut().find(|s| s.id() == win) else { return Ok(Answer::Stay) };
                 // We open under a resting pointer. Only real movement takes over from the keyboard.
-                if s.pointer.moved(x, y) { let at = self.at(win, x, y); self.light(at, false)? }
+                if s.pointer.moved(x, y) { let at = self.at(win, x, y); if at.is_some() || !self.held { self.light(at, false)? } }
             }
-            Event::Leave { win } if self.screens.iter().any(|s| s.id() == win) && !self.keyboard => { self.pressed = None; self.light(None, false)? }
+            Event::Leave { win } if self.screens.iter().any(|s| s.id() == win) && !self.keyboard && !self.held => { self.pressed = None; self.light(None, false)? }
             Event::Down { win, x, y } if self.screens.iter().any(|s| s.id() == win) => {
                 let at = self.at(win, x, y);
                 self.light(at, false)?;
@@ -316,7 +428,7 @@ impl Open {
             screen::Said { id: i as u64 * 2 + 1, name: if t.minimized { format!("{name}, minimised") } else { name }, screen: t.screen, place: self.screens[t.screen].place(t.at), button: self.screens[t.screen].button_place(t.at) }
         }).collect();
         let focus = self.lit.filter(|_| self.keyboard).map_or(0, |l| l.tile as u64 * 2 + 1 + l.close as u64);
-        for (i, s) in self.screens.iter_mut().enumerate() { s.tell(&all, (i != 0).then_some(i), if i == 0 { focus } else { 0 }) }
+        for (i, s) in self.screens.iter_mut().enumerate() { s.tell(&all, (i != 0).then_some(i), if i == 0 { focus } else { 0 }, &self.typed) }
     }
 }
 

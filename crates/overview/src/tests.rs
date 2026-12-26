@@ -23,7 +23,7 @@ fn choosing_and_closing() {
     let t = Theme::new(&platform::theme::read(), &Default::default());
     let (_kept, mut list) = some(20);
     let (front, icons) = (list[4].handle, Icons::new());
-    let mut o = Open::build(&g, &t, &[monitor(0, 1.25, true), monitor(1920, 1.5, false)], (2000, 50), front).unwrap();
+    let mut o = Open::build(&g, &t, &[monitor(0, 1.25, true), monitor(1920, 1.5, false)], (2000, 50), front, false).unwrap();
     let began = std::time::Instant::now();
     assert!(o.fill(&g, &t, &list, &icons).unwrap());
     println!("20 windows on two monitors take {:.1} ms", began.elapsed().as_secs_f32() * 1000.);
@@ -106,6 +106,74 @@ fn choosing_and_closing() {
     o.fill(&g, &t, &[], &icons).unwrap();
     assert!(o.tiles.is_empty() && o.lit.is_none());
     for k in [Key::Enter, Key::Delete, Key::Tab, Key::Right, Key::Home] { assert_eq!(key(&mut o, k), Answer::Stay) }
+    switching_and_finding(&g, &t);
+}
+
+/// With Alt held, each press goes to the window used before, across monitors.
+fn switching_and_finding(g: &Gfx, t: &Theme) {
+    let (_kept, list) = some(8);
+    let two = [monitor(0, 1.25, true), monitor(1920, 1.5, false)];
+    let icons = Icons::new();
+    // Window 6 is minimised, so it comes last.
+    let order: Vec<_> = [0, 1, 2, 3, 4, 5, 7, 6].map(|i: usize| list[i].handle).into();
+    let now = |o: &Open| o.lit.map(|l| o.tiles[l.tile].window);
+    for back in [order[0], 0] {
+        let mut o = Open::build(g, t, &two, (50, 50), back, true).unwrap();
+        o.fill(g, t, &list, &icons).unwrap();
+        let first = o.start().filter(|s| o.tiles[s.tile].window == back);
+        o.light(first, true).unwrap();
+        o.hop(1).unwrap();
+        // From the desktop, the window used last. Otherwise the one before it.
+        let from = (back != 0) as usize;
+        assert_eq!(now(&o), Some(order[from]));
+        for i in 1..=8 { o.hop(1).unwrap(); assert_eq!(now(&o), Some(order[(from + i) % 8])) }
+        o.hop(-1).unwrap();
+        assert_eq!(now(&o), Some(order[(from + 7) % 8]));
+        // The pointer between two windows doesn't take the choice away.
+        let (win, was) = (o.screens[0].id(), now(&o));
+        for x in [2, 3] { o.handle(&Event::Move { win, x, y: 2 }).unwrap(); }
+        o.handle(&Event::Leave { win }).unwrap();
+        assert_eq!(now(&o), was);
+        assert_eq!(o.typing(&Event::Typed { win, text: "a".into() }), None, "letters pressed with Alt aren't typing");
+    }
+
+    let mut o = Open::build(g, t, &two, (50, 50), order[4], false).unwrap();
+    o.fill(g, t, &list, &icons).unwrap();
+    let win = o.screens[0].id();
+    let send = |e: Event, o: &mut Open| { let to = o.typing(&e).expect("typing"); o.find(g, t, to, &list, &icons).unwrap(); o.tiles.len() };
+    let key = |key| Event::Key { win, key, with: With::default() };
+    assert_eq!(send(Event::Typed { win, text: " win".into() }, &mut o), 8);
+    assert_eq!(send(Event::Typed { win, text: "dow 3".into() }, &mut o), 1);
+    assert_eq!((now(&o), o.press(o.lit)), (Some(order[3]), Answer::Choose(order[3])));
+    assert_eq!(send(Event::Typed { win, text: "x".into() }, &mut o), 0);
+    assert_eq!(o.handle(&key(Key::Enter)).unwrap(), Answer::Stay, "nothing to choose");
+    assert_eq!(send(key(Key::Back), &mut o), 1);
+    assert_eq!(send(Event::Set { win, id: screen::FIELD, value: Value::Text("app 2".into()) }, &mut o), 2, "names of apps count");
+    assert_eq!(send(key(Key::Escape), &mut o), 8, "the first Esc brings all back");
+    assert_eq!(now(&o), Some(order[4]), "and starts again on the window in front");
+    for x in &o.tiles { let n = list.iter().position(|w| w.handle == x.window).unwrap(); assert_eq!(x.screen, n % 2, "windows stay on their monitor") }
+    assert_eq!(o.typing(&key(Key::Escape)), None, "the second one closes");
+}
+
+/// Draws the overview without a window. Coloured areas stand for the live pictures.
+/// cargo test -p overview pictures -- --ignored
+#[test]
+#[ignore = "writes files to target/pictures"]
+fn pictures() {
+    let _session = start().unwrap().expect("another copy is running");
+    let g = Gfx::new().unwrap();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (dark, typed) in [(true, ""), (false, "note")] {
+        let sys = platform::theme::System { dark, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None };
+        let t = Theme::new(&sys, &Default::default());
+        let (w, h) = (1920, 1080);
+        let px = g.pixels(w, h, |c| screen::sketch(&g, c, &t, [w as f32, h as f32], 1.25, typed)).unwrap();
+        let mut f = b"BM".to_vec();
+        for v in [54 + px.len() as u32, 0, 54, 40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend(v.to_le_bytes()) }
+        f.extend(px);
+        std::fs::write(dir.join(format!("overview-{}.bmp", if dark { "dark" } else { "light" })), f).unwrap();
+    }
 }
 
 /// Opens and fills the overview again and again without showing it.
@@ -124,8 +192,14 @@ fn leaks_nothing() {
     };
     let at: Vec<i64> = (0..9).map(|_| {
         for _ in 0..25 {
-            let mut o = Open::build(&g, &t, &[monitor(0, 1.25, true), monitor(1920, 1.5, false)], (0, 0), 0).unwrap();
+            let mut o = Open::build(&g, &t, &[monitor(0, 1.25, true), monitor(1920, 1.5, false)], (0, 0), 0, false).unwrap();
             o.fill(&g, &t, &list, &Icons::new()).unwrap();
+            // All that using it does, except being visible.
+            let first = o.start();
+            o.light(first, true).unwrap();
+            for _ in 0..3 { o.hop(1).unwrap() }
+            o.tell();
+            for typed in ["window 1", ""] { o.find(&g, &t, typed.into(), &list, &Icons::new()).unwrap() }
             settle(control, 15);
             o.fill(&g, &t, &list[..9], &Icons::new()).unwrap();
             settle(control, 15);
@@ -147,10 +221,13 @@ fn titles_are_readable_over_any_wallpaper() {
         let over = |top: [f32; 4], under: [f32; 4]| { let m = |i: usize| top[i] * top[3] + under[i] * (1. - top[3]); [m(0), m(1), m(2), 1.] };
         for wall in 0..8 {
             let back = t.veil.over([0, 1, 2].map(|i| (wall >> i & 1) as f32));
-            for on in [t.pick, screen::faint(t.fill)] {
-                let c = ui::theme::contrast(t.text, over(on, back));
+            let card = over(t.card, back);
+            for (ink, on) in [(t.text, back), (t.text, card), (t.text2, card)] {
+                let c = ui::theme::contrast(ink, on);
                 assert!(c >= 4.5, "dark={dark} wall={wall}: {c}");
             }
+            let ring = ui::theme::contrast(t.accent, back).max(ui::theme::contrast(t.accent, card));
+            assert!(ring >= 3., "the chosen window must stand out: dark={dark} wall={wall}: {ring}");
         }
     }
 }

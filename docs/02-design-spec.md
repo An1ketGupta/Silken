@@ -142,10 +142,13 @@ Separate groups, 8 px apart:
 
 ### Window overview
 
-- **Opens** with `Ctrl+Alt+W`, or from the menu in the top bar or the dock. It covers every monitor with the blurred, tinted desktop.
+- **To switch,** hold Alt and press the key above Tab. Each press goes to the window used before, and with Shift back again. Letting go of Alt switches. A press shorter than 90 ms switches without showing anything.
+- **To browse,** press `Ctrl+Alt+W`, or use the menu in the top bar or the dock. It then stays open, and typing narrows the windows down by title or app. Esc first brings all of them back.
+- **It covers** every monitor with the blurred, tinted desktop.
+- **Each window is a card:** the app's icon and name, the title without the app's name, and the live picture. The chosen one has an accent edge that glides to the next. Cards in a row are equally high.
 - **Each window is on its own monitor.** Those you can see come first, the most recent at the front, and minimised ones follow as a card with the app's icon, because Windows has no picture of them.
 - **One scale for all,** so a large window still looks larger. Small ones shrink less, or they would be unreadable.
-- **Titles and the close button are beside a picture,** never on it: Windows draws live pictures above everything else. For the same reason pictures appear at once, while the background fades in.
+- **Titles and the close button are above a picture,** never on it: Windows draws live pictures above everything else. For the same reason pictures appear at once, while the background fades in.
 - **Keys:** arrows to move, across monitors too, Enter to switch, Delete to close, Tab for the close buttons, Esc to go back.
 - **While it is open** windows keep their places. New ones go to the end, and closing one moves on to its neighbour.
 - **If a closing window asks something** in a dialog, the overview steps aside for it.

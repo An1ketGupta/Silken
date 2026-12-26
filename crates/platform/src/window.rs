@@ -136,6 +136,8 @@ extern "system" fn surface(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 }
             }
             WM_CHAR | WM_SYSCHAR | WM_SYSKEYUP if keys(h) == Keys::Recording => {}
+            // Otherwise Windows would look for a menu here. A window with a title bar has one.
+            WM_KEYUP | WM_SYSKEYUP if VIRTUAL_KEY(w.0 as u16) == VK_MENU && GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_APPWINDOW.0 == 0 => post(Event::AltUp { win }),
             WM_CHAR if keys(h) == Keys::Typing => {
                 let c = w.0 as u16;
                 if (0xD800..0xDC00).contains(&c) { HALF.set(c); return LRESULT(0) }
@@ -198,6 +200,15 @@ pub enum Kind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Keys { Moving = 0, Typing = 1, Recording = 2 }
 fn keys(h: HWND) -> Keys { match unsafe { GetWindowLongPtrW(h, GWLP_USERDATA) } { 1 => Keys::Typing, 2 => Keys::Recording, _ => Keys::Moving } }
+/// Whether Alt is down at this moment, whoever has the keyboard.
+pub fn alt_down() -> bool { unsafe { GetAsyncKeyState(VK_MENU.0 as i32) < 0 } }
+/// The key above Tab in the user's keyboard layout, and the character on it. None if it has a special meaning, as in Japanese.
+pub fn above_tab() -> Option<(u16, char)> {
+    let key = unsafe { MapVirtualKeyW(0x29, MAPVK_VSC_TO_VK) };
+    // The highest bit marks an accent that waits for a letter.
+    let c = char::from_u32(unsafe { MapVirtualKeyW(key, MAPVK_VK_TO_CHAR) } & 0x7FFF_FFFF)?;
+    (key != 0 && c > ' ').then_some((key as u16, c))
+}
 fn down(k: VIRTUAL_KEY) -> bool { unsafe { GetKeyState(k.0 as i32) < 0 } }
 
 pub struct Surface { h: HWND }
@@ -299,6 +310,22 @@ mod tests {
             while let Some(e) = take() { if let Event::Key { key, .. } = e { seen.push(key) } }
             assert_eq!(seen, [Key::Back], "typing: {typing}");
         }
+    }
+
+    #[test]
+    fn letting_go_of_alt_is_reported_by_panels_only() {
+        attach();
+        unsafe { RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(surface), hInstance: GetModuleHandleW(None).unwrap().into(), lpszClassName: CLASS, ..Default::default() }); }
+        for (kind, told) in [(Kind::Popup, 2), (Kind::Window, 0)] {
+            let win = Surface::new(kind, "Alt test").unwrap();
+            // It counts as an ordinary key once another key was pressed with it.
+            for m in [WM_SYSKEYUP, WM_KEYUP] { unsafe { SendMessageW(win.h, m, Some(WPARAM(VK_MENU.0 as _)), None); } }
+            unsafe { SendMessageW(win.h, WM_KEYUP, Some(WPARAM(VK_SHIFT.0 as _)), None); }
+            let mut n = 0;
+            while let Some(e) = take() { if matches!(e, Event::AltUp { win: w } if w == win.id()) { n += 1 } }
+            assert_eq!(n, told);
+        }
+        println!("above Tab: {:?}", above_tab());
     }
 
     /// Shows a small window for a moment, without the focus. cargo test -p platform flashing -- --ignored

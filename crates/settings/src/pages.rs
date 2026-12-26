@@ -62,6 +62,8 @@ pub struct Known {
     pub aside: bool,
     /// Windows brings its hidden taskbar up while an app flashes.
     pub flashes: bool,
+    /// The key above Tab, which switches windows while Alt is held.
+    pub above_tab: Option<char>,
     /// The app kept crashing, so nothing but Settings is running.
     pub safe: bool,
     /// What was noted at the last crash, if the user wants reports.
@@ -84,7 +86,7 @@ impl Facts<'_> {
             switch("Top bar", "The app in front, what's playing, and status", self.set.bar.enabled, Act::Bar),
             switch("Launcher", "Search for apps and files, and calculate", self.set.launcher.enabled, Act::Launcher),
             switch("Control Center", "Wi-Fi, Bluetooth, sound, music and the calendar", self.set.control_center.enabled, Act::ControlCenter),
-            switch("Window overview", "All open windows at once. Press Ctrl+Alt+W", self.set.overview.enabled, Act::Overview),
+            switch("Window overview", &format!("All open windows at once. Press Ctrl+Alt+W{}", self.known.above_tab.map_or(String::new(), |k| format!(", or hold Alt and press {k}, the key above Tab"))), self.set.overview.enabled, Act::Overview),
         ]
     }
     fn look(&self) -> Item {
