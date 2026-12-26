@@ -15,4 +15,4 @@ windows-collections.workspace = true
 windows-numerics.workspace = true
 
 [dev-dependencies]
-windows = { workspace = true, features = ["Win32_System_StationsAndDesktops"] }
+windows = { workspace = true, features = ["Data_Xml_Dom", "Win32_System_StationsAndDesktops"] }

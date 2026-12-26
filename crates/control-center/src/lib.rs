@@ -450,11 +450,11 @@ impl ControlCenter {
             Part::Back => { let to = if self.before == view { View::Panel } else { self.before }; return self.go(to) }
             Part::Earlier | Part::Later => { self.month = (self.month + if part == Part::Later { 1 } else { -1 }).clamp(-1200, 1200); return self.refresh() }
             Part::Allow if self.notes == Notes::Off => { self.out.push(Request::Notes); return Ok(()) }
-            Part::Clear => { self.listener.clear(); return Ok(()) }
+            Part::Clear => { if let Notes::On(all) = &self.notes { self.listener.remove(all.iter().map(|n| n.id).collect()) } return Ok(()) }
             Part::Note(i) | Part::Dismiss(i) => {
                 let Notes::On(all) = &self.notes else { return Ok(()) };
                 let Some(n) = all.get(i as usize) else { return Ok(()) };
-                if part == Part::Dismiss(i) { self.listener.remove(n.id); return Ok(()) }
+                if part == Part::Dismiss(i) { self.listener.remove(vec![n.id]); return Ok(()) }
                 self.worker.send(Job::Launch(n.app.clone()));
                 return self.close(false);
             }

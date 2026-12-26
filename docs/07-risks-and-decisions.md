@@ -157,5 +157,6 @@ Questions 2 and 4 were about selling and are gone.
 | 2026-12-26 | Pinned texts are gone after exiting, too | Storing them would put copied text on the disk | Proposed |
 | 2026-12-26 | Choosing a copied text puts it on the clipboard, and the user pastes it | Pasting for them means sending keys to another app, which may be the wrong one by then | Proposed |
 | 2026-12-26 | A timer for the focus timer and the stopwatch, once a minute on the closed notch and once a second on their page and in the last minute | The time would stand still otherwise. It runs only while one of them does | Proposed |
+| 2026-12-26 | "Clear all" removes the listed notifications one by one, not with `ClearNotifications` | Clicking it left them there, while dismissing one worked. It also spares one that came in unseen | Confirmed with three test notifications |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".
