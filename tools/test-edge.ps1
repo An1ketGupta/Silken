@@ -21,6 +21,7 @@ foreach ($dock in 'left', 'bottom') {
   "hide_taskbar = true`n[dock]`nedge = `"$dock`"" | Set-Content "$data\settings.toml" -Encoding ascii
   $script:Shell = Start-Process $Exe "--no-setup --timing --data `"$data`"" -PassThru; [void][Desk]::WaitVisible('Dock picture', 5000); Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000)
   try {
+    $app = [Desk]::GetForegroundWindow()
     foreach ($x in $spots) { Check "dock at the ${dock}: the taskbar stays away at $x" (-not (Touch $x)) }
     # Windows' own Start would bring the taskbar with it, for a moment.
     foreach ($n in 1..3) {
@@ -32,12 +33,15 @@ foreach ($dock in 'left', 'bottom') {
     [Desk]::Keys(0x11, 0x1B); Know-App $data; Check "dock at the ${dock}: Ctrl+Esc opens ours" (Wait-For { [Desk]::Front() -eq 'Start' -and [Desk]::FrontPid() -eq $Shell.Id }) ([Desk]::Front())
     Check "dock at the ${dock}: and the taskbar goes away" (Wait-For { -not (Shown) })
     [Desk]::Keys(0x11, 0x1B); Know-App $data; Check "dock at the ${dock}: pressed again, it closes" (Wait-For { [Desk]::FrontPid() -ne $Shell.Id -and -not (Shown) }); Start-Sleep -Milliseconds 400
+    # Windows' Search had the keyboard in between, and must not be taken for that app.
+    Check "dock at the ${dock}: and the app from before has the keyboard" (Wait-For { [Desk]::GetForegroundWindow() -eq $app }) ([Desk]::Front())
     $b = Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -eq 'Start' }; Go $b.X $b.Y; [Desk]::Click($true); Start-Sleep -Milliseconds 400
     $b = Get-Controls | Where-Object { $_.Type -eq 'MenuItem' -and $_.Name -eq 'Show Windows taskbar' }; Go $b.X $b.Y; [Desk]::Click($false); Know-App $data
     Check "dock at the ${dock}: our menu shows it" (Wait-For { Shown })
     Start-Sleep -Milliseconds 800; Check "dock at the ${dock}: and it stays while it is used" (Shown)
     $find = { Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -like 'Windows taskbar*' } }
     $b = & $find; Go $b.X $b.Y; [Desk]::Click($false); Know-App $data; Check "dock at the ${dock}: its button hides it" (Wait-For { -not (Shown) }) "in front: $([Desk]::Front())"
+    Check "dock at the ${dock}: and the app from before has the keyboard again" (Wait-For { [Desk]::GetForegroundWindow() -eq $app }) ([Desk]::Front())
     Start-Sleep -Milliseconds 900; $b = & $find; Go $b.X $b.Y; [Desk]::Click($false); Know-App $data; Check "dock at the ${dock}: and shows it" (Wait-For { Shown })
     if ($dock -eq 'bottom') { Start-Sleep -Milliseconds 600; [Desk]::Shot(0, 0, $wide, $high, "$Root\scratch\taskbar-button.png"); Check 'the button says so' ((& $find).Name -eq 'Windows taskbar, shown') (& $find).Name }
     # Through the dock, the app from before gets the keyboard again.

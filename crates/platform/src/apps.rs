@@ -14,12 +14,14 @@ use windows::core::*;
 fn hwnd(h: Handle) -> HWND { HWND(h as _) }
 pub fn foreground() -> Handle { unsafe { GetForegroundWindow().0 as _ } }
 /// The app window in front and whether it is the desktop. None while a Windows panel,
-/// such as Quick Settings, or one of our own panels is in front.
+/// such as Quick Settings or Search, or one of our own panels is in front. Whoever gets the keyboard back later must
+/// be an app: Windows' Search looks like one, but handing it the keyboard opens it.
 pub fn front() -> Option<(Handle, bool)> {
     unsafe {
         let h = GetForegroundWindow();
         if h.is_invalid() || (is_ours(h.0 as _) && !is_app_window(h)) { return None }
         if h == GetShellWindow() || ["Progman", "WorkerW"].contains(&class(h).as_str()) { return Some((h.0 as _, true)) }
+        if crate::shell::native_of(h).is_some() { return None }
         owner(h).map(|h| (h.0 as _, false))
     }
 }

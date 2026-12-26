@@ -99,7 +99,9 @@ pub enum Native { Start, Search, Taskbar }
 /// If they change, this says no, and Windows' own just stays.
 pub fn native() -> Option<Native> {
     let h = unsafe { GetForegroundWindow() };
-    if h.is_invalid() { return None }
+    if h.is_invalid() { None } else { native_of(h) }
+}
+pub(crate) fn native_of(h: HWND) -> Option<Native> {
     match crate::apps::class(h).as_str() {
         "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" => Some(Native::Taskbar),
         "Windows.UI.Core.CoreWindow" => match crate::apps::program_of(h).as_str() { "startmenuexperiencehost.exe" => Some(Native::Start), "searchhost.exe" | "searchapp.exe" => Some(Native::Search), _ => None },
