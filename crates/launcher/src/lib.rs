@@ -23,6 +23,8 @@ const TIMER_FIT: usize = 60;
 /// How long an app list counts as fresh, in milliseconds.
 const FRESH: u64 = 60_000;
 const FILES: usize = 4;
+/// Things opened lately, shown before anything is typed.
+const RECENT: usize = 7;
 
 pub enum Request {
     /// Store these. They changed.
@@ -58,15 +60,16 @@ pub struct Launcher {
     moved: bool,
     pointer: Pointer,
     dragging: bool,
+    left: Option<u64>,
     out: Vec<Request>,
 }
 
 impl Launcher {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(g: Rc<Gfx>, worker: Worker, control: WinId, theme: Theme, set: Settings, screens: &[Monitor], apps: Vec<App>, history: History) -> Result<Self> {
+    pub fn new(g: Rc<Gfx>, worker: Worker, finder: Finder, control: WinId, theme: Theme, set: Settings, screens: &[Monitor], apps: Vec<App>, history: History) -> Result<Self> {
         let mut l = Self {
-            g, worker, control, finder: Finder::start(), theme, set, screens: screens.to_vec(), apps, listed: None, history, panel: None, open: false, back: 0, line: Line::default(), hits: vec![], files: vec![],
-            waiting: false, eager: false, chosen: None, moved: false, pointer: Pointer::default(), dragging: false, out: vec![],
+            g, worker, control, finder, theme, set, screens: screens.to_vec(), apps, listed: None, history, panel: None, open: false, back: 0, line: Line::default(), hits: vec![], files: vec![],
+            waiting: false, eager: false, chosen: None, moved: false, pointer: Pointer::default(), dragging: false, left: None, out: vec![],
         };
         l.refresh_apps();
         // Built now, so the first use is as quick as the rest.
@@ -79,6 +82,23 @@ impl Launcher {
         self.close(false)?;
         (self.theme, self.set, self.screens, self.panel) = (theme, set, screens.to_vec(), None);
         self.prepare(screens.first().copied())
+    }
+    pub fn is_open(&self) -> bool { self.open }
+    /// Whether it closed a moment ago because something else came to the front.
+    pub fn just_left(&self) -> bool { self.left.is_some_and(|t| system::age() < t + 400) }
+    /// The app the user was in before.
+    pub fn back(&self) -> Handle { self.back }
+    /// Closes it without giving the keyboard to anyone.
+    pub fn hide(&mut self) -> Result<()> { self.close(false) }
+    /// Notes what was opened elsewhere, such as from Start.
+    pub fn opened(&mut self, open: &Open) { self.history.note(open, system::now()); self.out.push(Request::History(self.history.clone())) }
+    /// Opens with text that was typed elsewhere. `back` is the app that gets the keyboard back.
+    pub fn open_with(&mut self, text: &str, back: Handle) -> Result<()> {
+        if !self.open { self.toggle()? }
+        if back != 0 { self.back = back }
+        if text.is_empty() { return Ok(()) }
+        self.line.insert(text);
+        self.typed()
     }
     pub fn forget(&mut self) { self.history = History::default(); self.out.push(Request::History(History::default())) }
 
@@ -101,9 +121,12 @@ impl Launcher {
         (self.open, self.pointer, self.dragging) = (true, Pointer::default(), false);
         self.typed()?;
         if let Some(p) = &mut self.panel { p.show(&self.g, &self.theme)? }
+        if self.recent() { self.finder.missing(self.history.files()) }
         self.refresh_apps();
         Ok(())
     }
+    /// Whether it lists what was opened lately.
+    fn recent(&self) -> bool { self.set.launcher.recent && self.line.text().trim().is_empty() }
     /// Remembers the app in front. Our own menus don't count, and between two windows there may be none.
     fn look_back(&mut self) { if let Some((f, _)) = apps::front() { self.back = f } }
     fn close(&mut self, give_back: bool) -> Result<()> {
@@ -126,22 +149,32 @@ impl Launcher {
         self.draw()
     }
     fn choose_first(&mut self) {
+        // What was opened lately is an offer. Enter alone shouldn't open any of it.
+        if self.recent() { self.chosen = None; return }
         let only_web = self.hits.first().is_some_and(|h| matches!(h.open, Open::Web(_)));
         self.chosen = (!self.hits.is_empty() && !(only_web && self.waiting)).then_some(0);
     }
     fn list(&mut self, q: &str) {
+        if self.recent() {
+            let id = self.chosen.filter(|_| self.moved).and_then(|i| self.hits.get(i)).map(Hit::id);
+            self.hits = self.history.recent(&self.apps, system::now(), RECENT);
+            while self.panel.as_ref().is_some_and(|p| !p.fits(&self.hits, true)) && self.hits.pop().is_some() {}
+            self.chosen = id.and_then(|id| self.hits.iter().position(|h| h.id() == id));
+            return;
+        }
         let day = system::days() as u32;
         let chosen = self.chosen.filter(|_| self.moved).and_then(|i| self.hits.get(i)).map(Hit::id);
         let base = instant(q, &self.apps, &self.history, day);
         // Files take the room that is left, so the panel always fits the screen.
-        let fits = |n: &usize| self.panel.as_ref().is_some_and(|p| p.fits(&with_files(q, base.clone(), &self.files, &self.history, day, chosen.as_deref(), *n)));
+        let fits = |n: &usize| self.panel.as_ref().is_some_and(|p| p.fits(&with_files(q, base.clone(), &self.files, &self.history, day, chosen.as_deref(), *n), false));
         let most = (0..=FILES).rev().find(fits).unwrap_or(0);
         self.hits = with_files(q, base, &self.files, &self.history, day, chosen.as_deref(), most);
         if let Some(id) = chosen { self.chosen = self.hits.iter().position(|h| h.id() == id) }
     }
     fn draw(&mut self) -> Result<()> {
+        let recent = self.recent();
         let Some(p) = &mut self.panel else { return Ok(()) };
-        if p.draw(&self.g, &self.theme, &self.line, &self.hits, self.chosen, self.moved)? { timer(self.control, TIMER_FIT, self.theme.time.open + 20) }
+        if p.draw(&self.g, &self.theme, &self.line, &self.hits, recent, self.chosen, self.moved)? { timer(self.control, TIMER_FIT, self.theme.time.open + 20) }
         for (app, size) in p.wanted(&self.hits) { self.finder.picture(app, size) }
         Ok(())
     }
@@ -156,10 +189,7 @@ impl Launcher {
 
     fn enter(&mut self, folder: bool) -> Result<()> {
         let Some(h) = self.chosen.and_then(|i| self.hits.get(i)).cloned() else { self.eager = self.waiting; return Ok(()) };
-        if matches!(h.open, Open::App(_) | Open::Page(_) | Open::File { .. }) {
-            self.history.note(&h.id(), system::days() as u32);
-            self.out.push(Request::History(self.history.clone()));
-        }
+        if matches!(h.open, Open::App(_) | Open::Page(_) | Open::File { .. }) { self.opened(&h.open) }
         let back = matches!(h.open, Open::Copy(_));
         match h.open {
             Open::Copy(s) => { clipboard::copy(&s); }
@@ -186,6 +216,13 @@ impl Launcher {
                     if first && self.open { return self.typed() }
                 }
                 return Ok(());
+            }
+            Event::Missing(gone) => {
+                if !self.history.drop_files(gone) { return Ok(()) }
+                self.out.push(Request::History(self.history.clone()));
+                if !self.open || !self.recent() { return Ok(()) }
+                self.list("");
+                return self.draw();
             }
             Event::Picture { key, size, pixels } => {
                 if let Some(p) = &mut self.panel { p.picture(&self.g, key, *size, pixels, &self.hits)? }
@@ -230,7 +267,7 @@ impl Launcher {
                 let row = p.row(x, y);
                 if row.is_some() { self.chosen = row; self.enter(false) } else if p.outside(x, y) { self.close(true) } else { Ok(()) }
             }
-            Event::Deactivated { win } if win == me => self.close(false),
+            Event::Deactivated { win } if win == me => { self.left = Some(system::age()); self.close(false) }
             Event::Close { win } if win == me => self.close(true),
             Event::Access { win, id, focus } if win == me => {
                 let Some(i) = Panel::row_of(id).filter(|i| *i < self.hits.len()) else { return Ok(()) };
@@ -247,6 +284,15 @@ impl Launcher {
             Key::Down => return self.step(1),
             Key::Up => return self.step(-1),
             Key::Tab => return self.step(if with.shift { -1 } else { 1 }),
+            // Takes one thing off the list of what was opened lately.
+            Key::Delete if self.recent() && self.moved && self.line.is_empty() => {
+                let Some((i, id)) = self.chosen.and_then(|i| Some((i, self.hits.get(i)?.id()))) else { return Ok(()) };
+                self.history.remove(&id);
+                self.out.push(Request::History(self.history.clone()));
+                self.list("");
+                self.chosen = (!self.hits.is_empty()).then(|| i.min(self.hits.len() - 1));
+                return self.draw();
+            }
             Key::Enter => return self.enter(with.ctrl),
             Key::Escape if self.line.is_empty() => return self.close(true),
             Key::Escape => { self.line.clear(); true }

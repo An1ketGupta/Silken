@@ -35,12 +35,13 @@ pub fn week() -> (u32, [String; 7]) {
 pub fn now_ms() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64) }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Power { Lock, Sleep, Restart, ShutDown }
+pub enum Power { Lock, Sleep, SignOut, Restart, ShutDown }
 
-/// Apps with unsaved work can still stop a restart or shutdown.
+/// Apps with unsaved work can still stop signing out, a restart or a shutdown.
 pub fn power(p: Power) -> Result<()> {
     unsafe {
         if p == Power::Lock { return LockWorkStation() }
+        if p == Power::SignOut { return ExitWindowsEx(EWX_LOGOFF, SHTDN_REASON_FLAG_PLANNED) }
         allow_shutdown()?;
         match p {
             Power::Sleep => if SetSuspendState(false, false, false) { Ok(()) } else { Err(Error::from_thread()) },
@@ -76,6 +77,19 @@ pub fn windows() -> String {
     let mut v = windows::Win32::System::SystemInformation::OSVERSIONINFOW { dwOSVersionInfoSize: size_of::<windows::Win32::System::SystemInformation::OSVERSIONINFOW>() as u32, ..Default::default() };
     unsafe { let _ = windows::Wdk::System::SystemServices::RtlGetVersion(&mut v); }
     format!("{}.{}.{}", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber)
+}
+
+/// The user's full name, or else the name of the account.
+pub(crate) fn person() -> Option<String> {
+    use windows::Win32::{NetworkManagement::NetManagement::*, System::WindowsProgramming::GetUserNameW};
+    unsafe {
+        let (mut b, mut n) = ([0u16; 257], 257);
+        GetUserNameW(Some(PWSTR(b.as_mut_ptr())), &mut n).ok()?;
+        let mut info = std::ptr::null_mut();
+        let full = (NetUserGetInfo(PCWSTR::null(), PCWSTR(b.as_ptr()), 10, &mut info) == NERR_Success).then(|| (*(info as *const USER_INFO_10)).usri10_full_name.to_string().ok()).flatten();
+        if !info.is_null() { NetApiBufferFree(Some(info as _)); }
+        full.or_else(|| Some(crate::text(&b))).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).or_else(|| Some(crate::text(&b)))
+    }
 }
 
 /// Milliseconds since Windows created this process.

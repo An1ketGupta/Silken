@@ -31,6 +31,14 @@ impl Day {
 pub fn ago(seconds: i64) -> String {
     match seconds { ..60 => "now".into(), 60..3600 => format!("{} min", seconds / 60), 3600..86_400 => format!("{} h", seconds / 3600), _ => format!("{} d", seconds / 86_400) }
 }
+/// The same in words.
+pub fn long_ago(seconds: i64) -> String {
+    let some = |n: i64, what: &str| format!("{n} {what}{} ago", if n == 1 { "" } else { "s" });
+    match seconds {
+        ..60 => "Just now".into(), 60..3600 => some(seconds / 60, "minute"), 3600..86_400 => some(seconds / 3600, "hour"),
+        86_400..172_800 => "Yesterday".into(), 172_800..1_209_600 => some(seconds / 86_400, "day"), 1_209_600..5_184_000 => some(seconds / 604_800, "week"), _ => some(seconds / 2_592_000, "month"),
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -56,6 +64,11 @@ mod tests {
         assert_eq!(day(2026, 12, 26).month_away(1), day(2027, 1, 1));
         assert_eq!(day(2026, 1, 31).month_away(-1), day(2025, 12, 1));
         assert_eq!(day(2026, 5, 3).month_away(-29), day(2023, 12, 1));
+    }
+    #[test]
+    fn times_in_words() {
+        let said = [5, 60, 3599, 3600, 90_000, 172_800, 1_209_600, 9_000_000].map(long_ago);
+        assert_eq!(said, ["Just now", "1 minute ago", "59 minutes ago", "1 hour ago", "Yesterday", "2 days ago", "2 weeks ago", "3 months ago"]);
     }
     #[test]
     fn times_are_short() { assert_eq!([-5, 59, 60, 3599, 7200, 200_000].map(ago), ["now", "now", "1 min", "59 min", "2 h", "2 d"]) }

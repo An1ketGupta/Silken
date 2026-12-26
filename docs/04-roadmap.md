@@ -368,7 +368,7 @@ Each starts with a small prototype, because it depends on what Windows supports.
 - Wallpaper, light or dark mode and accent of Windows itself changed together with the theme, after asking
 - Shortcuts for the overview, Control Center, dock and bar that the user can change
 
-**Not possible with supported methods, as far as we found:** restyling File Explorer, the Start menu, other apps' title bars or the lock screen, and replacing the volume pop-up.
+**Not possible with supported methods, as far as we found:** restyling File Explorer, Windows' own Start menu (ours opens in its place), other apps' title bars or the lock screen, and replacing the volume pop-up.
 
 **Done when:** each works from the Store package, and exiting puts Windows back as it was.
 

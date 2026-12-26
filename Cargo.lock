@@ -49,6 +49,7 @@ dependencies = [
  "serde",
  "settings",
  "shell-core",
+ "start",
  "toml",
  "ui",
  "winresource",
@@ -250,6 +251,15 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "toml",
+]
+
+[[package]]
+name = "start"
+version = "0.1.0"
+dependencies = [
+ "platform",
+ "shell-core",
+ "ui",
 ]
 
 [[package]]

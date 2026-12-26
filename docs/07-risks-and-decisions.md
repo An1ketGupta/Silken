@@ -118,7 +118,7 @@
 | 2026-12-26 | Alt with the key above Tab switches windows, and letting go of Alt chooses | You asked for a better Alt+Tab, which Windows keeps for itself. This is the nearest free key. Our window has the keyboard while it is open, so Windows tells it about Alt without a hook | Agreed |
 | 2026-12-26 | Keep our own list of which window was used last | Windows' order starts with windows that always stay on top, so the one before would often be wrong | Proposed |
 | 2026-12-26 | Windows in the overview are cards in the look of the panels, and typing narrows them down | You asked for a better look. It replaces plain pictures with a title below | Agreed, look waiting for approval |
-| 2026-12-26 | While our setting hides the taskbar, an invisible strip of 2 px covers the bottom edge | You want the taskbar to stay away. The strip only keeps the pointer from it: the Windows key still shows it, and nothing is left behind after a crash. Hiding its window by force stays forbidden | Agreed. Passed test-edge.ps1 on 26 December |
+| 2026-12-26 | While our setting hides the taskbar, an invisible strip of 2 px covers the bottom edge | You want the taskbar to stay away. The strip only keeps the pointer from it: the Windows key still shows it, and nothing is left behind after a crash. Hiding its window by force stays forbidden | Agreed. Passed test-edge.ps1 on 26 December. Replaced on the same day for the Windows key, which now opens our Start |
 | 2026-12-26 | Wi-Fi networks and Bluetooth devices are listed inside the Control Center | You asked for it. Windows has supported functions for both | Agreed |
 | 2026-12-26 | Use the WLAN functions of Windows, not `Windows.Devices.WiFi` | They tell us which networks are saved and why a connection failed, and a wrong password can be undone | Proposed |
 | 2026-12-26 | Look around only while a list is open, once, on a thread that ends with it | Searching uses the radio, and Windows shows it as use of the location | Proposed |
@@ -128,5 +128,11 @@
 | 2026-12-26 | One Bluetooth page: the list that can pair and connect, in the new look, with the battery from the other one | Two branches had each built a page. The user asked to combine them | Agreed |
 | 2026-12-26 | Esc closes what was opened last, on every page | One branch closed the panel, the other went back a step. The second loses less by accident | Proposed |
 | 2026-12-26 | The 24-hour run waits until the look and behaviour are final | A shorter run found no leak, and later changes would make a full run now worthless | Agreed |
+| 2026-12-26 | Our own Start, and the launcher lists what was opened lately | You asked to redesign both screens of Windows. Windows' own can't be restyled, so ours open in their place | Agreed, look waiting for approval |
+| 2026-12-26 | While our setting hides the taskbar, the Windows key opens our Start, and the taskbar gives the keyboard back | You want the taskbar out of reach. We answer after Windows has opened its own, because taking the key needs a keyboard hook. Its Start may be seen for a moment. Tried on build 26300: works for Start and Search. After Win+T, Windows sometimes leaves the keyboard with the taskbar | Agreed |
+| 2026-12-26 | "Show Windows taskbar" stays in the menus of the Start button and the top bar | Some apps are only reachable through their icon there | Proposed |
+| 2026-12-26 | The Start button has our own sign, not the Windows logo | It is Microsoft's trademark, and this app is sold | Proposed |
+| 2026-12-26 | Store when something was opened, and the file's path as written | The list needs both. It stays on this PC, can be cleared, and the privacy page says so | Proposed |
+| 2026-12-26 | Leave the lock screen, the volume pop-up, Alt+Tab and Windows' own notifications as they are | We know of no supported way to replace them | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

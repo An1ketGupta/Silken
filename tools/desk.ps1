@@ -37,6 +37,8 @@ public class Desk{
  static int mx=-1,my=-1,px=-1,py=-1;public static int Slips=0;static bool stopped=false;static int ours=0;static bool begun=false;
  // Our own clicks and keys count as input to Windows, so remember when they happened.
  static void Ours(){ours=Environment.TickCount;begun=true;}
+ // The app presses a key of its own to bring Start to the front, and logs when. Only an input at that very moment is the app's. Any other still counts as a person's.
+ public static void App(int at){var i=new LI();i.cb=8;GetLastInputInfo(ref i);if(!stopped&&Math.Abs(unchecked((int)i.t-at))<=32)ours=unchecked((int)i.t);}
  static bool Typed(){var i=new LI();i.cb=8;GetLastInputInfo(ref i);return begun&&unchecked((int)i.t-ours)>50;}
  // Once a person moves the mouse, nothing more is clicked, typed or moved.
  // Sometimes the pointer slips back to exactly our previous step by itself. Only then, and only if Windows has had no input but ours, it is put back.
@@ -98,4 +100,6 @@ function Get-Controls {
     }
   }
 }
+# Call after pressing a Windows shortcut that ours answers. The app must run with --timing.
+function Know-App([string]$Data) { Start-Sleep -Milliseconds 250; $l = Get-Content "$Data\logs\shell.log" -ErrorAction SilentlyContinue | Where-Object { $_ -match 'asked for the front at (\d+)' } | Select-Object -Last 1; if ($l -match 'at (\d+)$') { [Desk]::App([BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]$Matches[1]), 0)) } }
 function Get-Usage { $p = Get-Process -Id $Shell.Id; $ws = (Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$($Shell.Id)").WorkingSetPrivate; [pscustomobject]@{ PrivateMB = [math]::Round($ws / 1MB, 1); CommitMB = [math]::Round($p.PrivateMemorySize64 / 1MB, 1); CpuMs = [int]$p.TotalProcessorTime.TotalMilliseconds; Handles = $p.HandleCount } }

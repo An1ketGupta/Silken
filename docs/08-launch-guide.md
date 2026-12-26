@@ -52,7 +52,7 @@ Partner Center asks for these:
 | Why `radios`? | The Control Center has switches for Wi-Fi and Bluetooth |
 | Why `userNotificationListener`? | If the user turns it on, the calendar panel lists their notifications and offers to copy a sign-in code. They stay in memory on the PC |
 | Why `wiFiControl` and `bluetooth`? | It lists Wi-Fi networks and Bluetooth devices, and connects to the one the user chooses. Windows asks for the location, because networks could reveal it. We don't use it for anything else |
-| Notes for the testers | It asks before setting the taskbar to auto-hide and keeping it from sliding in at the screen edge. The Windows key still shows it. It restores the taskbar on Exit, which is in the menu at the top left. It injects no code, hooks no keyboard and changes no system file |
+| Notes for the testers | It asks before setting the taskbar to auto-hide and keeping it from sliding in at the screen edge. While it is hidden, the Windows key opens our own Start: we bring our window to the front after Windows has opened its own. "Show Windows taskbar" in the menu at the top left brings the taskbar up. It restores the taskbar on Exit, which is in the menu at the top left. It injects no code, hooks no keyboard and changes no system file |
 | Price in the Store | Free. The description must say: "Free for 7 days. After that, a licence costs $3.99 once, bought on our website." Microsoft's policies 10.8.1 and 10.8.4 allow this if it is stated clearly |
 | Privacy policy | The address of `privacy.html` on your website |
 

@@ -20,10 +20,11 @@ use dock::Dock;
 use launcher::Launcher;
 use licence::Licence;
 use overview::Overview;
-use platform::shell::{Guard, Monitor, Watcher, here, taskbar};
+use platform::finder::Finder;
+use platform::shell::{Guard, Monitor, Native, StartWatch, Watcher, give_to, here, native, taskbar};
 use platform::notes::{Listener, Notes};
 use platform::status::Watch;
-use platform::window::{above_tab, ask_for_settings, ask_to_quit, drop_hotkey, hotkey, start, timer};
+use platform::window::{above_tab, ask_for_settings, ask_to_quit, drop_hotkey, hotkey, last_pressed, timer};
 use platform::worker::{Job, Worker};
 use platform::{Event, Rect, Result, WinId, clipboard, crash, gfx::Gfx, notice};
 use serde::{Deserialize, Serialize};
@@ -39,6 +40,8 @@ const TIMER_WINDOWS: usize = 1;
 const TIMER_REBUILD: usize = 2;
 const TIMER_RESERVE: usize = 3;
 const TIMER_TRIAL: usize = 4;
+const TIMER_SEARCH: usize = 5;
+const TIMER_EDGE: usize = 6;
 
 /// The licences of the parts others wrote. Made by tools/make-licences.ps1.
 const LICENCES: &str = include_str!("../licences.txt");
@@ -135,6 +138,10 @@ fn monitors() -> Vec<Monitor> {
     }).collect()
 }
 
+/// What opens once Windows' own Start or Search is gone.
+#[derive(Clone, Copy)]
+enum Instead { /** With the keyboard on something or not. */ Start(bool), Search, Nothing }
+
 /// Everything on screen, and what is needed to build it.
 struct Shell<'a> {
     g: Rc<Gfx>,
@@ -153,6 +160,13 @@ struct Shell<'a> {
     panel: Option<ControlCenter>,
     overview: Option<Overview>,
     launcher: Option<Launcher>,
+    start: Option<start::Start>,
+    finder: Finder,
+    /// None if this Windows can't tell. Its own Start then stays.
+    start_watch: Option<StartWatch>,
+    instead: Option<Instead>,
+    /// The user asked for the Windows taskbar, and hasn't gone back to an app since.
+    taskbar_asked: bool,
     window: Option<settings::Window>,
     dir: PathBuf,
     /// Why the launcher's shortcut doesn't work, if it doesn't.
@@ -180,7 +194,7 @@ impl Shell<'_> {
     /// Creates, updates or removes each piece to match the settings.
     fn build(&mut self) -> Result<()> {
         if self.locked || self.safe {
-            (self.bar, self.dock, self.panel, self.overview, self.launcher) = (None, None, None, None, None);
+            (self.bar, self.dock, self.panel, self.overview, self.launcher, self.start) = (None, None, None, None, None, None);
             return self.refresh();
         }
         let theme = Theme::new(&self.system, &self.set);
@@ -216,6 +230,11 @@ impl Shell<'_> {
             // Added once the rest is on screen.
             (None, true) => {}
         }
+        match (&mut self.start, self.set.start.enabled) {
+            (Some(x), true) => x.update(Theme::new(&self.system, &self.set), self.set.clone())?,
+            (_, false) => self.start = None,
+            (None, true) => {}
+        }
         self.refresh()?;
         self.worker.send(Job::ListWindows);
         timer(self.control, TIMER_RESERVE, 30);
@@ -242,7 +261,11 @@ impl Shell<'_> {
         }
         if self.set.launcher.enabled && self.launcher.is_none() {
             let (apps, history) = (store::load::<Installed>(&self.dir.join("apps.toml")).apps, store::load::<History>(&self.dir.join("history.toml")));
-            self.launcher = Some(Launcher::new(self.g.clone(), self.worker.clone(), self.control, Theme::new(&self.system, &self.set), self.set.clone(), &self.screens, apps, history)?);
+            self.launcher = Some(Launcher::new(self.g.clone(), self.worker.clone(), self.finder.clone(), self.control, Theme::new(&self.system, &self.set), self.set.clone(), &self.screens, apps, history)?);
+        }
+        if self.set.start.enabled && self.start.is_none() {
+            let (apps, pins) = (store::load::<Installed>(&self.dir.join("apps.toml")).apps, store::load::<Pins>(&self.dir.join("start.toml")));
+            self.start = Some(start::Start::new(self.g.clone(), self.worker.clone(), self.finder.clone(), self.control, Theme::new(&self.system, &self.set), self.set.clone(), &apps, pins.chosen.then_some(pins.pins)));
         }
         Ok(())
     }
@@ -335,9 +358,61 @@ impl Shell<'_> {
         if let Some(b) = &mut self.bar { b.reserve() }
         if let Some(d) = &mut self.dock { d.reserve() }
     }
+    /// Whether the Windows taskbar is hidden because the user wanted that.
+    fn taskbar_away(&self) -> bool { self.set.hide_taskbar && self.low && !self.locked && !self.safe }
+    /// Opens Start beside its button in the dock, or closes it. Without a dock, it opens at the bottom.
+    fn toggle_start(&mut self, keyboard: bool) -> Result<bool> {
+        let (x, y) = here();
+        let from_dock = self.dock.as_ref().and_then(Dock::start_place);
+        let middle = || self.screens.iter().find(|m| m.rect.contains(x, y)).or(self.screens.first()).map(|m| (*m, ((m.free.left + m.free.right) / 2, m.free.bottom - (8. * m.scale) as i32), ui::menu::From::Above));
+        let Some((monitor, at, from)) = from_dock.or_else(middle) else { return Ok(false) };
+        let top = if self.bar.is_some() { bar::BELOW } else { 8. };
+        match &mut self.start { Some(x) => x.toggle(start::Place { monitor, top, at, from, keyboard }), None => Ok(false) }
+    }
+    /// While the taskbar is hidden, the Windows key opens our Start and search instead of Windows' own, and the taskbar
+    /// gives the keyboard back. Windows' own is closed first, and ours opens once that has happened.
+    /// Windows gives Search the keyboard a moment before it says that it is really Start, so for Search we wait to be `sure`.
+    fn replace_windows(&mut self, sure: bool) -> Result<()> {
+        let Some(seen) = native() else {
+            if platform::apps::front().is_some() { self.taskbar_asked = false }
+            return match self.instead.take() {
+                Some(Instead::Start(keyboard)) => self.toggle_start(keyboard).map(|_| ()),
+                Some(Instead::Search) => match &mut self.launcher { Some(l) if !l.is_open() => l.toggle(), _ => Ok(()) },
+                Some(Instead::Nothing) | None => Ok(()),
+            };
+        };
+        // It didn't close in time, so it stays, and nothing may open later by surprise.
+        if self.instead.is_some() { if sure { self.instead = None } return Ok(()) }
+        if !self.taskbar_away() { return Ok(()) }
+        let seen = if seen == Native::Search && self.start_watch.as_ref().is_some_and(|w| w.visible()) { Native::Start } else { seen };
+        match seen {
+            Native::Search if !sure => timer(self.control, TIMER_SEARCH, 90),
+            // Pressed again, it closes.
+            Native::Start => if let Some(open) = self.start.as_mut().map(|x| x.is_open() || x.just_left()) {
+                if open && let Some(x) = &mut self.start { x.close(false)? }
+                self.close_theirs(if open { Instead::Nothing } else { Instead::Start(false) });
+            },
+            Native::Search => if let Some(open) = self.launcher.as_mut().map(|l| l.is_open() || l.just_left()) {
+                if open && let Some(l) = &mut self.launcher { l.hide()? }
+                self.close_theirs(if open { Instead::Nothing } else { Instead::Search });
+            },
+            Native::Taskbar => if !self.taskbar_asked {
+                let back = self.start.as_ref().map(|x| x.back()).or(self.launcher.as_ref().map(|l| l.back())).unwrap_or(0);
+                // Windows sometimes refuses. Then the taskbar keeps the keyboard until the user goes elsewhere.
+                give_to(back, self.control);
+            },
+        }
+        Ok(())
+    }
+    /// Closes Windows' own Start or Search, and remembers what to open after it.
+    fn close_theirs(&mut self, then: Instead) {
+        let start = self.start_watch.as_ref().is_some_and(|w| w.visible());
+        // Search takes over 200 ms to go, sometimes over 300. Start is quick, and until the time is up a further press of its key does nothing.
+        if platform::shell::dismiss(start) { self.instead = Some(then); timer(self.control, TIMER_SEARCH, if start { 300 } else { 1000 }) }
+    }
     /// Covers the bottom edge while the taskbar is hidden there. A fullscreen app gets all of its screen.
     fn guard(&mut self) {
-        let on = self.set.hide_taskbar && self.low && !self.locked && !self.safe;
+        let on = self.taskbar_away();
         let areas = self.screens.iter().filter(|m| on && !platform::apps::fullscreen_on(m.rect)).map(|m| m.rect).collect();
         let r = self.guard.cover(areas);
         self.check("screen edge", r);
@@ -376,7 +451,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     let step = |s: &str| if timing { note(&format!("{:>5} ms {s}", platform::system::age())) };
     step("main");
     let setup = !std::env::args().any(|a| a == "--no-setup");
-    let Some(session) = start()? else { if setup { ask_for_settings(); } return Ok(()) };
+    let Some(session) = platform::window::start()? else { if setup { ask_for_settings(); } return Ok(()) };
     let pins_file = dir.join("pins.toml");
     let set = store::load::<Settings>(&dir.join("settings.toml")).tidy();
     let mut pins: Pins = store::load(&pins_file);
@@ -402,7 +477,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     step("settings read");
     let g = Rc::new(Gfx::new()?);
     step("graphics ready");
-    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, window: None, dir: dir.into(), problem: String::new(), taskbar: taskbar.clone(), guard: Guard::default(), licence, locked, safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), about: Page::Licence, note };
+    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, start: None, finder: Finder::start(), start_watch: StartWatch::new().ok(), instead: None, taskbar_asked: false, window: None, dir: dir.into(), problem: String::new(), taskbar: taskbar.clone(), guard: Guard::default(), licence, locked, safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), about: Page::Licence, note };
     s.build()?;
     if s.set.control_center.listens() { s.listen() }
     step("on screen");
@@ -419,6 +494,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     let mut break_down = argument("--crash");
     if !s.problem.is_empty() { note("the launcher's shortcut is taken by another app") }
 
+    let mut pressed = 0;
     let only = argument("--only");
     let mut ask = setup && !s.set.welcomed && !safe;
     platform::run(|e| {
@@ -481,6 +557,15 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             _ => {}
         }
         let (mut wanted, mut show, mut search, mut panel, mut all) = (None, false, false, None, None);
+        let (mut button, mut reveal) = (None, false);
+        if matches!(e, Event::Foreground | Event::WindowsStart(_) | Event::Timer(TIMER_SEARCH)) {
+            let began = std::time::Instant::now();
+            let was = s.start.as_ref().is_some_and(|x| x.is_open());
+            let r = s.replace_windows(matches!(e, Event::Timer(TIMER_SEARCH)));
+            s.check("start", r);
+            if last_pressed() != pressed { pressed = last_pressed(); step(&format!("asked for the front at {pressed}")) }
+            if !was && s.start.as_ref().is_some_and(|x| x.is_open()) { step(&format!("start took over in {:.1} ms", began.elapsed().as_secs_f32() * 1000.)) }
+        }
         if let Some(p) = &mut s.panel {
             let done = if matches!(e, Event::Timer(bar::TIMER_CLOCK)) { p.minute() } else { p.handle(&e) };
             for r in p.requests() {
@@ -514,6 +599,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     bar::Request::Exit => return false,
                     bar::Request::Settings(n) => wanted = Some(n),
                     bar::Request::OpenSettings => show = true,
+                    bar::Request::ShowTaskbar => reveal = true,
                     bar::Request::OpenLauncher => search = true,
                     bar::Request::OpenOverview => all = Some(false),
                     bar::Request::Card { card, monitor, keyboard, back, from } => {
@@ -531,6 +617,8 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     dock::Request::Exit => return false,
                     dock::Request::Pins(p) => { s.pins.pins = p; if let Err(x) = store::save(&pins_file, &s.pins) { note(&format!("saving pins: {x}")) } }
                     dock::Request::Settings(n) => wanted = Some(n),
+                    dock::Request::Start(keyboard) => button = Some(keyboard),
+                    dock::Request::ShowTaskbar => reveal = true,
                     dock::Request::OpenSettings => show = true,
                     dock::Request::OpenOverview => all = Some(false),
                 }
@@ -542,6 +630,34 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             let began = std::time::Instant::now();
             s.toggle_overview(keyboard);
             step(&format!("overview toggled in {:.1} ms", began.elapsed().as_secs_f32() * 1000.));
+        }
+        if reveal {
+            s.taskbar_asked = true;
+            taskbar::reveal(s.control);
+            if last_pressed() != pressed { pressed = last_pressed(); step(&format!("asked for the front at {pressed}")) }
+        }
+        if let Some(keyboard) = button {
+            let began = std::time::Instant::now();
+            // With Windows' own Start open, ours has to wait until that is gone.
+            let r = if matches!(native(), Some(Native::Start | Native::Search)) { s.close_theirs(Instead::Start(keyboard)); Ok(()) } else { s.toggle_start(keyboard).map(|_| ()) };
+            if last_pressed() != pressed { pressed = last_pressed(); step(&format!("asked for the front at {pressed}")) }
+            step(&format!("start toggled in {:.1} ms", began.elapsed().as_secs_f32() * 1000.));
+            s.check("start", r);
+        }
+        let mut asked = vec![];
+        if let Some(x) = &mut s.start {
+            let done = x.handle(&e);
+            asked = x.requests();
+            s.check("start", done);
+        }
+        for r in asked {
+            let done = match r {
+                start::Request::Pins(pins) => { s.save("start.toml", &Pins { pins, chosen: true }); Ok(()) }
+                start::Request::Search(text) => { let back = s.start.as_ref().map_or(0, |x| x.back()); s.launcher.as_mut().map_or(Ok(()), |l| l.open_with(&text, back)) }
+                start::Request::Opened(what) => { if let Some(l) = &mut s.launcher { l.opened(&what) } Ok(()) }
+                start::Request::Shown(on) => s.dock.as_mut().map_or(Ok(()), |d| d.started(on)),
+            };
+            s.check("start", done);
         }
         if let Some(l) = &mut s.launcher {
             let began = std::time::Instant::now();
@@ -620,7 +736,9 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
         }
         if rebuild { step("rebuilding"); let r = s.build(); s.check("rebuild", r); step("rebuilt") }
         if rebuild || matches!(e, Event::Foreground | Event::Fullscreen { .. } | Event::WindowList(_) | Event::Licence(..) | Event::ClockChanged | Event::Timer(TIMER_RESERVE | TIMER_REBUILD | TIMER_TRIAL)) { s.guard() }
-        if matches!(e, Event::Foreground | Event::WindowList(_)) { s.guard.raise() }
+        if matches!(e, Event::Foreground | Event::WindowList(_) | Event::Timer(TIMER_EDGE)) { s.guard.raise() }
+        // For about half a second after space was reserved, Windows puts the taskbar in front again and again, and tells nobody.
+        if s.taskbar_away() && (rebuild || matches!(e, Event::Foreground | Event::Timer(TIMER_RESERVE | TIMER_REBUILD))) { timer(s.control, TIMER_EDGE, 1000) }
         if let Event::Move { win, x, y } = e && let Some(at) = s.guard.touched(win, x, y) && let Some(d) = &s.dock { d.touched(at) }
         true
     });

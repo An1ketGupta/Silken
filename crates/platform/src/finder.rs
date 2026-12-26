@@ -2,7 +2,7 @@
 //! Two threads, so a slow index never holds up pictures. Both end when the last `Finder` goes.
 use crate::events::{Event, post};
 use crate::{apps, wide};
-use shell_core::{apps::App, search::Found};
+use shell_core::{apps::App, search::Found, start::File};
 use std::mem::{ManuallyDrop, offset_of};
 use std::sync::{atomic::{AtomicBool, Ordering}, mpsc::{Sender, channel}};
 use windows::Win32::System::{Com::*, Search::*};
@@ -54,11 +54,72 @@ impl Finder {
             if !all.is_empty() { post(Event::Apps(all)) }
         });
     }
+    /// Answers with [`Event::Recent`]. Reads at most `most` links that still lead somewhere.
+    pub fn recent(&self, most: usize) {
+        static BUSY: AtomicBool = AtomicBool::new(false);
+        aside("recent", &BUSY, move || post(Event::Recent(recent(most))));
+    }
+    /// Answers with [`Event::Missing`] if some of these files are gone. A drive may take seconds to answer.
+    pub fn missing(&self, files: Vec<String>) {
+        static BUSY: AtomicBool = AtomicBool::new(false);
+        aside("missing", &BUSY, move || {
+            // A drive that isn't there now may be back later, so its files count as there.
+            let gone: Vec<String> = files.into_iter().filter(|f| here(f) && std::path::Path::new(f).ancestors().last().is_some_and(|d| d.exists()) && std::fs::metadata(f).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)).collect();
+            if !gone.is_empty() { post(Event::Missing(gone)) }
+        });
+    }
+    /// Answers with [`Event::Person`].
+    pub fn person(&self) {
+        static BUSY: AtomicBool = AtomicBool::new(false);
+        aside("person", &BUSY, || if let Some(n) = crate::system::person() { post(Event::Person(n)) });
+    }
     /// Answers with [`Event::Picture`], if there is one. For a file, use an app whose `exe` is its path.
     pub fn picture(&self, a: App, size: u32) { let _ = self.quick.send(Ask::Picture(a, size)); }
     /// Opens the folder a file is in, with the file selected.
     pub fn show(&self, path: &str) { let _ = self.quick.send(Ask::Show(path.into())); }
     pub fn files(&self, query: &str) { let _ = self.files.send(query.into()); }
+}
+
+/// Does something slow once on a thread of its own, unless it is being done already.
+fn aside(name: &str, busy: &'static AtomicBool, f: impl FnOnce() + Send + 'static) {
+    if busy.swap(true, Ordering::Relaxed) { return }
+    let started = std::thread::Builder::new().name(name.into()).spawn(move || {
+        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); }
+        f();
+        busy.store(false, Ordering::Relaxed);
+    });
+    if started.is_err() { busy.store(false, Ordering::Relaxed) }
+}
+/// Whether a path is on a drive. Other computers can take long to answer, and may be off.
+fn here(path: &str) -> bool { !path.starts_with(r"\\") }
+
+/// Windows keeps a link to every file that an app opened, unless the user turned that off.
+fn recent(most: usize) -> Vec<File> {
+    let Some(dir) = (unsafe { SHGetKnownFolderPath(&FOLDERID_Recent, KF_FLAG_DEFAULT, None) }).ok().and_then(apps::take) else { return vec![] };
+    let Ok(all) = std::fs::read_dir(dir) else { return vec![] };
+    let mut links: Vec<_> = all.flatten().filter(|f| f.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")))
+        .filter_map(|f| { let t = f.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?; Some((t.as_secs(), f.path())) }).collect();
+    links.sort_by(|a, b| b.cmp(a));
+    let mut out: Vec<File> = vec![];
+    // Folders and files that are gone are left out, so look at a few more.
+    for (at, link) in links.into_iter().take(most * 8) {
+        let Some(path) = target(&link.to_string_lossy()).filter(|p| here(p) && !out.iter().any(|o| o.path.eq_ignore_ascii_case(p))) else { continue };
+        if !std::fs::metadata(&path).is_ok_and(|m| m.is_file()) { continue }
+        let Some(name) = path.rsplit('\\').next().map(str::to_string) else { continue };
+        out.push(File { path, name, at });
+        if out.len() == most { break }
+    }
+    out
+}
+/// What a link leads to, without looking for it if it moved.
+fn target(link: &str) -> Option<String> {
+    unsafe {
+        let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        l.cast::<IPersistFile>().ok()?.Load(PCWSTR(wide(link).as_ptr()), STGM_READ).ok()?;
+        let mut b = [0u16; 1024];
+        l.GetPath(&mut b, std::ptr::null_mut(), 0).ok()?;
+        Some(crate::text(&b)).filter(|p| !p.is_empty())
+    }
 }
 
 fn show(path: &str) {
@@ -172,6 +233,14 @@ mod tests {
         let a = installed();
         println!("{} apps in {:?}, {} without a name", a.len(), t.elapsed(), a.iter().filter(|x| x.name.is_empty()).count());
         assert!(a.len() > 10);
+        let t = std::time::Instant::now();
+        let r = recent(8);
+        println!("{} recent files in {:?}", r.len(), t.elapsed());
+        assert!(r.is_sorted_by_key(|f| std::cmp::Reverse(f.at)) && r.iter().all(|f| f.path.ends_with(&f.name)));
+        println!("the user has a name: {}", crate::system::person().is_some());
+        let t = std::time::Instant::now();
+        let whole = a.iter().map(|x| apps::whole(x.clone())).filter(|x| x.exe.is_some()).count();
+        println!("{whole} of {} apps lead to a program, {:?}", a.len(), t.elapsed());
         let t = std::time::Instant::now();
         let i = Index::open().unwrap();
         println!("index opened in {:?}", t.elapsed());

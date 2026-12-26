@@ -96,7 +96,8 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 
 ### Dock
 
-- **Order:** pinned apps, a divider, running apps that aren't pinned, a divider, then the Recycle Bin.
+- **Order:** the Start button, a divider, pinned apps, a divider, running apps that aren't pinned, a divider, then the Recycle Bin.
+- **Start button:** four shapes in the accent colour, one of them round, on the same tile as the apps. It isn't Microsoft's logo. A click opens or closes Start, and the dock stays while it is open. Right-click for tools such as Task Manager, and for "Show Windows taskbar". It can't be moved, only turned off together with Start.
 - **Click:** not running → launch. In the background → focus. Already in front → minimise. Several windows → show the window list.
 - **Too many icons:** shrink to 32 px first, then scroll.
 - **Neighbours:** magnification affects about two icons on each side of the pointer.
@@ -122,6 +123,18 @@ Separate groups, 8 px apart:
 - **No results:** offer web search. Never show a blank panel.
 - **Slow file results** appear below the apps and never move the item already selected. If only a web search is left while files may still turn up, nothing is selected yet, so Enter can't send a search by accident.
 - **Room:** at most four apps, two settings pages and four files, and fewer files on a low screen. The list never scrolls.
+
+- **Before anything is typed** it lists up to seven apps, settings pages and files that were opened from our launcher or Start, the latest first, with how long ago that was. Nothing is chosen until an arrow key or the pointer chooses it, so Enter alone opens nothing. Delete takes one off the list. Files that are gone, and apps that were removed, aren't listed. Searches are never remembered.
+
+### Start
+
+- **Opens** from the button in the dock, growing out of it. While the user lets us hide the taskbar, the Windows key opens it, too, and Windows Search is replaced by the launcher. The same key or click closes it. Without a dock it opens at the bottom of the screen.
+- **Size:** 760 px wide and up to 600 px high. On a low screen it shows fewer files first, then fewer pins.
+- **At the top** a search field. Typing anywhere, or clicking it, goes on in the launcher.
+- **At the left** the pinned apps, five in a row and three rows at once, and below them the last three files that Windows remembers. **At the right** every app by name, below its first letter.
+- **At the bottom** the user's name, which leads to the account, Lock and Sign out, then Phone Link if it is installed, Windows settings and Power. Signing out, restarting and shutting down ask first, with Cancel at the top.
+- **Pins:** common apps of this PC until the user changes something. Right-click an app to pin, unpin or move it, pin it to the dock, or go to where Windows uninstalls it.
+- **Keys:** arrows reach everything, Tab goes from group to group, Home and End to the ends of a list, the menu key opens what a right-click does, Esc closes. What has the keyboard is scrolled into view.
 
 ### Control Center
 
@@ -163,6 +176,8 @@ One window with these pages: General, Dock, Top bar, Launcher, Appearance, Licen
 
 It is an ordinary window with a title bar, and is in the dock like any other app. It opens from the bar's menu, the dock's menu, or by starting the program again. The last piece that is on can't be turned off.
 
+The Launcher page also has the switches for what was opened lately and for the files in Start.
+
 While the taskbar hides, General also says that Windows still brings it up for an app that wants attention, and has a button for the Windows page where the user can turn that off. The text goes away once they have.
 
 While a shortcut is being recorded, our own shortcuts are let go so they can be recognised as taken. Windows gives a shortcut held by another app to that app, so pressing one of those does nothing here.
@@ -174,7 +189,7 @@ While a shortcut is being recorded, our own shortcuts are let go so they can be 
 1. Welcome, with a live dock already visible.
 2. Choose light or dark, an accent, and whether to use our wallpaper. It is off unless chosen.
 3. Choose which pieces to turn on.
-4. "Hide the Windows taskbar?" with **Yes** and **Keep it visible**, and a note that exiting restores it.
+4. "Hide the Windows taskbar?" with **Yes** and **Keep it visible**, and a note that the Windows key then opens our Start, how to see the taskbar, and that exiting restores it.
 5. Choose the launcher shortcut.
 6. Ask whether to start with Windows.
 

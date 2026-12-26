@@ -17,6 +17,7 @@ bar.workspace = true
 control-center.workspace = true
 overview.workspace = true
 launcher.workspace = true
+start.workspace = true
 settings.workspace = true
 licence.workspace = true
 serde.workspace = true

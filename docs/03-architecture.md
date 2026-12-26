@@ -35,7 +35,7 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 | `platform` | Windows API wrappers | The only crate allowed to use `unsafe` |
 | `core` | App state, window grouping, search ranking, settings | No Windows calls, so it can be fully unit-tested |
 | `ui` | Layout, drawing, input, animation, accessibility | Knows nothing about docks or launchers |
-| `dock`, `bar`, `launcher`, `control-center`, `overview`, `settings` | One feature each | Don't depend on each other |
+| `dock`, `bar`, `launcher`, `start`, `control-center`, `overview`, `settings` | One feature each | Don't depend on each other |
 | `licence` | Trial, activation, validation | The only crate that contacts the payment provider |
 | `app` | Starts and stops the enabled features | Contains no feature logic |
 
@@ -111,9 +111,20 @@ Store policy 10.2.8 requires supported methods, and the user's consent, for chan
 An auto-hidden taskbar appears when the pointer touches its screen edge, so it can slide over a dock at the bottom. Extending the input window to the screen edge prevents this. Along the whole edge, `shell::Guard` does the same with an invisible strip, but only if the user lets us hide the taskbar.
 
 - A hidden taskbar leaves 2 physical pixels on the screen, at any scaling, so the strip is that high.
-- Using the taskbar, for example with the Windows key, puts it in front of the strip. The strip goes back whenever another window comes to the front, to the place just in front of the taskbar. A dock that is in front, too, keeps its edge.
+- Using the taskbar, for example with "Show Windows taskbar" in our menus, puts it in front of the strip. The strip goes back whenever another window comes to the front, to the place just in front of the taskbar. Reserving space also makes Windows lift the taskbar several times, for about half a second and without an event, so the strip goes back once more a second later. A dock that is in front, too, keeps its edge.
 - The taskbar can also end up in front of the dock. The strip then notices the pointer first and brings the dock forward, but not while the taskbar is open.
 - The strip is away while a fullscreen app is in front, and while the taskbar is at another edge.
+
+### Our Start instead of Windows' own
+
+There is no supported way to take the Windows key, and we don't use keyboard hooks. So Windows opens its own Start first, and we answer. Only while the user lets us hide the taskbar:
+
+- `Watcher` already reports every window that comes to the front. `shell::native` recognises Start, Search and the taskbar by window class and program name. On build 26300 Windows Search gets the keyboard for Start, too, so `StartWatch` asks `IAppVisibility`, which also announces Start about 20 ms after that. Search is therefore replaced 90 ms later, when it is certain. These names aren't documented. If they change, Windows' own simply stays.
+- While its Start or Search is open, Windows lets no other program come to the front. Tried on build 26300: asking plainly, after an empty mouse movement, after a shortcut of our own, and with joined input queues. All were refused. So `shell::dismiss` presses Ctrl+Esc for Start, which closes it in 16 ms, or Esc for Search, which takes about 200, and only while one of the two really has the keyboard. Once Windows reports another window in front, ours opens. If that doesn't happen within 300 ms for Start or a second for Search, Windows' own stays.
+- To give the keyboard back from the taskbar, `window::to_front` registers a shortcut on a key code that no keyboard has, presses it, and lets it go again, because Windows lets a program come to the front after its shortcut was pressed. This doesn't always work: after Win+T, Windows sometimes refuses although the shortcut arrived. Trying again for half a second, going through a window of ours, and a shortcut with Alt were refused too. Then the taskbar keeps the keyboard until the user goes elsewhere.
+- If ours was open, the key press was meant to close it, so the app from before gets the keyboard.
+- If the taskbar itself gets the keyboard, for example with Win+T, the app from before gets it back, which hides the taskbar again. After "Show Windows taskbar" we leave it alone until an app comes to the front.
+- Nothing of Windows' is closed, moved or hidden by us, so nothing has to be undone after a crash.
 
 ### Taskbar while an app flashes
 
@@ -132,7 +143,8 @@ For everyone else, the dock makes way. Windows really moves the taskbar's window
 | `settings.toml` | User settings, with a version number for upgrades |
 | `pins.toml` | Dock pins and their order |
 | `icons/` | The dock's finished icons, under names that say nothing about the app, so the dock is complete at once. Compared with Windows' own soon after starting |
-| `history.toml` | What was opened from the launcher, for ranking: app names and file paths, never searches. Can be cleared in Settings |
+| `start.toml` | Apps pinned to Start, once the user changes them |
+| `history.toml` | What was opened from the launcher and Start, and when, for ranking and for the list of what was opened lately: app names, settings pages and file paths, never searches. Can be cleared in Settings |
 | `apps.toml` | The last list of installed apps, because Windows can take 1 to 11 seconds to make one |
 | `licence.bin` | Trial start or activation, encrypted with Windows DPAPI for the Windows account |
 | `runs.toml` | Starts that have not ended properly yet, for safe mode |

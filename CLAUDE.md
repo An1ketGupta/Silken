@@ -10,11 +10,11 @@ A desktop layer for Windows 11 in native Rust. Requirements, design, limits and 
 | Quick build for trying things | `cargo build --profile fast` |
 | Run | `target\release\shell-layer.exe` |
 | Stop, and restore the desktop | `target\release\shell-layer.exe --quit` |
-| Desktop tests | `tools\test-dock.ps1`, `test-bar.ps1`, `test-looks.ps1`, `test-safety.ps1`, `test-status.ps1`, `test-extras.ps1`, `test-media.ps1`, `test-launcher.ps1`, `test-settings.ps1`, `test-panel.ps1`, `test-overview.ps1`, `test-wallpaper.ps1` (changes the wallpaper for a few seconds), `test-taskbar.ps1` (moves the Windows taskbar and puts it back), `test-control.ps1` (`-Bluetooth` also switches Bluetooth), `test-cards.ps1` (sends itself a silent notification), `test-edge.ps1` (the hidden taskbar stays away) |
+| Desktop tests | `tools\test-dock.ps1`, `test-bar.ps1`, `test-looks.ps1`, `test-safety.ps1`, `test-status.ps1`, `test-extras.ps1`, `test-media.ps1`, `test-launcher.ps1`, `test-startmenu.ps1` (our Start, and the Windows key), `test-settings.ps1`, `test-panel.ps1`, `test-overview.ps1`, `test-wallpaper.ps1` (changes the wallpaper for a few seconds), `test-taskbar.ps1` (moves the Windows taskbar and puts it back), `test-control.ps1` (`-Bluetooth` also switches Bluetooth), `test-cards.ps1` (sends itself a silent notification), `test-edge.ps1` (the hidden taskbar stays away) |
 | Reads the Wi-Fi networks and Bluetooth devices around, prints no names | `cargo test -p platform nearby_live -- --ignored --nocapture` |
 | Radios, brightness and volume without the desktop; moves the last two by 1% and back | `cargo test -p platform live -- --ignored --nocapture` |
 | Tracks, apps' volume, sound devices and Bluetooth without the desktop; plays a silent track | `cargo test -p platform live_lists -- --ignored --nocapture` |
-| Pictures of the bar and every panel in `target\pictures`, without showing a window | `cargo test -p bar -p control-center pictures -- --ignored` |
+| Pictures of the bar and every panel in `target\pictures`, without showing a window | `cargo test -p bar -p control-center -p dock -p start pictures -- --ignored` |
 | Trial, licence, crash reports and their windows, with a pretend shop (half a minute; shows windows, but doesn't use the mouse) | `tools\test-licence.ps1` |
 | Desktop tests from an installed package (needs Developer Mode) | `tools\test-package.ps1` |
 | Package for the Store, or `-Test` for a local one | `tools\package.ps1` |
@@ -38,7 +38,7 @@ The desktop tests move the real mouse, so run them one at a time and leave the P
 - The name, price, addresses and shop are only in `product.toml`. Use `shell_core::product`, never the text itself.
 - Only `licence` talks to the shop, and only `crates\licence\src\shop.rs` knows which shop it is. Being offline must never lock anyone out.
 - What the app stores or sends is promised in `site\privacy.html`. Change both together.
-- `platform` is the only crate that calls Windows or uses `unsafe`. `core` holds rules that can be unit-tested. `dock`, `bar`, `launcher`, `control-center`, `overview` and `settings` don't depend on each other.
+- `platform` is the only crate that calls Windows or uses `unsafe`. `core` holds rules that can be unit-tested. `dock`, `bar`, `launcher`, `start`, `control-center`, `overview` and `settings` don't depend on each other.
 - Supported Windows APIs only. No code injection, keyboard hooks or forced hiding of the taskbar.
 - Every callback posts an `Event`, and `platform::run` delivers them one at a time. Never do slow work in a handler; use `Worker` or the status thread.
 - React to events; don't poll. The clock's one-minute timer is the only regular one, plus one a day during the trial, and one a second while the music card is open and something plays.

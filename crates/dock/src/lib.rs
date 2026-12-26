@@ -18,7 +18,7 @@ use platform::{Event, Key, Rect, Result, WinId, With, apps};
 use shell_core::apps::{App, Click, Handle, Item, Window, click, items, pin_at};
 use shell_core::attention::Waiting;
 use shell_core::layout::{Metrics, Rest, Slot, fit_icon, hit, insertion, lift, rest};
-use shell_core::pixels::Dress;
+use shell_core::pixels::dress;
 use shell_core::settings::{Edge, Hide, Mode, Settings};
 use peek::Peek;
 use std::rc::Rc;
@@ -37,7 +37,15 @@ const GLANCE: u32 = 4000;
 const CLIMB: f32 = 72.;
 
 /// What the dock asks the app to do.
-pub enum Request { Settings(Settings), Pins(Vec<App>), OpenSettings, OpenOverview, Exit }
+pub enum Request { Settings(Settings), Pins(Vec<App>), OpenSettings, OpenOverview, /** The Start button was used, with the keyboard or not. */ Start(bool), ShowTaskbar, Exit }
+
+/// Stands for the Start button in `of_slot`, where the others are numbers of items.
+const START: usize = usize::MAX;
+/// What the Start button's menu leads to besides our own settings.
+const TOOLS: [(&str, &str); 7] = [
+    ("File Explorer", "explorer.exe"), ("Task Manager", "taskmgr.exe"), ("Windows settings", "ms-settings:"), ("Installed apps", "ms-settings:appsfeatures"),
+    ("Device Manager", "devmgmt.msc"), ("Disk Management", "diskmgmt.msc"), ("About this PC", "ms-settings:about"),
+];
 
 #[derive(Clone)]
 enum Act {
@@ -49,6 +57,8 @@ enum Act {
     Shift(App, isize),
     OpenSettings,
     OpenOverview,
+    Open(&'static str),
+    ShowTaskbar,
     Close(Vec<Handle>),
     Edge(Edge),
     Magnify,
@@ -74,6 +84,9 @@ pub struct Dock {
     windows: Vec<Window>,
     items: Vec<Item>,
     bin: App,
+    start: App,
+    /// The Start panel is open.
+    started: bool,
     // These two must go before the window they belong to.
     bar: AppBar,
     drops: Drops,
@@ -82,7 +95,7 @@ pub struct Dock {
     v: Visuals,
     m: Metrics,
     slots: Vec<Slot>,
-    /// For each slot, the item it shows. None for separators; `items.len()` is the bin.
+    /// For each slot, the item it shows. None for separators; `items.len()` is the bin, and [`START`] the Start button.
     of_slot: Vec<Option<usize>>,
     rest: Rest,
     /// Last window in front that isn't ours.
@@ -119,7 +132,7 @@ impl Dock {
         let v = Visuals::new(&g, &theme, monitor.scale)?;
         let m = Metrics::new(set.dock.size, GROWN, monitor.scale);
         let mut d = Self {
-            g, worker, control, theme, set, monitor, pins, windows: vec![], items: vec![], bin: apps::recycle_bin(), drops, input, access, bar, v, m,
+            g, worker, control, theme, set, monitor, pins, windows: vec![], items: vec![], bin: apps::recycle_bin(), start: App::new("Start", Some("shell-layer:start"), None), started: false, drops, input, access, bar, v, m,
             slots: vec![], of_slot: vec![], rest: Rest::default(), front: apps::front().map_or(0, |f| f.0), waiting: Waiting::default(), hover: None, press: None, focus: None, menu: None, peek: None, on_peek: false, files: false,
             fullscreen: false, moves: None, covered: false, tucked: false, slides: None, bar_seen: 0, up: 0, out: vec![],
         };
@@ -131,7 +144,7 @@ impl Dock {
 
     /// Rebuilds everything after a theme, settings or display change that affects the dock.
     pub fn update(&mut self, theme: Theme, set: Settings, monitor: Monitor) -> Result<()> {
-        if self.theme == theme && self.set.dock == set.dock && self.monitor.same(&monitor) { self.set = set; return Ok(()) }
+        if self.theme == theme && self.set.dock == set.dock && self.set.start.enabled == set.start.enabled && self.monitor.same(&monitor) { self.set = set; return Ok(()) }
         self.menu = None;
         self.close_peek();
         (self.theme, self.set, self.monitor) = (theme, set, monitor);
@@ -210,6 +223,11 @@ impl Dock {
     /// Works out slots and positions, and moves the icons there.
     fn arrange(&mut self, animate: bool) -> Result<()> {
         let (mut slots, mut of) = (vec![], vec![]);
+        if self.set.start.enabled {
+            slots.push(Slot::Icon);
+            of.push(Some(START));
+            if !self.items.is_empty() { slots.push(Slot::Separator); of.push(None) }
+        }
         for (i, it) in self.items.iter().enumerate() {
             if i > 0 && !it.pinned && self.items[i - 1].pinned { slots.push(Slot::Separator); of.push(None) }
             slots.push(Slot::Icon);
@@ -228,17 +246,19 @@ impl Dock {
         self.place();
         let apps: Vec<Option<App>> = self.of_slot.iter().map(|o| o.map(|i| self.app(i).clone())).collect();
         let missing = self.v.arrange(&self.g, &self.theme, &self.m, self.set.dock.edge, self.origin(), &self.rest, &apps, animate && self.theme.animate)?;
-        let c = |v: [f32; 4]| [0, 1, 2].map(|i| (v[i] * 255.).round() as u8);
-        let plain = self.theme.contrast || !self.set.dock.tiles;
-        let how = Dress { tile: (!plain).then(|| self.theme.tile.map(c)), shadow: if self.theme.contrast { 0. } else { 0.3 } };
-        for a in missing { self.worker.send(Job::Dressed(a, self.icon_px(), how)) }
+        let (how, big) = (self.theme.dress(self.set.dock.tiles), self.icon_px());
+        for a in missing {
+            if a.key != self.start.key { self.worker.send(Job::Dressed(a, big, how)); continue }
+            let px = dress(&start_picture(&self.g, self.theme.accent)?, SKETCH as usize, big as usize, &how);
+            self.v.set_icon(&self.g, &a.key, big, &px)?;
+        }
         self.marks()?;
         self.region();
         Ok(())
     }
 
     fn icon_px(&self) -> u32 { Visuals::picture_size(&self.m) }
-    fn app(&self, i: usize) -> &App { self.items.get(i).map_or(&self.bin, |x| &x.app) }
+    fn app(&self, i: usize) -> &App { if i == START { return &self.start } self.items.get(i).map_or(&self.bin, |x| &x.app) }
 
     fn place(&self) {
         let (r, s) = (self.monitor.free, self.monitor.scale);
@@ -256,6 +276,21 @@ impl Dock {
         };
         self.v.place(strip(deep + label + climb, 0, self.axis() as i32, 0));
         self.input.place(strip(deep, self.origin() as i32, (self.origin() + self.rest.length) as i32, self.raised()));
+    }
+
+    /// Beside the Start button, for its panel. None if there is no button.
+    pub fn start_place(&self) -> Option<(Monitor, (i32, i32), From)> {
+        let n = self.of_slot.iter().position(|o| *o == Some(START))?;
+        let (at, from) = self.beside(self.rest.centers[n], 0.);
+        Some((self.monitor, at, from))
+    }
+    /// The Start panel opened or closed. The dock stays while it is open.
+    pub fn started(&mut self, on: bool) -> Result<()> {
+        self.started = on;
+        self.marks()?;
+        if !on { self.plan_to_tuck(); return Ok(()) }
+        self.close_peek();
+        self.tuck(false)
     }
 
     /// Comes in front of the taskbar again, if the pointer reached the dock's part of the bottom edge.
@@ -308,9 +343,10 @@ impl Dock {
             let mark = self.items.get(i).map_or(Mark::None, |x| {
                 if self.waiting.among(&x.windows).is_some() { Mark::Waiting } else if x.windows.contains(&self.front) { Mark::Active } else if x.windows.is_empty() { Mark::None } else { Mark::Running }
             });
-            let app = self.items.get(i).map_or(&self.bin, |x| &x.app);
+            let mark = if i == START && self.started { Mark::Active } else { mark };
+            let app = self.app(i).clone();
             self.v.mark(&self.g, &self.theme, &app.key, mark)?;
-            let state = match mark { Mark::Waiting => ", wants attention", Mark::Active => ", active", Mark::Running => ", running", Mark::None => "" };
+            let state = match mark { _ if i == START => "", Mark::Waiting => ", wants attention", Mark::Active => ", active", Mark::Running => ", running", Mark::None => "" };
             let c = self.rest.centers[n];
             controls.push(Control::new(n as u64 + 1, format!("{}{state}", app.name), Role::Button, self.area(c - half, c + half, MARGIN * self.monitor.scale, full)));
         }
@@ -369,7 +405,7 @@ impl Dock {
         if self.up != 0 { self.place() }
         self.v.tuck(&self.g, &self.theme, on, self.up, self.theme.time.travel, true)
     }
-    fn plan_to_tuck(&self) { if self.hides() && self.menu.is_none() && self.focus.is_none() && !self.on_peek { timer(self.control, TIMER_HIDE, if self.up == 0 { 300 } else { 800 }) } }
+    fn plan_to_tuck(&self) { if self.hides() && !self.started && self.menu.is_none() && self.focus.is_none() && !self.on_peek { timer(self.control, TIMER_HIDE, if self.up == 0 { 300 } else { 800 }) } }
 
     pub fn handle(&mut self, e: &Event) -> Result<()> {
         if let Some(m) = &mut self.menu {
@@ -426,10 +462,14 @@ impl Dock {
                 if let Some((f, _)) = apps::front() { self.front = f; self.waiting.seen(f); self.marks()? }
                 if self.refresh_fullscreen() { self.show() }
             }
+            Event::PinToDock(ref app) => {
+                let there = self.pins.iter().any(|p| p.key == app.key || p.exe.is_some() && p.exe == app.exe);
+                if !there { let n = self.pins.len(); pin_at(&mut self.pins, app.clone(), n); self.pins_changed()? }
+            }
             Event::Attention(w) => if self.waiting.ask(w, apps::front().map_or(0, |f| f.0)) { self.notice(w)? },
             Event::Fullscreen { win, .. } if win == me => if self.refresh_fullscreen() { self.show() },
             Event::Icon { ref app, size, ref pixels, dressed: true } if size == self.icon_px() => self.v.set_icon(&self.g, &app.key, size, pixels)?,
-            Event::Timer(TIMER_HIDE) => if self.hides() && self.hover.is_none() && self.press.is_none() && self.menu.is_none() && self.focus.is_none() { self.tuck(true)? },
+            Event::Timer(TIMER_HIDE) => if self.hides() && !self.started && self.hover.is_none() && self.press.is_none() && self.menu.is_none() && self.focus.is_none() { self.tuck(true)? },
             Event::Timer(TIMER_PEEK) => self.peek()?,
             Event::DragOver { win, x, y } if win == me => {
                 if !self.files { self.files = true; self.close_peek(); self.hover = None }
@@ -490,8 +530,9 @@ impl Dock {
         self.tuck(false)?;
         let (at, _) = self.split(x, y);
         if let Some(p) = &mut self.press {
-            let bin = self.of_slot[p.index] == Some(self.items.len());
-            if !p.dragging && !bin && (at - p.at).abs() > 6. * self.monitor.scale { p.dragging = true; self.v.pointer(&self.g, &self.theme, None)?; self.hover = None; self.v.label(&self.g, &self.theme, None, "")? }
+            // The Start button and the bin stay where they are.
+            let fixed = self.of_slot[p.index].is_none_or(|i| i >= self.items.len());
+            if !p.dragging && !fixed && (at - p.at).abs() > 6. * self.monitor.scale { p.dragging = true; self.v.pointer(&self.g, &self.theme, None)?; self.hover = None; self.v.label(&self.g, &self.theme, None, "")? }
         }
         if let Some(Press { index, dragging: true, .. }) = self.press {
             let key = self.app(self.of_slot[index].unwrap()).key.clone();
@@ -558,6 +599,7 @@ impl Dock {
 
     fn clicked(&mut self, slot: usize, keyboard: bool) -> Result<()> {
         let Some(i) = self.of_slot[slot] else { return Ok(()) };
+        if i == START { self.out.push(Request::Start(keyboard)); return Ok(()) }
         let app = self.app(i).clone();
         // Whoever wants attention gets it, without choosing from a list first.
         let todo = self.items.get(i).map_or(Click::Launch, |x| self.waiting.among(&x.windows).map_or_else(|| click(x, self.front), Click::Focus));
@@ -582,6 +624,13 @@ impl Dock {
 
     fn app_menu(&mut self, slot: usize, keyboard: bool) -> Result<()> {
         let i = self.of_slot[slot].unwrap();
+        if i == START {
+            let mut rows: Vec<Row<Act>> = TOOLS.iter().map(|t| Row::new(t.0, Act::Open(t.1))).collect();
+            // For the few icons there that have no other home.
+            if self.set.hide_taskbar { rows.extend([Row::Line, Row::new("Show Windows taskbar", Act::ShowTaskbar)]) }
+            rows.extend([Row::Line, Row::new("Dock settings", Act::OpenSettings)]);
+            return self.open_menu("Start", self.rest.centers[slot], rows, keyboard);
+        }
         let app = self.app(i).clone();
         let mut rows = self.window_rows(i);
         if !rows.is_empty() { rows.push(Row::Line) }
@@ -611,6 +660,8 @@ impl Dock {
             mode("Match Windows colours", Mode::Auto), mode("Light", Mode::Light), mode("Dark", Mode::Dark), Row::Line,
             Row::check("Show top bar", self.set.bar.enabled, Act::TopBar), Row::check("Auto-hide Windows taskbar", self.set.hide_taskbar, Act::Taskbar), Row::Line, Row::new("All settings", Act::OpenSettings), Row::new("Exit", Act::Exit),
         ];
+        // Usually in the Start button's menu.
+        if self.set.hide_taskbar && !self.set.start.enabled { rows.push(Row::new("Show Windows taskbar", Act::ShowTaskbar)) }
         if self.set.overview.enabled { rows.insert(0, Row::Line); rows.insert(0, Row::new("Window overview", Act::OpenOverview)) }
         self.open_menu("Dock settings", at, rows, keyboard)
     }
@@ -660,6 +711,8 @@ impl Dock {
                 return self.pins_changed();
             }
             Act::OpenOverview => { self.out.push(Request::OpenOverview); return Ok(()) }
+            Act::Open(what) => { self.worker.send(Job::Open(what.into())); return Ok(()) }
+            Act::ShowTaskbar => { self.out.push(Request::ShowTaskbar); return Ok(()) }
             Act::OpenSettings => { self.out.push(Request::OpenSettings); return Ok(()) }
             Act::Unpin(app) => { self.pins.retain(|p| p.key != app.key); return self.pins_changed() }
             Act::Exit => { self.out.push(Request::Exit); return Ok(()) }
@@ -707,5 +760,45 @@ impl Dock {
             _ => {}
         }
         Ok(())
+    }
+}
+
+/// Width of the drawing below, before it gets the size and tile of the other icons.
+const SKETCH: u32 = 128;
+/// The Start button's own sign: four shapes, one of them round.
+fn start_picture(g: &Gfx, c: [f32; 4]) -> Result<Vec<u8>> {
+    g.pixels(SKETCH, SKETCH, |p| {
+        for (x, y, round) in [(8., 8., 14.), (68., 8., 26.), (8., 68., 14.), (68., 68., 14.)] { p.fill([x, y, 52., 52.], round, c)? }
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Draws the Start button into `target/pictures`, without a window: cargo test -p dock pictures -- --ignored
+    #[test]
+    #[ignore = "makes pictures to look at"]
+    fn pictures() {
+        let _session = platform::window::start().unwrap().expect("another copy is running");
+        let g = Gfx::new().unwrap();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (n, looks) = (160, [(true, true), (true, false), (false, true), (false, false)]);
+        let mut all = vec![0u8; n * n * 4 * looks.len()];
+        for (i, (dark, tiles)) in looks.into_iter().enumerate() {
+            let t = Theme::new(&platform::theme::System { dark, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None }, &Settings::default());
+            let px = dress(&start_picture(&g, t.accent).unwrap(), SKETCH as usize, n, &t.dress(tiles));
+            for y in 0..n { for x in 0..n {
+                let (from, to) = ((y * n + x) * 4, (y * n * looks.len() + i * n + x) * 4);
+                let rest = 1. - px[from + 3] as f32 / 255.;
+                for k in 0..3 { all[to + k] = (px[from + k] as f32 + t.solid[2 - k] * 255. * rest).min(255.) as u8 }
+                all[to + 3] = 255;
+            } }
+        }
+        let mut f = b"BM".to_vec();
+        for v in [54 + all.len() as u32, 0, 54, 40, (n * looks.len()) as u32, (n as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend(v.to_le_bytes()) }
+        f.extend(all);
+        std::fs::write(dir.join("start-button.bmp"), f).unwrap();
     }
 }

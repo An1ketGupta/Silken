@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::mpsc::{Sender, channel};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
 
-pub enum Job { ListWindows, Icon(App, u32), /** An icon with something around it. */ Dressed(App, u32, Dress), Launch(App), /** Is a window in this area? */ Covered(Rect), /** Shows our wallpaper or the user's own. Nothing means only finding out whether we could. */ Wallpaper(Option<wallpaper::Ask>), /** Minimises everything, or brings it back. */ Desktop, /** Finds the main colour of the wallpaper. */ WallColour, Open(String), OpenWith(App, Vec<String>), /** Reads or changes starting with Windows. The flag is for tests. */ Startup(Option<bool>, bool) }
+pub enum Job { ListWindows, Icon(App, u32), /** An icon with something around it. */ Dressed(App, u32, Dress), Launch(App), /** Is a window in this area? */ Covered(Rect), /** Shows our wallpaper or the user's own. Nothing means only finding out whether we could. */ Wallpaper(Option<wallpaper::Ask>), /** Minimises everything, or brings it back. */ Desktop, /** Finds the main colour of the wallpaper. */ WallColour, /** Finds what the dock needs to know about an app, and has it pinned there. */ PinToDock(App), Open(String), OpenWith(App, Vec<String>), /** Reads or changes starting with Windows. The flag is for tests. */ Startup(Option<bool>, bool) }
 
 #[derive(Clone)]
 pub struct Worker { jobs: Sender<Job>, icons: Sender<Wanted> }
@@ -28,6 +28,7 @@ impl Worker {
                     Job::WallColour => post(Event::WallColour(wall.colour())),
                     Job::Desktop => apps::toggle_desktop(),
                     Job::Launch(app) => { apps::launch(&app); }
+                    Job::PinToDock(app) => post(Event::PinToDock(apps::whole(app))),
                     Job::OpenWith(app, files) => { apps::open_with(&app, &files); }
                     Job::Startup(set, test) => post(Event::Startup(startup(set, test))),
                     Job::Open(target) => { apps::open(&target); }

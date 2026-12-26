@@ -90,7 +90,7 @@ fn windows() -> Vec<HWND> {
     all
 }
 
-fn class(h: HWND) -> String {
+pub(crate) fn class(h: HWND) -> String {
     let mut b = [0u16; 128];
     let n = unsafe { GetClassNameW(h, &mut b) } as usize;
     String::from_utf16_lossy(&b[..n])
@@ -142,6 +142,12 @@ fn program(pid: u32) -> (Option<String>, Option<String>) {
         }
     }
     (exe, aumid)
+}
+/// The file name of the program that a window belongs to, in lower case.
+pub(crate) fn program_of(h: HWND) -> String {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)); }
+    program(pid).0.and_then(|e| e.rsplit('\\').next().map(str::to_lowercase)).unwrap_or_default()
 }
 /// The app a process belongs to.
 pub(crate) fn of_process(pid: u32) -> Option<App> {
@@ -222,6 +228,12 @@ pub fn icon(a: &App, size: u32) -> Option<Vec<u8>> {
         premultiply(&mut px);
         (n == size as i32).then_some(px)
     }
+}
+
+/// The same app with the program its Start menu entry leads to, by which its windows may be recognised.
+pub(crate) fn whole(mut a: App) -> App {
+    if a.exe.is_none() && let Some((_, i)) = shell_item(&a) { a.exe = unsafe { i.GetString(&PKEY_Link_TargetParsingPath) }.ok().and_then(take).filter(|p| p.to_lowercase().ends_with(".exe")) }
+    a
 }
 
 pub fn launch(a: &App) -> bool { shell_item(a).is_some_and(|(p, _)| open(&p)) }

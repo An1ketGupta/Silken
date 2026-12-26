@@ -1,5 +1,5 @@
-# The hidden Windows taskbar must not slide in at the screen edge, but the Windows key must still show it.
-# Takes over the mouse for about 40 seconds. Opens and closes the Start menu.
+# The hidden Windows taskbar must not slide in at the screen edge, nor with the Windows key. Our menu must still show it.
+# Takes over the mouse for about a minute. Opens and closes Start.
 . "$PSScriptRoot\desk.ps1"
 $script:fail = 0
 function Check($n, $ok, $d = '') { if ($ok) { "PASS $n" } else { $script:fail++; "FAIL $n $d" } }
@@ -15,19 +15,27 @@ function Touch($x) { Go $x ($high - 1); $came = Wait-For { Shown } 1200; Away; $
 
 $before = [Desk]::Taskbar(); $data = "$Root\scratch\test-edge"; New-Item -ItemType Directory $data -Force | Out-Null; Remove-Item "$data\*" -Recurse -Force
 $spots = 0.1, 0.5, 0.9 | ForEach-Object { [int]($wide * $_) }
-if ($before -eq 1) { Check 'without us the edge shows the taskbar, so this test means something' (Touch $spots[2]) }
+# In the middle, because Windows' notifications can cover the edge on the right.
+if ($before -eq 1) { Check 'without us the edge shows the taskbar, so this test means something' (Touch $spots[1]) }
 foreach ($dock in 'left', 'bottom') {
   "hide_taskbar = true`n[dock]`nedge = `"$dock`"" | Set-Content "$data\settings.toml" -Encoding ascii
-  Start-Shell $data
+  $script:Shell = Start-Process $Exe "--no-setup --timing --data `"$data`"" -PassThru; [void][Desk]::WaitVisible('Dock picture', 5000); Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000)
   try {
     foreach ($x in $spots) { Check "dock at the ${dock}: the taskbar stays away at $x" (-not (Touch $x)) }
-    [Desk]::Keys(0x11, 0x1B); Check "dock at the ${dock}: the Start menu's key still shows it" (Wait-For { Shown })
-    [Desk]::Keys(0x11, 0x1B); [void](Wait-For { -not (Shown) }); Start-Sleep -Milliseconds 400
+    [Desk]::Keys(0x11, 0x1B); Know-App $data; Check "dock at the ${dock}: the Start key opens ours" (Wait-For { [Desk]::Front() -eq 'Start' -and [Desk]::FrontPid() -eq $Shell.Id }) ([Desk]::Front())
+    Check "dock at the ${dock}: and the taskbar goes away" (Wait-For { -not (Shown) })
+    [Desk]::Keys(0x11, 0x1B); Know-App $data; Check "dock at the ${dock}: pressed again, it closes" (Wait-For { [Desk]::FrontPid() -ne $Shell.Id -and -not (Shown) }); Start-Sleep -Milliseconds 400
+    $b = Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -eq 'Start' }; Go $b.X $b.Y; [Desk]::Click($true); Start-Sleep -Milliseconds 400
+    $b = Get-Controls | Where-Object { $_.Type -eq 'MenuItem' -and $_.Name -eq 'Show Windows taskbar' }; Go $b.X $b.Y; [Desk]::Click($false); Know-App $data
+    Check "dock at the ${dock}: our menu shows it" (Wait-For { Shown })
+    Start-Sleep -Milliseconds 800; Check "dock at the ${dock}: and it stays while it is used" (Shown)
+    # Through the dock, the app from before gets the keyboard again.
+    [Desk]::Keys(0x11, 0x12, 0x44); [void](Wait-For { [Desk]::FrontPid() -eq $Shell.Id }); [Desk]::Keys(0x1B); Away
     foreach ($x in $spots[1..2]) { Check "dock at the ${dock}: it stays away after that, too, at $x" (-not (Touch $x)) }
     if ($dock -eq 'bottom') { Go $spots[1] ($high - 1); Check 'the dock has the edge below it' (Wait-For { [S.E]::At($spots[1], $high - 1) -eq 'Dock' }) "it is $([S.E]::At($spots[1], $high - 1))"; Away }
   } finally { Stop-Shell }
   Check "dock at the ${dock}: leaving restores its setting" ([Desk]::Taskbar() -eq $before)
 }
-if ($before -eq 1) { Check 'after leaving, the edge works again' (Touch $spots[2]) }
-Check 'nothing was logged' (-not (Test-Path "$data\logs\shell.log")) (Get-Content "$data\logs\shell.log" -ErrorAction SilentlyContinue)
+if ($before -eq 1) { Check 'after leaving, the edge works again' (Touch $spots[1]) }
+$odd = Get-Content "$data\logs\shell.log" | Where-Object { $_ -notmatch '^\s*\d+ ms ' }; Check 'nothing else was logged' (-not $odd) ($odd -join ' / ')
 "$fail failed"
