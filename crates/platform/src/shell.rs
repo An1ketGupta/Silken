@@ -1,6 +1,6 @@
 //! Monitors, the Windows taskbar, reserved screen space and window-change events.
 use crate::events::{Event, WinId, post};
-use crate::window::{APPBAR, Surface};
+use crate::window::{APPBAR, Kind, Surface};
 use shell_core::{fullscreen::Rect, settings::Edge};
 use std::cell::Cell;
 use std::sync::{Mutex, OnceLock, atomic::{AtomicU32, Ordering}, mpsc::{Sender, channel}};
@@ -102,6 +102,56 @@ pub mod taskbar {
         let mut d = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, lParam: LPARAM(if on { ABS_AUTOHIDE } else { ABS_ALWAYSONTOP } as isize), ..Default::default() };
         unsafe { SHAppBarMessage(ABM_SETSTATE, &mut d); }
     }
+}
+
+/// Invisible strips over the screen edge where a hidden taskbar waits for the pointer, so it doesn't slide in.
+/// The taskbar itself isn't touched: the Windows key still shows it, and it is as before once these are dropped.
+#[derive(Default)]
+pub struct Guard(Vec<(Surface, Rect)>);
+impl Guard {
+    /// How much of a hidden taskbar stays on the screen, in physical pixels at any scaling.
+    const DEEP: i32 = 2;
+    /// Covers the bottom edge of these monitors.
+    pub fn cover(&mut self, monitors: Vec<Rect>) -> windows::core::Result<()> {
+        let areas: Vec<Rect> = monitors.iter().map(|m| m.foot(Self::DEEP)).collect();
+        if self.0.iter().map(|s| s.1).eq(areas.iter().copied()) { return Ok(()) }
+        self.0.truncate(areas.len());
+        for (i, a) in areas.into_iter().enumerate() {
+            if i == self.0.len() { self.0.push((Surface::new(Kind::Input, "Screen edge")?, a)) }
+            self.0[i].1 = a;
+            self.0[i].0.show(true);
+        }
+        self.raise();
+        Ok(())
+    }
+    /// The taskbar goes to the front whenever it is used, and stays there when it hides again.
+    /// The strips go just in front of it and no further, so a dock that is in front as well keeps its edge.
+    pub fn raise(&self) {
+        for (s, a) in &self.0 {
+            let next = tray(a).and_then(|(h, _)| unsafe { GetWindow(h, GW_HWNDPREV) }.ok());
+            if next == Some(s.hwnd()) { continue }
+            let put = |after| unsafe { SetWindowPos(s.hwnd(), Some(after), a.left, a.top, a.width(), a.height(), SWP_NOACTIVATE) };
+            if next.is_none_or(|n| put(n).is_err()) { let _ = put(HWND_TOPMOST); }
+        }
+    }
+    /// Where on the screen the pointer is, if it reached a strip while the taskbar there is hidden.
+    pub fn touched(&self, win: WinId, x: i32, y: i32) -> Option<(i32, i32)> {
+        let a = self.0.iter().find(|s| s.0.id() == win)?.1;
+        tray(&a).is_none_or(|(_, r)| r.top >= a.top).then_some((a.left + x, a.top + y))
+    }
+}
+
+/// The taskbar that reaches into `area`, and where it is.
+fn tray(area: &Rect) -> Option<(HWND, Rect)> {
+    for class in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd")] {
+        let mut last = None;
+        while let Ok(h) = unsafe { FindWindowExW(None, last, class, None) } {
+            let mut r = RECT::default();
+            if unsafe { GetWindowRect(h, &mut r) }.is_ok() && r.left < area.right && r.right > area.left && r.top < area.bottom && r.bottom > area.top { return Some((h, from(r))) }
+            last = Some(h);
+        }
+    }
+    None
 }
 
 /// Screen space reserved at an edge. Released when dropped.

@@ -20,7 +20,7 @@ use dock::Dock;
 use launcher::Launcher;
 use licence::Licence;
 use overview::Overview;
-use platform::shell::{Monitor, Watcher, here, taskbar};
+use platform::shell::{Guard, Monitor, Watcher, here, taskbar};
 use platform::notes::{Listener, Notes};
 use platform::status::Watch;
 use platform::window::{above_tab, ask_for_settings, ask_to_quit, drop_hotkey, hotkey, start, timer};
@@ -158,6 +158,8 @@ struct Shell<'a> {
     /// Why the launcher's shortcut doesn't work, if it doesn't.
     problem: String,
     taskbar: Rc<RefCell<Taskbar>>,
+    /// Keeps the hidden taskbar from sliding in.
+    guard: Guard,
     licence: Licence,
     /// The trial is over, so nothing but one window is shown.
     locked: bool,
@@ -333,6 +335,13 @@ impl Shell<'_> {
         if let Some(b) = &mut self.bar { b.reserve() }
         if let Some(d) = &mut self.dock { d.reserve() }
     }
+    /// Covers the bottom edge while the taskbar is hidden there. A fullscreen app gets all of its screen.
+    fn guard(&mut self) {
+        let on = self.set.hide_taskbar && self.low && !self.locked && !self.safe;
+        let areas = self.screens.iter().filter(|m| on && !platform::apps::fullscreen_on(m.rect)).map(|m| m.rect).collect();
+        let r = self.guard.cover(areas);
+        self.check("screen edge", r);
+    }
     /// Opens the Control Center or another card below the bar, or closes it.
     fn toggle_panel(&mut self, view: View, monitor: Monitor, keyboard: bool, back: Handle, from: Option<i32>) {
         let top = if self.bar.is_some() { bar::BELOW } else { 8. };
@@ -393,7 +402,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     step("settings read");
     let g = Rc::new(Gfx::new()?);
     step("graphics ready");
-    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, window: None, dir: dir.into(), problem: String::new(), taskbar: taskbar.clone(), licence, locked, safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), about: Page::Licence, note };
+    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, window: None, dir: dir.into(), problem: String::new(), taskbar: taskbar.clone(), guard: Guard::default(), licence, locked, safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), about: Page::Licence, note };
     s.build()?;
     if s.set.control_center.listens() { s.listen() }
     step("on screen");
@@ -610,6 +619,9 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             if old.crash_reports && !s.set.crash_reports { for f in [CRASHED, LAST_CRASH] { let _ = std::fs::remove_file(dir.join(f)); } }
         }
         if rebuild { step("rebuilding"); let r = s.build(); s.check("rebuild", r); step("rebuilt") }
+        if rebuild || matches!(e, Event::Foreground | Event::Fullscreen { .. } | Event::WindowList(_) | Event::Licence(..) | Event::ClockChanged | Event::Timer(TIMER_RESERVE | TIMER_REBUILD | TIMER_TRIAL)) { s.guard() }
+        if matches!(e, Event::Foreground | Event::WindowList(_)) { s.guard.raise() }
+        if let Event::Move { win, x, y } = e && let Some(at) = s.guard.touched(win, x, y) && let Some(d) = &s.dock { d.touched(at) }
         true
     });
     notice::hide(s.control);

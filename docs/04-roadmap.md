@@ -99,6 +99,14 @@ On the desktop, 137 checks pass in all eight tests: `test-cards` 23, `test-bar` 
 
 **Open:** `test-bar`, `test-control`, `test-looks`, `test-status`, `test-extras` and `test-settings` ran before the last two fixes. Whether Windows announces new notifications to the installed package, as its documentation says; outside a package it doesn't, and we look once a minute instead. The battery of a real Bluetooth device, as none was connected.
 
+**Two branches in one:** on 2026-12-26 the lists of networks and devices and the guarded taskbar edge, built on `taskbar-and-nearby`, were put together with this on `combined`. Both had a Bluetooth page. Now there is one, in the new look, which pairs, connects and shows the battery, and a Wi-Fi page like it. Reading both lists works on the development PC. Both pages were drawn to pictures, also with a password being typed and a device asking a question. Lint, 169 unit tests and the release build pass.
+
+The memory test of the panels compared only two rounds, which differ by up to 13 MB by chance, so it failed now and then. It now takes the trend through 22 rounds, with the same limit of 20 KB. It gives 1.5 KB for opening and 6.6 KB for changing, and 31 KB for a copy that leaves 30 KB behind on purpose.
+
+On the desktop, `test-control` 22, `test-cards` 25 and `test-edge` 18 pass on the combined version. `test-cards` needed a second try, because the pointer slipped back a step by itself.
+
+**Open after that:** the other desktop tests on the combined version. Joining a network, a wrong password, pairing, connecting headphones, and the package with its new permissions.
+
 ### Earlier results
 
 | Measured on the release build | Result | Limit |
@@ -146,6 +154,7 @@ When screen space is reserved or released, Windows freezes every window for abou
 
 - Memory still grows by about 0.1 MB each time Settings is opened, over 15 openings on the release build (`tools\leak-settings.ps1`): 0.08 MB with everything on, 0.13 without the Control Center and 0.13 without the dock. So the Control Center is not the cause
 - Switching Wi-Fi. Only its current state was checked
+- Joining and leaving a network, a wrong password, and pairing or connecting a Bluetooth device (added on 26 December). Reading both lists works on the development PC
 - The `radios` capability inside a package, and Narrator
 
 **M5** is built and in `main`. `test-overview` passed all 23 checks on 25 December 2026, with 20 windows on two pretend monitors, on the `fast` build. An earlier run that day showed 13 windows shrunk to 34 pixels wide on the narrow monitor, which is fixed: they are now 180 pixels wide.

@@ -1,18 +1,20 @@
 //! What the panels show and where, separate from how it is drawn. Sizes are pixels at 100% scaling.
 use platform::access::{Role, State};
+use crate::nearby::List;
 use platform::notes::{Note, Notes};
-use platform::paired;
 use platform::radio::Radio;
 use platform::sound;
 use platform::status::{Cover, Network, Repeat, Status, Want};
 use shell_core::calendar::{Day, ago};
+use shell_core::edit::Line;
+use shell_core::nearby::Sort;
 use shell_core::track::clock;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 pub const PAD: f32 = 12.;
-const GAP: f32 = 10.;
-const FULL: f32 = 336.;
+pub const GAP: f32 = 10.;
+pub const FULL: f32 = 336.;
 const TITLE: f32 = 34.;
 const TILE: f32 = 62.;
 const LABEL: f32 = 28.;
@@ -33,10 +35,10 @@ const SHORT: f32 = 54.;
 const FRESH: i64 = 600;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum View { #[default] Panel, Sound, Devices, Music, Today }
+pub enum View { #[default] Panel, Sound, Networks, Devices, Music, Today }
 impl View {
-    pub fn name(self) -> &'static str { match self { Self::Panel => "Control Center", Self::Sound => "Sound", Self::Devices => "Bluetooth", Self::Music => "Music", Self::Today => "Today" } }
-    pub fn want(self) -> Want { match self { Self::Panel => Want::Panel, Self::Sound => Want::Sound, Self::Devices => Want::Devices, Self::Music => Want::Music, Self::Today => Want::Nothing } }
+    pub fn name(self) -> &'static str { match self { Self::Panel => "Control Center", Self::Sound => "Sound", Self::Networks => "Wi-Fi", Self::Devices => "Bluetooth", Self::Music => "Music", Self::Today => "Today" } }
+    pub fn want(self) -> Want { match self { Self::Panel => Want::Panel, Self::Sound => Want::Sound, Self::Devices => Want::Devices, Self::Music => Want::Music, Self::Networks | Self::Today => Want::Nothing } }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,16 +52,20 @@ pub enum Part {
     Track, Previous, Play, Next, Seek, Shuffle, Repeat,
     Back, Page, App(u8), Output(u8), Device(u8),
     Earlier, Later, Allow, Clear, Note(u8), Dismiss(u8), Copy, Center,
+    /// On the lists of networks and devices. A row is counted from the first visible one.
+    Row(u8),
+    Field, Reveal, Act, No, Location,
 }
-const SINGLE: [Part; 31] = [
+const SINGLE: [Part; 36] = [
     Part::Wifi, Part::Networks, Part::Network, Part::Bluetooth, Part::Devices, Part::Dark, Part::Desktop, Part::Focus, Part::NightLight, Part::Brightness, Part::Display, Part::Mute, Part::Volume, Part::Sound, Part::Battery, Part::Settings,
     Part::Track, Part::Previous, Part::Play, Part::Next, Part::Seek, Part::Shuffle, Part::Repeat, Part::Back, Part::Page, Part::Earlier, Part::Later, Part::Allow, Part::Clear, Part::Copy, Part::Center,
+    Part::Field, Part::Reveal, Part::Act, Part::No, Part::Location,
 ];
 impl Part {
     /// For assistive tools.
     pub fn id(self) -> u64 {
         match self {
-            Self::Said(i) => 100 + i as u64, Self::App(i) => 400 + i as u64, Self::Output(i) => 700 + i as u64, Self::Device(i) => 1000 + i as u64, Self::Note(i) => 1300 + i as u64, Self::Dismiss(i) => 1600 + i as u64,
+            Self::Said(i) => 100 + i as u64, Self::App(i) => 400 + i as u64, Self::Output(i) => 700 + i as u64, Self::Device(i) => 1000 + i as u64, Self::Note(i) => 1300 + i as u64, Self::Dismiss(i) => 1600 + i as u64, Self::Row(i) => 1900 + i as u64,
             _ => SINGLE.iter().position(|p| *p == self).map_or(0, |i| i as u64 + 1),
         }
     }
@@ -70,7 +76,7 @@ impl Part {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pic { Glyph(&'static str), Strong(&'static str), App(Option<Arc<Cover>>) }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum End { Nothing, Arrow, Check }
+pub enum End { Nothing, Arrow, Check, /** Needs a password. */ Lock }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind { /** With its number beside it. */ Number, Plain, Small }
 
@@ -107,7 +113,12 @@ pub enum Look {
     Month { names: [String; 7], weeks: Vec<Option<u32>>, today: Option<u32> },
     Note { icon: Option<Arc<Cover>>, title: String, text: String, when: String },
     Digits(String),
-    Button(&'static str),
+    /// The one that is likely to be chosen, or a quiet one.
+    Button(&'static str, bool),
+    /// The text is already dots if it is a password.
+    Field { line: Line, hint: &'static str, typing: bool, secret: bool },
+    /// How far a list is scrolled.
+    Bar,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -126,14 +137,14 @@ pub struct Item {
 }
 
 impl Item {
-    fn new(part: Part, area: [f32; 4], look: Look, label: impl Into<String>) -> Self { Self { part, area, look, label: label.into(), help: "", state: State::None, disabled: false, tone: None } }
-    fn plain(area: [f32; 4], look: Look) -> Self { Self::new(Part::None, area, look, "") }
-    fn state(mut self, s: State) -> Self { self.state = s; self }
+    pub fn new(part: Part, area: [f32; 4], look: Look, label: impl Into<String>) -> Self { Self { part, area, look, label: label.into(), help: "", state: State::None, disabled: false, tone: None } }
+    pub fn plain(area: [f32; 4], look: Look) -> Self { Self::new(Part::None, area, look, "") }
+    pub fn state(mut self, s: State) -> Self { self.state = s; self }
     fn help(mut self, s: &'static str) -> Self { self.help = s; self }
-    fn disabled(mut self, yes: bool) -> Self { self.disabled = yes; self }
+    pub fn disabled(mut self, yes: bool) -> Self { self.disabled = yes; self }
     pub fn role(&self) -> Role {
         if matches!(self.part, Part::Said(_)) { return Role::Label }
-        match (&self.look, &self.state) { (_, State::On(_)) => Role::Switch, (Look::Slider(..) | Look::Progress { .. }, _) => Role::Slider, _ => Role::Button }
+        match (&self.look, &self.state) { (_, State::On(_)) => Role::Switch, (Look::Slider(..) | Look::Progress { .. }, _) => Role::Slider, (Look::Field { secret, .. }, _) => if *secret { Role::PasswordInput } else { Role::TextInput }, _ => Role::Button }
     }
     /// Can be pressed, dragged or reached with the keyboard.
     pub fn active(&self) -> bool { !matches!(self.part, Part::None | Part::Said(_)) && !self.disabled }
@@ -167,7 +178,7 @@ pub fn level(s: &Status, held: Held, part: Part, now: i64) -> Option<u8> {
     Some(held.filter(|h| h.0 == part).map_or(real, |h| h.1))
 }
 
-fn radio(r: Radio, on: &str) -> String {
+pub fn radio(r: Radio, on: &str) -> String {
     // `on` still says what is true now, so a slow change is described by where it is going.
     if r.changing { return if r.on { "Turning off" } else { "Turning on" }.into() }
     if r.locked { "Unavailable" } else if r.on { on } else { "Off" }.into()
@@ -180,6 +191,10 @@ pub struct Facts<'a> {
     pub status: &'a Status,
     pub held: Held,
     pub notes: &'a Notes,
+    /// The networks or devices, on their pages.
+    pub list: Option<&'a List>,
+    /// The keyboard is in the text field.
+    pub typing: bool,
     pub today: Day,
     /// The month on show.
     pub month: Day,
@@ -198,18 +213,18 @@ pub struct Facts<'a> {
 }
 
 /// Puts items below each other.
-struct Page { v: Vec<Item>, y: f32, said: u8 }
+pub struct Page { pub v: Vec<Item>, pub y: f32, said: u8 }
 impl Page {
-    fn new() -> Self { Self { v: vec![], y: PAD, said: 0 } }
-    fn say(&mut self, area: [f32; 4], look: Look, label: impl Into<String>) { self.v.push(Item::new(Part::Said(self.said), area, look, label)); self.said += 1 }
-    fn heading(&mut self, text: &str, aside: Option<(Part, &str, &str)>) {
+    pub fn new() -> Self { Self { v: vec![], y: PAD, said: 0 } }
+    pub fn say(&mut self, area: [f32; 4], look: Look, label: impl Into<String>) { self.v.push(Item::new(Part::Said(self.said), area, look, label)); self.said += 1 }
+    pub fn heading(&mut self, text: &str, aside: Option<(Part, &str, &str)>) {
         self.y -= 4.;
         self.say([PAD + 8., self.y, 190., HEADING], Look::Heading(text.into()), text);
         if let Some((part, text, label)) = aside { self.v.push(Item::new(part, [PAD + FULL - 118., self.y, 118., HEADING], Look::Link { icon: "", text: text.into() }, label)) }
         self.y += HEADING + 2.;
     }
     /// A card with one row for each of `rows`.
-    fn rows(&mut self, wide: f32, rows: Vec<Item>) {
+    pub fn rows(&mut self, wide: f32, rows: Vec<Item>) {
         self.v.push(Item::plain([PAD, self.y, wide, ROW * rows.len() as f32], Look::Card));
         for (i, mut r) in rows.into_iter().enumerate() {
             r.area = [PAD, self.y, wide, ROW];
@@ -220,25 +235,25 @@ impl Page {
         }
         self.y += GAP;
     }
-    fn text(&mut self, wide: f32, high: f32, text: &str) {
+    pub fn text(&mut self, wide: f32, high: f32, text: &str) {
         self.v.push(Item::plain([PAD, self.y, wide, high], Look::Card));
         self.say([PAD + 14., self.y, wide - 28., high], Look::Text(text.into()), text);
         self.y += high + GAP;
     }
-    fn header(&mut self, title: &str) {
+    pub fn header(&mut self, title: &str) {
         self.v.push(Item::new(Part::Back, [PAD, self.y, TITLE, TITLE], Look::Icon("\u{E72B}"), "Back"));
         self.say([PAD + TITLE + 6., self.y, 160., TITLE], Look::Title(title.into(), 21.), title);
         self.v.push(Item::new(Part::Page, [PAD + FULL - 118., self.y + 3., 118., HEADING], Look::Link { icon: "", text: "Windows settings".into() }, format!("{title} in Windows settings")));
         self.y += TITLE + GAP;
     }
-    fn end(self) -> (Vec<Item>, f32) { (self.v, self.y - GAP + PAD) }
+    pub fn end(self) -> (Vec<Item>, f32) { (self.v, self.y - GAP + PAD) }
 }
 
-fn row(part: Part, pic: Pic, name: &str, detail: &str, aside: &str, end: End, label: String) -> Item {
+pub fn row(part: Part, pic: Pic, name: &str, detail: &str, aside: &str, end: End, label: String) -> Item {
     Item::new(part, [0.; 4], Look::Row { pic, name: name.into(), detail: detail.into(), aside: aside.into(), end, line: false }, label)
 }
-fn device_icon(k: paired::Kind) -> &'static str {
-    match k { paired::Kind::Audio => "\u{E7F6}", paired::Kind::Mouse => "\u{E962}", paired::Kind::Keyboard => "\u{E765}", paired::Kind::Phone => "\u{E8EA}", paired::Kind::Computer => "\u{E7F8}", paired::Kind::Other => "\u{E702}" }
+pub fn device_icon(k: Sort) -> &'static str {
+    match k { Sort::Audio => "\u{E7F6}", Sort::Mouse => "\u{E962}", Sort::Keyboard => "\u{E765}", Sort::Phone => "\u{E8EA}", Sort::Computer => "\u{E7F8}", Sort::Game => "\u{E7FC}", Sort::Other => "\u{E702}" }
 }
 
 impl Facts<'_> {
@@ -249,7 +264,7 @@ impl Facts<'_> {
         let ((v, h), w) = match self.view {
             View::Panel => (self.panel(), FULL + 2. * PAD),
             View::Sound => (self.sound(), FULL + 2. * PAD),
-            View::Devices => (self.devices(), FULL + 2. * PAD),
+            View::Networks | View::Devices => (self.list.map_or_else(|| Page::new().end(), |l| l.layout(self.status, self.typing)), FULL + 2. * PAD),
             View::Music => (self.music(), 372.),
             View::Today => (self.today(), 388.),
         };
@@ -278,7 +293,7 @@ impl Facts<'_> {
         match s.wifi {
             Some(r) => {
                 let on = match s.network { Network::Wifi { .. } => "Connected", Network::Wired => "On", Network::Offline => "Not connected" };
-                tiles.push((switch(Part::Wifi, "\u{E701}", "Wi-Fi", r, on), "Wi-Fi", Some((Part::Networks, "Choose a Wi-Fi network"))));
+                tiles.push((switch(Part::Wifi, "\u{E701}", "Wi-Fi", r, on), "Wi-Fi", Some((Part::Networks, "Wi-Fi networks"))));
             }
             None => {
                 let detail = if s.network == Network::Offline { "Not connected" } else { "Connected" };
@@ -396,23 +411,6 @@ impl Facts<'_> {
         p.end()
     }
 
-    fn devices(&self) -> (Vec<Item>, f32) {
-        let s = self.status;
-        let mut p = Page::new();
-        p.header(View::Devices.name());
-        if let Some(r) = s.bluetooth {
-            let label = format!("Bluetooth, {}", radio(r, "On"));
-            p.rows(FULL, vec![Item::new(Part::Bluetooth, [0.; 4], Look::Switch { name: radio(r, "On"), on: r.on }, label).state(State::On(r.on)).disabled(r.locked)]);
-        }
-        let most = 8.min(((self.room - 200.) / ROW).max(2.) as usize);
-        let rows: Vec<Item> = s.devices.iter().take(most).enumerate().map(|(i, d)| {
-            let detail = match (d.connected, d.battery) { (true, Some(b)) => format!("Connected, {b}% battery"), (true, None) => "Connected".into(), _ => "Not connected".into() };
-            row(Part::Device(i as u8), if d.connected { Pic::Strong(device_icon(d.kind)) } else { Pic::Glyph(device_icon(d.kind)) }, &d.name, &detail, "", End::Arrow, format!("{}, {detail}. Opens Windows settings", d.name))
-        }).collect();
-        if rows.is_empty() { p.text(FULL, ROW, "No paired devices. Pair one in Windows settings") } else { p.heading("Your devices", None); p.rows(FULL, rows) }
-        p.end()
-    }
-
     fn music(&self) -> (Vec<Item>, f32) {
         let Some(m) = &self.status.media else {
             let mut p = Page::new();
@@ -474,7 +472,7 @@ impl Facts<'_> {
                 p.heading("Notifications", None);
                 p.v.push(Item::plain([PAD, p.y, WIDE, 74.], Look::Card));
                 p.say([PAD + 14., p.y + 12., WIDE - 150., 52.], Look::Text(text.into()), text);
-                p.v.push(Item::new(Part::Allow, [PAD + WIDE - 122., p.y + 18., 108., 38.], Look::Button(button), if button == "Turn on" { "Turn on notifications here" } else { "Notification access in Windows settings" }));
+                p.v.push(Item::new(Part::Allow, [PAD + WIDE - 122., p.y + 18., 108., 38.], Look::Button(button, true), if button == "Turn on" { "Turn on notifications here" } else { "Notification access in Windows settings" }));
                 p.y += 74. + GAP;
             }
             Notes::On(all) => {
@@ -482,7 +480,7 @@ impl Facts<'_> {
                     p.heading("Sign-in code", None);
                     p.v.push(Item::plain([PAD, p.y, WIDE, 72.], Look::Card));
                     p.say([PAD + 12., p.y + 12., WIDE - 124., 48.], Look::Digits(code.into()), format!("Sign-in code {}", code.chars().map(|c| c.to_string()).collect::<Vec<_>>().join(" ")));
-                    p.v.push(Item::new(Part::Copy, [PAD + WIDE - 98., p.y + 16., 86., 40.], Look::Button(if self.copied { "Copied" } else { "Copy" }), if self.copied { "Copied" } else { "Copy the code" }));
+                    p.v.push(Item::new(Part::Copy, [PAD + WIDE - 98., p.y + 16., 86., 40.], Look::Button(if self.copied { "Copied" } else { "Copy" }, true), if self.copied { "Copied" } else { "Copy the code" }));
                     p.y += 72. + GAP;
                 }
                 p.heading("Notifications", None);
@@ -531,11 +529,13 @@ pub(crate) mod tests {
     use super::*;
     use platform::sound::{Output, Playing};
     use platform::paired::Device;
+    use platform::radio::Air;
+    use shell_core::nearby::{Around, Found, Kind as Near, Lock, Near as One, Tie};
     use platform::status::{Battery, Media, Volume};
     use shell_core::{apps::App, track::Time};
 
     const ON: Radio = Radio { on: true, changing: false, locked: false };
-    const VIEWS: [View; 5] = [View::Panel, View::Sound, View::Devices, View::Music, View::Today];
+    pub const VIEWS: [View; 6] = [View::Panel, View::Sound, View::Networks, View::Devices, View::Music, View::Today];
     const NOW: i64 = 1_798_270_000_000;
     pub fn laptop() -> Status {
         let app = |n: &str, percent| Playing { app: App::new(n, None, None), percent, muted: false };
@@ -546,17 +546,31 @@ pub(crate) mod tests {
             media: Some(Media { title: "Low Water".into(), artist: "The Tidelines".into(), playing: true, next: true, time: Some(Time { at: 76_000, length: 213_000, seen: NOW, rate: 1000 }), seek: true, shuffle: Some(false), repeat: Some(Repeat::All), ..Default::default() }),
             playing: vec![app("Tidelines", 80), app("Chat", 42)],
             outputs: vec![Output { name: "Speakers".into(), kind: sound::Kind::Speakers, current: true }, Output { name: "Headphones".into(), kind: sound::Kind::Headphones, current: false }],
-            devices: vec![device("Headphones", paired::Kind::Audio, true, Some(72)), device("Mouse", paired::Kind::Mouse, true, Some(91)), device("Old phone", paired::Kind::Phone, false, None)],
+            devices: vec![device("Headphones", Sort::Audio, true, Some(72)), device("Mouse", Sort::Mouse, true, Some(91)), device("Old phone", Sort::Phone, false, None)],
         }
     }
     pub fn notes(n: u32) -> Notes {
         Notes::On((0..n).map(|i| Note { id: i, app: App::new("Mail", None, None), icon: None, title: format!("Sender {i}"), text: if i == 2 { "The ferry leaves at nine, so meet us at the harbour a little before that".into() } else { "Two new messages".into() }, at: NOW / 1000 - 120 * i as i64, code: (i == 1).then(|| "482913".into()) }).collect())
     }
+    /// What is around that laptop.
+    pub fn around(view: View) -> Option<List> {
+        let one = |name: &str, tie, kind| One { key: name.into(), name: name.into(), tie, kind };
+        let net = |name, tie, bars, lock| one(name, tie, Near::Network { bars, lock });
+        let device = |name, tie, sort, calls| one(name, tie, Near::Device { sort, calls });
+        let (air, all) = match view {
+            View::Networks => (Air::Wifi, vec![net("Harbour 5", Tie::Connected, 4, Lock::Password), net("Office", Tie::Known, 3, Lock::Password), net("Tide Cafe", Tie::New, 3, Lock::Open), net("Boathouse", Tie::New, 2, Lock::Password), net("Campus", Tie::New, 2, Lock::Other), net("Lighthouse", Tie::New, 1, Lock::Password), net("Far away", Tie::New, 1, Lock::Password)]),
+            View::Devices => (Air::Bluetooth, vec![device("Headphones", Tie::Connected, Sort::Audio, true), device("Mouse", Tie::Connected, Sort::Mouse, false), device("Old phone", Tie::Known, Sort::Phone, false), device("Speaker", Tie::Known, Sort::Audio, true), device("Keyboard", Tie::New, Sort::Keyboard, false)]),
+            _ => return None,
+        };
+        let mut l = List::new(air, 800.);
+        l.update(Around { found: Found::List(all), ..Default::default() });
+        Some(l)
+    }
     /// Shows a view of some state.
     pub fn show<T>(view: View, s: &Status, n: &Notes, held: Held, with: impl FnOnce(&Facts) -> T) -> T {
         let today = Day { year: 2026, month: 12, day: 26 };
         let week = (0, ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map(String::from));
-        with(&Facts { view, status: s, held, notes: n, today, month: today, week: &week, names: &["Saturday 26".into(), "December 2026".into()], now: NOW, dark: true, copied: false, icons: &HashMap::new(), room: 800. })
+        with(&Facts { view, status: s, held, notes: n, list: around(view).as_ref(), typing: false, today, month: today, week: &week, names: &["Saturday 26".into(), "December 2026".into()], now: NOW, dark: true, copied: false, icons: &HashMap::new(), room: 800. })
     }
     fn items(view: View, s: &Status, n: &Notes) -> Vec<Item> { show(view, s, n, None, |f| f.layout().0) }
     fn find(v: &[Item], p: Part) -> Option<&Item> { v.iter().find(|i| i.part == p) }

@@ -3,25 +3,29 @@
 #![forbid(unsafe_code)]
 mod content;
 mod draw;
+mod nearby;
 
 use content::{Facts, Held, Item, Look, Part, level};
 pub use content::View;
+use nearby::{List, Step};
 use platform::access::{Access, Control, Role};
 use platform::comp::*;
-use platform::gfx::{Gfx, Scene};
+use platform::gfx::{Font, Gfx, Scene};
+use platform::nearby::Nearby;
 use platform::notes::{Listener, Notes};
 use platform::radio::Air;
 use platform::shell::Monitor;
 use platform::status::{Cover, Repeat, Status, Want, Watch};
-use platform::window::{Kind, Surface, cancel_timer, timer};
+use platform::window::{Keys, Kind, Surface, cancel_timer, timer};
 use platform::worker::{Job, Worker};
-use platform::{Event, Interface, Key, Rect, Result, Value, WinId, apps, clipboard, system};
+use platform::{Event, Interface, Key, Rect, Result, Value, WinId, With, apps, clipboard, system};
 use shell_core::apps::Handle;
+use shell_core::edit::Line;
 use shell_core::panel::{step, value_at};
 use shell_core::pointer::Pointer;
 use std::{collections::HashMap, rc::Rc, sync::Arc};
 use ui::motion::{fade, v2, v3};
-use ui::{Glass, Sheet, Theme, glass::ROOM as SHADE, paint};
+use ui::{Glass, Sheet, Theme, glass::ROOM as SHADE, paint, text::edit};
 
 const TIMER_SETTLE: usize = 40;
 const TIMER_GONE: usize = 41;
@@ -64,6 +68,10 @@ struct Panel {
     /// The slider being dragged.
     drag: Option<Part>,
     pointer: Pointer,
+    /// The keyboard is in the text field.
+    typing: bool,
+    /// Another window came to the front while Windows was asking the user something.
+    away: bool,
 }
 
 pub struct ControlCenter {
@@ -89,6 +97,8 @@ pub struct ControlCenter {
     held: Held,
     /// Part of a wheel step, from touchpads that scroll finely.
     wheel: f32,
+    /// The networks or devices, while their page is open. Looking around ends with it.
+    list: Option<(List, Nearby)>,
     out: Vec<Request>,
 }
 
@@ -97,7 +107,7 @@ impl ControlCenter {
         watch.resend();
         // Finding radios and the screen can wait until the dock and bar are up.
         timer(control, TIMER_WARM, 1500);
-        Self { g, worker, watch, listener, control, theme, status: Status::default(), notes, icons: HashMap::new(), asked: vec![], month: 0, copied: false, before: View::Panel, panel: None, closing: None, held: None, wheel: 0., out: vec![] }
+        Self { g, worker, watch, listener, control, theme, status: Status::default(), notes, icons: HashMap::new(), asked: vec![], month: 0, copied: false, before: View::Panel, panel: None, closing: None, held: None, wheel: 0., list: None, out: vec![] }
     }
     pub fn requests(&mut self) -> Vec<Request> { std::mem::take(&mut self.out) }
 
@@ -110,6 +120,7 @@ impl ControlCenter {
         if !there { self.quiet(); return Ok(()) }
         // The user may have changed the look from this very panel, so it stays open in the new one.
         let mut p = Panel::new(&self.g, &self.theme, old.place)?;
+        p.enter(old.typing);
         self.fill(&mut p)?;
         p.light(&self.g, &self.theme, old.lit, old.keyboard)?;
         p.surface.show(true);
@@ -122,7 +133,7 @@ impl ControlCenter {
     pub fn toggle(&mut self, mut place: Place) -> Result<()> {
         if let Some(p) = &self.panel {
             // The pages belong to the Control Center.
-            let main = |v| if matches!(v, View::Sound | View::Devices) { View::Panel } else { v };
+            let main = |v| if matches!(v, View::Sound | View::Networks | View::Devices) { View::Panel } else { v };
             if main(p.place.view) == main(place.view) { return self.close(true) }
             // One panel takes the place of another, and goes back to the same app.
             place.back = p.place.back;
@@ -145,13 +156,19 @@ impl ControlCenter {
     /// Shows another page in the open panel.
     fn go(&mut self, view: View) -> Result<()> {
         let Some(mut p) = self.panel.take() else { return Ok(()) };
-        self.before = if view == View::Panel { View::Panel } else { p.place.view };
-        (p.place.view, self.held) = (view, None);
+        let (from, keyboard) = (p.place.view, p.keyboard || p.typing);
+        self.before = if view == View::Panel { View::Panel } else { from };
+        (p.place.view, self.held, self.wheel, p.away) = (view, None, 0., false);
         self.watch.open(view.want());
+        let air = match view { View::Networks => Some(Air::Wifi), View::Devices => Some(Air::Bluetooth), _ => None };
+        self.list = air.map(|a| (List::new(a, room(&p.place)), Nearby::look(a)));
+        p.enter(false);
         p.lit = None;
         self.fill(&mut p)?;
-        let first = p.first();
-        p.light(&self.g, &self.theme, first.filter(|_| p.keyboard), p.keyboard)?;
+        // Coming back, the keyboard goes to what led there.
+        let led = match from { View::Sound => Part::Sound, View::Networks => Part::Networks, View::Devices => Part::Devices, _ => Part::Track };
+        let first = Some(led).filter(|l| p.items.iter().any(|i| i.part == *l && i.active())).or(p.first());
+        p.light(&self.g, &self.theme, first.filter(|_| keyboard), keyboard)?;
         if self.theme.animate { p.sheet.on.SetOpacity(0.)?; fade(&self.g.comp, &p.sheet.on.cast()?, 1., self.theme.time.open)? }
         self.panel = Some(p);
         Ok(())
@@ -164,7 +181,7 @@ impl ControlCenter {
     fn quiet(&mut self) {
         self.watch.open(Want::Nothing);
         cancel_timer(self.control, TIMER_SECOND);
-        (self.held, self.wheel, self.copied) = (None, 0., false);
+        (self.held, self.wheel, self.copied, self.list) = (None, 0., false, None);
         self.icons.clear();
         self.asked.clear();
     }
@@ -187,8 +204,7 @@ impl ControlCenter {
         let month = today.month_away(self.month);
         let (week, names) = if p.place.view == View::Today { (system::week(), [system::written(today, "dddd d"), system::written(month, "MMMM yyyy")]) } else { Default::default() };
         let m = p.place.monitor;
-        let room = m.free.height() as f32 / m.scale - p.place.top - 2. * MARGIN;
-        let f = Facts { view: p.place.view, status: &self.status, held: self.held, notes: &self.notes, today, month, week: &week, names: &names, now, dark: self.theme.dark, copied: self.copied, icons: &self.icons, room };
+        let f = Facts { view: p.place.view, status: &self.status, held: self.held, notes: &self.notes, list: self.list.as_ref().map(|l| &l.0), typing: p.typing, today, month, week: &week, names: &names, now, dark: self.theme.dark, copied: self.copied, icons: &self.icons, room: room(&p.place) };
         let (items, w, h) = f.layout();
         p.fill(&self.g, &self.theme, items, w, h)?;
         if p.place.view == View::Sound {
@@ -206,16 +222,81 @@ impl ControlCenter {
         self.panel = Some(p);
         done
     }
+
+    fn follow(&mut self, s: Step) -> Result<()> {
+        match s {
+            Step::Nothing => return Ok(()),
+            Step::Look => {}
+            Step::Type => self.enter(true)?,
+            Step::Do(d) => if let Some((_, near)) = &self.list { near.tell(d) },
+            Step::Windows => return self.open(if self.list.as_ref().is_some_and(|l| l.0.air == Air::Bluetooth) { "ms-settings:bluetooth" } else { "ms-availablenetworks:" }),
+        }
+        self.refresh()
+    }
+    /// Puts the keyboard into the text field, or takes it out.
+    fn enter(&mut self, on: bool) -> Result<()> {
+        let Some(p) = &mut self.panel else { return Ok(()) };
+        p.enter(on);
+        if on { p.light(&self.g, &self.theme, None, false) } else { Ok(()) }
+    }
+    /// Moves the keyboard to the next control, and a list along with it.
+    fn walk(&mut self, by: isize) -> Result<()> {
+        let Some(p) = &self.panel else { return Ok(()) };
+        if let (Some(Part::Row(i)), true) = (p.lit, p.keyboard) {
+            let rows: Vec<u8> = p.items.iter().filter_map(|i| if let Part::Row(n) = i.part { Some(n) } else { None }).collect();
+            let under = p.items.iter().any(|i| i.part == Part::Act);
+            if if by > 0 { rows.last() == Some(&i) && !under } else { rows.first() == Some(&i) } {
+                // Some rows can only be read, so the next one may be further away.
+                while let Some((l, _)) = &mut self.list && l.scroll(by.signum() as i32) {
+                    let to = Part::Row(if by > 0 { l.visible().saturating_sub(1) as u8 } else { 0 });
+                    self.refresh()?;
+                    let Some(p) = &mut self.panel else { return Ok(()) };
+                    if p.items.iter().any(|i| i.part == to) { return p.light(&self.g, &self.theme, Some(to), true) }
+                }
+            }
+        }
+        let Some(to) = self.panel.as_ref().and_then(|p| p.next(by)) else { return Ok(()) };
+        self.enter(to == Part::Field)?;
+        if to != Part::Field && let Some(p) = &mut self.panel { p.light(&self.g, &self.theme, Some(to), true)? }
+        self.refresh()
+    }
+    /// A key while the text field has the keyboard.
+    fn write(&mut self, key: Key, with: With) -> Result<()> {
+        match key {
+            Key::Tab => return self.walk(if with.shift { -1 } else { 1 }),
+            Key::Up => return self.walk(-1),
+            Key::Down => return self.walk(1),
+            Key::Enter => return self.press(Part::Act),
+            _ => {}
+        }
+        let Some((list, _)) = &mut self.list else { return Ok(()) };
+        if matches!(key, Key::Copy | Key::Cut) && list.secret() { return Ok(()) }
+        edit(&mut list.line, key, with);
+        self.refresh()
+    }
+    fn open(&mut self, page: &str) -> Result<()> {
+        self.worker.send(Job::Open(page.into()));
+        self.close(false)
+    }
+
     fn level(&self, part: Part) -> Option<u8> { level(&self.status, self.held, part, system::now_ms()) }
 
     pub fn handle(&mut self, e: &Event) -> Result<()> {
         let win = match *e {
             Event::Status(ref s) => {
-                self.status = s.clone();
+                let was = std::mem::replace(&mut self.status, s.clone());
+                // Looking around starts afresh when the radio goes on or off.
+                if let (Some((list, near)), Some(p)) = (&mut self.list, &self.panel) && radio(&was, list.air) != radio(s, list.air) { (*list, *near) = (List::new(list.air, room(&p.place)), Nearby::look(list.air)) }
                 let dragging = self.panel.as_ref().is_some_and(|p| p.drag.is_some());
                 // Windows confirmed the value, so there is nothing left to bridge.
                 if !dragging && self.held.is_some_and(|(part, v)| level(s, None, part, system::now_ms()) == Some(v)) { self.held = None }
                 return self.refresh();
+            }
+            Event::Nearby(air, ref found) => {
+                let Some((list, _)) = self.list.as_mut().filter(|l| l.0.air == air) else { return Ok(()) };
+                let step = list.update(found.clone());
+                if let Some(p) = self.panel.as_mut().filter(|p| p.away) { p.away = false; p.surface.activate(); }
+                return self.follow(step);
             }
             Event::Notes(ref n) => { self.notes = n.clone(); return self.refresh() }
             Event::Icon { ref app, size, ref pixels, dressed: false } if self.asked.contains(&app.key) => {
@@ -231,7 +312,7 @@ impl ControlCenter {
                 self.held = None;
                 return self.refresh();
             }
-            Event::Move { win, .. } | Event::Leave { win } | Event::Down { win, .. } | Event::Up { win, .. } | Event::Key { win, .. } | Event::Wheel { win, .. } | Event::Deactivated { win } | Event::Access { win, .. } | Event::Set { win, .. } => win,
+            Event::Move { win, .. } | Event::Leave { win } | Event::Down { win, .. } | Event::Up { win, .. } | Event::Key { win, .. } | Event::Typed { win, .. } | Event::Wheel { win, .. } | Event::Deactivated { win } | Event::Access { win, .. } | Event::Set { win, .. } => win,
             _ => return Ok(()),
         };
         let (g, t) = (self.g.clone(), self.theme.clone());
@@ -247,6 +328,11 @@ impl ControlCenter {
                 let at = p.at(*x, *y);
                 p.light(&g, &t, at, false)?;
                 match at {
+                    Some(Part::Field) => {
+                        let (s, left) = (p.place.monitor.scale, p.items.iter().find(|i| i.part == Part::Field).map_or([0.; 4], |i| i.area));
+                        if let Some((list, _)) = &mut self.list { let l = list.shown(); let at = g.text_hit(l.text(), Font::Text, t.size.body * s, (p.inside(*x, 0).0 - left[0] - draw::INSET) * s + draw::shift(&g, &t, &l, left[2], s)); list.click_text(at) }
+                        self.follow(Step::Type)?
+                    }
                     Some(part) if part.slides() => { p.drag = Some(part); let v = p.value(part, *x); self.choose(part, v)? }
                     _ => p.push(&g, &t, at)?,
                 }
@@ -262,35 +348,49 @@ impl ControlCenter {
                 p.push(&g, &t, None)?;
                 if let Some(part) = at.filter(|_| at == was) { self.press(part)? }
             }
+            Event::Wheel { by, .. } if self.list.is_some() => {
+                self.wheel -= by;
+                let whole = self.wheel.trunc();
+                self.wheel -= whole;
+                if self.list.as_mut().is_some_and(|l| l.0.scroll(whole as i32)) { self.refresh()? }
+            }
+            Event::Typed { text, .. } => if let Some((list, _)) = self.list.as_mut().filter(|_| p.typing) { list.line.insert(text); self.refresh()? },
             Event::Wheel { by, .. } => if let Some(part) = p.lit {
                 self.wheel += by * STEP as f32;
                 let whole = self.wheel.trunc();
                 self.wheel -= whole;
                 self.nudge(part, whole as i32)?
             },
+            // Windows may be asking whether we may look for networks. The list appears once it has an answer.
+            Event::Deactivated { .. } if self.list.as_ref().is_some_and(|l| l.0.waits()) => p.away = true,
             Event::Deactivated { .. } => self.close(false)?,
             Event::Access { id, focus, .. } => if let Some(part) = p.items.iter().find(|i| i.part.id() == *id && i.active()).map(|i| i.part) {
-                if *focus { p.light(&g, &t, Some(part), true)? } else { self.press(part)? }
+                if part == Part::Field { self.follow(Step::Type)? } else if *focus { p.light(&g, &t, Some(part), true)? } else { self.press(part)? }
             },
             Event::Set { id, value, .. } => if let Some(part) = p.items.iter().find(|i| i.part.id() == *id && i.active()).map(|i| i.part) {
                 match value {
+                    Value::Text(s) if part == Part::Field => if let Some((list, _)) = &mut self.list { list.line = Line::new(s); self.refresh()? },
                     Value::Step(n) => self.nudge(part, n * STEP)?,
                     Value::Number(v) => self.choose(part, v.round().clamp(0., 100.) as u8)?,
                     Value::Text(s) => if let Ok(v) = s.trim().trim_end_matches('%').trim().parse::<f64>() { self.choose(part, v.round().clamp(0., 100.) as u8)? },
                 }
             },
+            // Closes what was opened last: a row, then the page, then the panel.
+            Event::Key { key: Key::Escape, .. } => {
+                if self.list.as_mut().is_some_and(|l| l.0.shut()) { self.refresh()? } else if p.items.iter().any(|i| i.part == Part::Back) { self.press(Part::Back)? } else { self.close(true)? }
+            }
+            Event::Key { key, with, .. } if p.typing => self.write(*key, *with)?,
             Event::Key { key, with, .. } => {
                 let slider = p.lit.filter(|l| l.slides());
                 match (key, slider) {
-                    (Key::Escape, _) => self.close(true)?,
                     (Key::Back, _) => if p.items.iter().any(|i| i.part == Part::Back) { self.press(Part::Back)? },
                     (Key::Left, Some(s)) => self.nudge(s, -STEP)?,
                     (Key::Right, Some(s)) => self.nudge(s, STEP)?,
                     (Key::Home, Some(s)) => self.choose(s, 0)?,
                     (Key::End, Some(s)) => self.choose(s, 100)?,
-                    (Key::Tab, _) => p.go(&g, &t, if with.shift { -1 } else { 1 })?,
-                    (Key::Down | Key::Right, _) => p.go(&g, &t, 1)?,
-                    (Key::Up | Key::Left, _) => p.go(&g, &t, -1)?,
+                    (Key::Tab, _) => self.walk(if with.shift { -1 } else { 1 })?,
+                    (Key::Down | Key::Right, _) => self.walk(1)?,
+                    (Key::Up | Key::Left, _) => self.walk(-1)?,
                     (Key::Enter, None) => if let Some(part) = p.lit { self.press(part)? },
                     _ => {}
                 }
@@ -337,7 +437,14 @@ impl ControlCenter {
             Part::Dark => { self.out.push(Request::Dark(!self.theme.dark)); return Ok(()) }
             Part::Desktop => { self.worker.send(Job::Desktop); return self.close(false) }
             Part::Sound => return self.go(View::Sound),
+            Part::Networks => return self.go(View::Networks),
             Part::Devices => return self.go(View::Devices),
+            Part::Row(_) | Part::Act | Part::No | Part::Reveal => {
+                let Some((list, _)) = &mut self.list else { return Ok(()) };
+                let step = list.press(part);
+                return self.follow(step);
+            }
+            Part::Field => return self.follow(Step::Type),
             Part::Device(_) if view == View::Panel => return self.go(View::Devices),
             Part::Track => return self.go(View::Music),
             Part::Back => { let to = if self.before == view { View::Panel } else { self.before }; return self.go(to) }
@@ -358,23 +465,26 @@ impl ControlCenter {
             }
             Part::None | Part::Said(_) | Part::Volume | Part::Brightness | Part::Seek | Part::App(_) => return Ok(()),
             // Windows has no supported way to change these, so open its own page.
-            Part::Networks => "ms-availablenetworks:",
             Part::Network => "ms-settings:network-status",
             Part::Device(_) => "ms-settings:bluetooth",
             Part::Focus => "ms-settings:quiethours",
             Part::NightLight => "ms-settings:nightlight",
             Part::Display => "ms-settings:display",
             Part::Output(_) => "ms-settings:sound",
-            Part::Page => if view == View::Devices { "ms-settings:bluetooth" } else { "ms-settings:sound" },
+            Part::Page => match view { View::Networks => "ms-settings:network-wifi", View::Devices => "ms-settings:bluetooth", _ => "ms-settings:sound" },
+            Part::Location => "ms-settings:privacy-location",
             Part::Battery => "ms-settings:powersleep",
             Part::Settings => "ms-settings:",
             Part::Allow => "ms-settings:privacy-notifications",
             Part::Center => "ms-actioncenter:",
         };
-        self.worker.send(Job::Open(page.into()));
-        self.close(false)
+        self.open(page)
     }
 }
+/// Whether a radio is on, or None without one.
+fn radio(s: &Status, air: Air) -> Option<bool> { match air { Air::Wifi => s.wifi, Air::Bluetooth => s.bluetooth }.map(|r| r.on) }
+/// The most height for a panel.
+fn room(p: &Place) -> f32 { p.monitor.free.height() as f32 / p.monitor.scale - p.top - 2. * MARGIN }
 impl Drop for ControlCenter { fn drop(&mut self) { self.watch.open(Want::Nothing); self.watch.controls(false) } }
 
 impl Panel {
@@ -388,15 +498,23 @@ impl Panel {
         scene.root.Children()?.InsertAtTop(&sheet.glass.root)?;
         let glow = g.comp.CreateSpriteVisual()?;
         glow.SetIsVisible(false)?;
-        Ok(Self { surface, _scene: scene, access, sheet, place, wide: 0., left: 0, items: vec![], pictures: vec![], glow, lit: None, keyboard: false, pressed: None, drag: None, pointer: Pointer::default() })
+        Ok(Self { surface, _scene: scene, access, sheet, place, wide: 0., left: 0, items: vec![], pictures: vec![], glow, lit: None, keyboard: false, pressed: None, drag: None, pointer: Pointer::default(), typing: false, away: false })
     }
+
+    fn enter(&mut self, on: bool) { self.typing = on; self.surface.keys(if on { Keys::Typing } else { Keys::Moving }) }
 
     /// Shows these items, reusing what is already there.
     fn fill(&mut self, g: &Gfx, t: &Theme, items: Vec<Item>, wide: f32, height: f32) -> Result<()> {
         if items == self.items { return Ok(()) }
+        if self.typing && !items.iter().any(|i| i.part == Part::Field) {
+            self.enter(false);
+            // The row that the field belonged to gets the keyboard.
+            let at = self.items.iter().position(|i| i.part == Part::Field).unwrap_or(0);
+            (self.lit, self.keyboard) = (self.items[..at].iter().rfind(|i| matches!(i.part, Part::Row(_))).map(|i| i.part), true);
+        }
         // Rows go by number. If another one took the place of the row being pressed or dragged, let go of it.
         let name = |all: &[Item], p| all.iter().find(|i| i.part == p).map(|i| i.label.clone());
-        let moved = |p: Option<Part>| p.is_some_and(|p| matches!(p, Part::App(_) | Part::Output(_) | Part::Device(_) | Part::Note(_) | Part::Dismiss(_)) && name(&items, p) != name(&self.items, p));
+        let moved = |p: Option<Part>| p.is_some_and(|p| matches!(p, Part::App(_) | Part::Output(_) | Part::Device(_) | Part::Note(_) | Part::Dismiss(_) | Part::Row(_)) && name(&items, p) != name(&self.items, p));
         let (press, drag) = (moved(self.pressed), moved(self.drag));
         if press { self.pressed = None }
         if drag { self.drag = None }
@@ -458,11 +576,12 @@ impl Panel {
         value_at(self.inside(x, 0).0, l, w)
     }
 
-    fn go(&mut self, g: &Gfx, t: &Theme, by: isize) -> Result<()> {
+    /// The control after or before the one that has the keyboard.
+    fn next(&self, by: isize) -> Option<Part> {
         let all: Vec<Part> = self.items.iter().filter(|i| i.active()).map(|i| i.part).collect();
         let n = all.len() as isize;
-        let at = self.lit.and_then(|l| all.iter().position(|p| *p == l)).map_or(if by > 0 { -1 } else { n }, |i| i as isize);
-        self.light(g, t, Some(all[(at + by).rem_euclid(n) as usize]), true)
+        let at = self.lit.or(self.typing.then_some(Part::Field)).and_then(|l| all.iter().position(|p| *p == l)).map_or(if by > 0 { -1 } else { n }, |i| i as isize);
+        (n > 0).then(|| all[(at + by).rem_euclid(n) as usize])
     }
 
     /// Shows which button is held down.
@@ -484,13 +603,13 @@ impl Panel {
         let (to, keyboard) = (self.lit, self.keyboard);
         let item = to.and_then(|p| self.items.iter().find(|i| i.part == p));
         // A slider under the pointer needs no highlight; its handle is enough.
-        let item = item.filter(|i| keyboard || !i.part.slides());
+        let item = item.filter(|i| keyboard || !i.part.slides() && i.part != Part::Field);
         self.glow.SetIsVisible(item.is_some())?;
         if let Some(i) = item {
             let s = self.place.monitor.scale;
             let [l, top, w, h] = i.area.map(|n| (n * s).round());
             let r = match i.look {
-                Look::Round(_) | Look::Soft(_) | Look::Icon(_) | Look::Flag(..) | Look::Link { .. } | Look::Under { .. } | Look::Button(_) => w.min(h) / 2.,
+                Look::Round(_) | Look::Soft(_) | Look::Icon(_) | Look::Flag(..) | Look::Link { .. } | Look::Under { .. } | Look::Button(..) => w.min(h) / 2.,
                 Look::Tile(..) => draw::TILE_ROUND * s,
                 _ => t.radius.card * s,
             };
@@ -512,7 +631,7 @@ impl Panel {
             let (l, t) = (l + ROOM[0], t + ROOM[1]);
             Control::new(i.part.id(), i.label.clone(), i.role(), Rect::new((l * s) as i32, (t * s) as i32, ((l + w) * s) as i32, ((t + h) * s) as i32)).state(i.state.clone()).help(i.help).disabled(i.disabled)
         }).collect();
-        self.access.set(self.place.view.name(), Role::Dialog, &c, self.lit.filter(|_| self.keyboard).map_or(0, |p| p.id()));
+        self.access.set(self.place.view.name(), Role::Dialog, &c, if self.typing { Part::Field.id() } else { self.lit.filter(|_| self.keyboard).map_or(0, |p| p.id()) });
     }
 }
 
@@ -551,6 +670,25 @@ mod keyboard {
         assert_eq!(p.lit, None);
     }
 
+    /// When a row closes, its text field goes away.
+    #[test]
+    fn a_closed_row_takes_the_keyboard_back_from_its_field() {
+        let Some(_session) = platform::window::start().unwrap() else { println!("skipped: another copy is running"); return };
+        let g = Gfx::new().unwrap();
+        let t = Theme::new(&platform::theme::read(), &Default::default());
+        let mut p = Panel::new(&g, &t, Place { view: View::Networks, monitor: platform::shell::monitors()[0], top: 8., keyboard: true, back: 0, from: None }).unwrap();
+        let mut l = content::tests::around(View::Networks).unwrap();
+        let fill = |p: &mut Panel, l: &List| show(View::Networks, &content::tests::laptop(), &Notes::Off, None, |f| { let (items, w, h) = Facts { list: Some(l), typing: p.typing, ..*f }.layout(); p.fill(&g, &t, items, w, h).unwrap() });
+        assert!(matches!(l.press(Part::Row(3)), Step::Type));
+        p.enter(true);
+        fill(&mut p, &l);
+        assert!(p.typing);
+        assert_eq!((p.next(1), p.next(-1)), (Some(Part::Reveal), Some(Part::Row(3))));
+        assert!(l.shut());
+        fill(&mut p, &l);
+        assert_eq!((p.typing, p.lit, p.keyboard), (false, Some(Part::Row(3)), true));
+    }
+
     /// A press must not reach a notification that came in under the pointer.
     #[test]
     fn a_new_notification_ends_the_press_on_the_old_one() {
@@ -576,7 +714,7 @@ mod keyboard {
 #[cfg(test)]
 mod leaks {
     use super::*;
-    use content::tests::{laptop, notes, show};
+    use content::tests::{VIEWS, laptop, notes, show};
     use platform::window::start;
 
     /// Lets Windows finish what was started.
@@ -588,10 +726,10 @@ mod leaks {
         String::from_utf8_lossy(&out.stdout).trim().parse::<f64>().unwrap() as i64
     }
 
-    /// Makes panels without showing them: new ones each time, then one that keeps changing. Goes through all five views.
+    /// Makes panels without showing them: new ones each time, then one that keeps changing. Goes through all views.
     /// cargo test --profile fast -p control-center leaks -- --ignored --nocapture
     #[test]
-    #[ignore = "takes about a minute, and no copy of the app may run"]
+    #[ignore = "takes up to three minutes, and no copy of the app may run"]
     fn panels_leave_nothing() {
         let session = start().unwrap().expect("another copy is running");
         let (g, control) = (Gfx::new().unwrap(), session.id());
@@ -604,7 +742,7 @@ mod leaks {
             if let Some(m) = &mut s.media { m.cover = Some(cover.clone()) }
             // Comes and goes, so the panel also changes its height.
             if n.is_multiple_of(3) { s.media = None }
-            let view = [View::Panel, View::Sound, View::Devices, View::Music, View::Today][(n % 5) as usize];
+            let view = VIEWS[(n % 6) as usize];
             show(view, &s, &notes(n % 4), None, |f| { let (items, w, h) = f.layout(); p.fill(&g, &theme, items, w, h).unwrap() })
         };
         let mut kept = Panel::new(&g, &theme, place).unwrap();
@@ -614,9 +752,14 @@ mod leaks {
         let mut worst: f32 = 0.;
         for (name, make) in kinds {
             let mut at = vec![];
-            for _ in 0..6 { for n in 0..60 { make(n); settle(control, 15) } settle(control, 800); at.push(memory()) }
-            // The first rounds fill caches.
-            let each = (at[5] - at[2]) as f32 / 180.;
+            for _ in 0..24 { for n in 0..60 { make(n); settle(control, 15) } settle(control, 800); at.push(memory()) }
+            // The first rounds fill caches. After that a round can be 10 MB above or below the next, so only the
+            // trend through all of them tells something: the line with the smallest squares.
+            let late = &at[2..];
+            let (n, mean) = (late.len() as f32, late.iter().sum::<i64>() as f32 / late.len() as f32);
+            let (mut up, mut wide) = (0., 0.);
+            for (i, kb) in late.iter().enumerate() { let x = i as f32 - (n - 1.) / 2.; up += x * (*kb as f32 - mean); wide += x * x }
+            let each = up / wide / 60.;
             println!("{name}: {each:.1} KB each at the end ({at:?} KB)");
             worst = worst.max(each);
         }

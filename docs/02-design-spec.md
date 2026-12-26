@@ -125,16 +125,19 @@ Separate groups, 8 px apart:
 
 ### Control Center
 
-- **One panel at a time**, below whatever opened it: the Control Center from the network, volume or battery item or `Ctrl+Alt+C`, the music card from what's playing, and Today from the clock. The same click, Esc or a click elsewhere closes it.
+- **One panel at a time**, below whatever opened it: the Control Center from the network, volume or battery item or `Ctrl+Alt+C`, the music card from what's playing, and Today from the clock. The same click or a click elsewhere closes it. **Esc** closes what was opened last: a row, then the page, then the panel.
 - **Width:** 360 px for the Control Center and its pages, 372 px for the music card, 388 px for Today.
-- **Switches:** Wi-Fi, Bluetooth, our own dark look, and showing the desktop. A name with an arrow opens more: Windows' list of networks, or our Bluetooth page. Without Wi-Fi hardware, a Network link takes its place.
+- **Switches:** Wi-Fi, Bluetooth, our own dark look, and showing the desktop. A name with an arrow opens its page. Without Wi-Fi hardware, a Network link takes its place.
 - **Sliders:** brightness, on laptop screens only, and volume. The speaker icon mutes. Arrow keys and the wheel move a slider by 2%. The arrow opens the display page in Windows, or our Sound page.
 - **Media:** cover, title, artist, previous, play or pause, and next, when something is playing. The title opens the music card.
 - **Devices in use** that report a battery, at most two.
 - Focus and Night light only open Windows settings.
 - **Sound page:** volume, a slider for each app that plays, and the speakers and headphones. Only Windows can switch those, so choosing another one opens its page.
-- **Bluetooth page:** the switch, and the paired devices with their state and battery.
-- **Back** or Backspace returns from a page.
+- **Wi-Fi and Bluetooth pages:** the switch, a list, and a link to the Windows page. The height never changes while things are found, and nothing found earlier moves, so a click can't hit something else. The list scrolls.
+- **A network:** a saved one connects at once. A new one opens its row for the password, or for Connect if it has none. A connected one opens its row for Disconnect. A wrong password can be corrected, and isn't kept.
+- **A device:** a new one pairs at once, and its row opens if it has a question, such as a number to compare. Paired headphones connect. Other paired devices can only be read, because they connect by themselves. A connected one shows its battery if we know it.
+- **Passwords** are shown as dots, can be made visible, and then copied. Assistive tools are given the dots.
+- **Back**, Backspace or Esc returns from a page to what opened it.
 - **Music card:** a large play button, skip, shuffle, repeat, and the position in the track. Dragging it moves the track when the pointer lets go. A player's missing abilities are greyed out or left out.
 - **Today:** the date, the month with today marked, and below it notifications. Until the user turns them on, one card explains what they do. A sign-in code from the last ten minutes gets a card with a Copy button; the copy stays out of the clipboard history. As many notifications are shown as fit the screen, at most six.
 - **Turning it off** is in Settings, under General. The items of the bar then open the Windows controls.
@@ -171,7 +174,7 @@ While a shortcut is being recorded, our own shortcuts are let go so they can be 
 1. Welcome, with a live dock already visible.
 2. Choose light or dark, an accent, and whether to use our wallpaper. It is off unless chosen.
 3. Choose which pieces to turn on.
-4. "Set the Windows taskbar to auto-hide?" with **Yes** and **Keep it visible**, and a note that exiting restores it.
+4. "Hide the Windows taskbar?" with **Yes** and **Keep it visible**, and a note that exiting restores it.
 5. Choose the launcher shortcut.
 6. Ask whether to start with Windows.
 

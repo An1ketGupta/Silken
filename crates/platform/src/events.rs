@@ -82,6 +82,8 @@ pub enum Event {
     Apps(Vec<App>),
     Found { query: String, files: Vec<Found> },
     Picture { key: String, size: u32, pixels: Vec<u8> },
+    /// The networks or devices around us. Only sent while someone holds a [`crate::nearby::Nearby`].
+    Nearby(crate::radio::Air, shell_core::nearby::Around),
     /// The shop answered.
     Licence(Ask, Reply),
     /// Our notification was chosen.

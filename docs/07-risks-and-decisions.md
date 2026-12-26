@@ -36,7 +36,7 @@
 | 2026-12-24 | Windows 11 only | Consistent visuals and less testing | Agreed |
 | 2026-12-24 | Build everything in milestones; first sale after dock, bar and launcher | Your choice | Replaced by the row below |
 | 2026-12-24 | First sale also includes Control Center and window overview | Muelle already offers a dock, bar and search for free | Agreed |
-| 2026-12-24 | Offer to auto-hide the taskbar, and restore it on exit | Your choice | Agreed |
+| 2026-12-24 | Offer to auto-hide the taskbar, and restore it on exit | Your choice | Agreed. It also stays away from the pointer since 26 December |
 | 2026-12-24 | Inspired by macOS, with its own identity | Safer to sell | Agreed |
 | 2026-12-24 | Core customisation only | Keeps it polished and small | Agreed |
 | 2026-12-24 | Opt-in crash reports, no usage analytics | Your choice | Agreed |
@@ -63,7 +63,7 @@
 | 2026-12-24 | The user picks the web search engine: Google (default), Bing or DuckDuckGo | Windows has no supported way to ask which one the browser uses | Proposed |
 | 2026-12-24 | Settings is an ordinary window, and starting the program again opens it | Works with Alt+Tab and Narrator like any app, and is a way in if the dock and bar are off | Proposed |
 | 2026-12-24 | Pieces only redraw and ask for screen space when something they use changed | Each request freezes all windows for half a second, which would make Settings unpleasant | Proposed |
-| 2026-12-24 | The network, volume and battery items open the Control Center; its arrows and links lead to the Windows pages they used to open | Requirement B4, without losing the way to Windows' own pages | Proposed |
+| 2026-12-24 | The network, volume and battery items open the Control Center; its arrows and links lead to the Windows pages they used to open | Requirement B4, without losing the way to Windows' own pages | Replaced for Wi-Fi and Bluetooth on 26 December |
 | 2026-12-24 | Never show a switch or slider value until Windows confirms it, except for up to 0.7 seconds after the user moves a slider | Windows can report success for a brightness change it then loses | Proposed |
 | 2026-12-24 | Focus opens `ms-settings:quiethours` | It is the documented link; Microsoft lists none for the newer Focus page | Proposed |
 | 2026-12-24 | `Ctrl+Alt+C` opens the Control Center | Matches `Ctrl+Alt+D` and `Ctrl+Alt+B`, and works without the bar | Proposed |
@@ -109,7 +109,7 @@
 | 2026-12-26 | Panels are almost solid, with clear cards, larger titles and less accent colour. The overview keeps the clearer glass | The user found Refract's look far better than ours | Agreed, look waiting for approval |
 | 2026-12-26 | The Control Center's crate holds every card below the bar: its pages, music and Today | They share layout, drawing, keyboard and screen reader support, and only one is open at a time | Proposed |
 | 2026-12-26 | A second timer, once a second, only while the music card is open and something plays | Players report the position rarely, so the time would stand still | Proposed |
-| 2026-12-26 | Don't switch the sound device or list Wi-Fi networks ourselves | The first has no supported way, the second needs access to the location. Both open Windows' own page | Agreed |
+| 2026-12-26 | Don't switch the sound device or list Wi-Fi networks ourselves | The first has no supported way, the second needs access to the location. Both open Windows' own page | Replaced for Wi-Fi on the same day: it is listed after all, and Windows asks for the location |
 | 2026-12-26 | Show a Bluetooth device's battery only if it has the standard service | The other way is an undocumented property | Proposed |
 | 2026-12-26 | Notifications are off until the user turns them on, stay in memory, and are never logged | They are private. The privacy page says so | Agreed |
 | 2026-12-26 | Look for sign-in codes with fixed rules on this PC, and copy them without the clipboard history | Nothing may leave the PC, and a code shouldn't stay behind | Proposed |
@@ -118,5 +118,14 @@
 | 2026-12-26 | Alt with the key above Tab switches windows, and letting go of Alt chooses | You asked for a better Alt+Tab, which Windows keeps for itself. This is the nearest free key. Our window has the keyboard while it is open, so Windows tells it about Alt without a hook | Agreed |
 | 2026-12-26 | Keep our own list of which window was used last | Windows' order starts with windows that always stay on top, so the one before would often be wrong | Proposed |
 | 2026-12-26 | Windows in the overview are cards in the look of the panels, and typing narrows them down | You asked for a better look. It replaces plain pictures with a title below | Agreed, look waiting for approval |
+| 2026-12-26 | While our setting hides the taskbar, an invisible strip of 2 px covers the bottom edge | You want the taskbar to stay away. The strip only keeps the pointer from it: the Windows key still shows it, and nothing is left behind after a crash. Hiding its window by force stays forbidden | Agreed. Passed test-edge.ps1 on 26 December |
+| 2026-12-26 | Wi-Fi networks and Bluetooth devices are listed inside the Control Center | You asked for it. Windows has supported functions for both | Agreed |
+| 2026-12-26 | Use the WLAN functions of Windows, not `Windows.Devices.WiFi` | They tell us which networks are saved and why a connection failed, and a wrong password can be undone | Proposed |
+| 2026-12-26 | Look around only while a list is open, once, on a thread that ends with it | Searching uses the radio, and Windows shows it as use of the location | Proposed |
+| 2026-12-26 | Only headphones and speakers get a connect button | Windows has no supported way to connect other paired devices. They connect by themselves when used | Proposed |
+| 2026-12-26 | Company networks (802.1X), WEP and hidden networks are left to Windows | They need certificates, accounts or typing a name. Rare at home | Proposed |
+| 2026-12-26 | Alt+Tab stays with Windows | It refuses to give that shortcut to an app, and we don't use keyboard hooks | Confirmed by test |
+| 2026-12-26 | One Bluetooth page: the list that can pair and connect, in the new look, with the battery from the other one | Two branches had each built a page. The user asked to combine them | Agreed |
+| 2026-12-26 | Esc closes what was opened last, on every page | One branch closed the panel, the other went back a step. The second loses less by accident | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

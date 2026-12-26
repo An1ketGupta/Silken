@@ -4,6 +4,7 @@
 //! and [`run`] hands events over one at a time, so features never see re-entrancy.
 pub mod access;
 pub mod apps;
+mod bluetooth;
 mod brightness;
 pub mod clipboard;
 pub mod crash;
@@ -14,6 +15,7 @@ pub mod finder;
 pub mod gfx;
 mod icons;
 pub mod http;
+pub mod nearby;
 pub mod notes;
 pub mod notice;
 pub mod paired;
@@ -27,6 +29,7 @@ pub mod status;
 pub mod system;
 pub mod theme;
 pub mod wallpaper;
+mod wifi;
 pub mod window;
 pub mod worker;
 

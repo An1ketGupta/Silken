@@ -120,8 +120,8 @@ impl Facts<'_> {
                 }
                 v.extend(self.pieces());
                 let blocked = self.known.aside && !s.hide_taskbar;
-                let help = if self.known.aside { ASIDE } else { "Exiting puts it back the way it was" };
-                v.push(Item::Switch { label: "Auto-hide the Windows taskbar", help: help.into(), on: s.hide_taskbar, disabled: blocked, act: Act::Taskbar(!s.hide_taskbar) });
+                let help = if self.known.aside { ASIDE } else { "The Windows key still shows it. Exiting puts it back the way it was" };
+                v.push(Item::Switch { label: "Hide the Windows taskbar", help: help.into(), on: s.hide_taskbar, disabled: blocked, act: Act::Taskbar(!s.hide_taskbar) });
                 v.push(self.startup());
                 let mut b = vec![("Startup apps in Windows", Act::StartupApps)];
                 // Windows has no supported way for us to change this.
@@ -233,9 +233,9 @@ impl Facts<'_> {
             1 => vec![Item::Title("Choose your look"), Item::Text("You can change it at any time in Settings.".into()), self.look(), self.accent(), self.wallpaper()],
             2 => { let mut v = vec![Item::Title("What would you like to use?")]; v.extend(self.pieces()); v }
             3 => vec![
-                Item::Title("Set the Windows taskbar to auto-hide?"),
-                Item::Text("It then leaves the screen edge free and slides in when the pointer touches that edge. Exiting puts it back the way it was.".into()),
-                choice("Taskbar", self.set.hide_taskbar, vec![("Yes, auto-hide it", true, Act::Taskbar(true)), ("Keep it visible", false, Act::Taskbar(false))]),
+                Item::Title("Hide the Windows taskbar?"),
+                Item::Text("It is set to auto-hide and no longer slides in at the screen edge. Press the Windows key to see it. Exiting puts it back the way it was.".into()),
+                choice("Taskbar", self.set.hide_taskbar, vec![("Yes, hide it", true, Act::Taskbar(true)), ("Keep it visible", false, Act::Taskbar(false))]),
             ],
             4 => { let mut v = vec![Item::Title("Open the launcher with a shortcut"), Item::Text("Choose the box, then press the keys you want.".into())]; v.extend(self.shortcut()); v }
             _ => vec![Item::Title("Start with Windows?"), self.startup(), Item::Text("That's everything. Settings is in the menu at the left of the top bar, and in the dock's own menu.".into())],

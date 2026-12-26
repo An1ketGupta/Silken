@@ -105,7 +105,7 @@ All of these are "Must" for the release shown.
 |---|---|---|
 | C1 | Control Center: volume, laptop screen brightness, Wi-Fi, Bluetooth and media controls | 1.0 |
 | C2 | Links to the Windows settings page for anything without a supported API, such as night light and focus | 1.0 |
-| C3 | Volume of each app that plays sound, the sound devices, and the paired Bluetooth devices with their battery where Windows reports it | 1.0 |
+| C3 | Volume of each app that plays sound, the sound devices, Wi-Fi networks to join, and Bluetooth devices to pair and connect, with their battery where Windows reports it | 1.0 |
 | C4 | Music card in the colours of the cover: play, skip, move within the track, shuffle and repeat, as far as the player allows | 1.0 |
 | C5 | Month calendar | 1.0 |
 | C6 | Read, open, dismiss and clear notifications, and copy a sign-in code with one click. Off until the user turns it on | 1.0 |
@@ -134,7 +134,6 @@ All of these are "Must" for the release shown.
 | **Windows 10** | Different visuals and double the testing |
 | **Copies of Apple's icons, fonts, wallpapers or names** | Legal risk |
 | **Switching the speakers or headphones in use** | Windows has no supported way for apps. We show them and open its page |
-| **A list of Wi-Fi networks** | Windows only gives it to apps that may read the location. We open its own list |
 | **Managing third-party tray icons** | No supported API. The taskbar still shows them when revealed |
 
 ## Success measures

@@ -6,8 +6,7 @@ use windows::Storage::Streams::DataReader;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::*;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Kind { Audio, Mouse, Keyboard, Phone, Computer, #[default] Other }
+pub use shell_core::nearby::Sort as Kind;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Device { pub name: String, pub kind: Kind, pub connected: bool, pub battery: Option<u8> }
 

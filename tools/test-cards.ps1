@@ -32,7 +32,8 @@ try {
     $v = (Slider 'Position' 'Music').Current.Value; Check 'dragging moves the track' ($v -ge 65 -and $v -le 85) "at $v%"
     Click-On 'Pause' 'Music'; Check 'and it pauses' (Wait-For { Find 'Play' 'Music' }); Click-On 'Play' 'Music'
     Click-On 'Sound, apps*' 'Music'; Check 'the speaker opens the sound page' (Wait-For { Find 'Listen on' 'Sound' }) ((Get-Controls).Window | Select-Object -Unique)
-    [Desk]::Keys(0x1B)
+    [Desk]::Keys(0x1B); Check 'Esc goes back to the music' (Wait-For { Find 'Position' 'Music' })
+    [Desk]::Keys(0x1B); Check 'and then closes it' (Wait-For { -not (Get-Controls | Where-Object Window -eq 'Music') })
   } else { 'SKIPPED music: the silent track did not start' }
 
   [Desk]::Keys(0x11, 0x12, 0x43); [void](Wait-For { Find 'Focus*' $cc }); Shot 'panel'
