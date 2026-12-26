@@ -22,7 +22,7 @@ pub enum Notes {
     On(Vec<Note>),
 }
 
-enum Ask { Watch(bool), Look, Minute, Remove(u32), Clear }
+enum Ask { Watch(bool), Look, Minute, Remove(Vec<u32>) }
 
 #[derive(Clone)]
 pub struct Listener(Sender<Ask>);
@@ -72,8 +72,8 @@ impl Listener {
                     }
                     Ask::Look => {}
                     Ask::Minute => if open.as_ref().is_none_or(|o| o.1.is_some()) { continue },
-                    Ask::Remove(id) => if let Some(o) = &open { let _ = o.0.RemoveNotification(id); },
-                    Ask::Clear => if let Some(o) = &open { let _ = o.0.ClearNotifications(); },
+                    // One that is gone already must not keep the others.
+                    Ask::Remove(ids) => if let Some(o) = &open { for id in ids { let _ = o.0.RemoveNotification(id); } },
                 }
                 let now = match &open {
                     None => Notes::Off,
@@ -99,9 +99,9 @@ impl Listener {
     pub fn look(&self) { let _ = self.0.send(Ask::Look); }
     /// Call once a minute, with the clock.
     pub fn minute(&self) { let _ = self.0.send(Ask::Minute); }
-    /// Also takes it out of Windows' own list.
-    pub fn remove(&self, id: u32) { let _ = self.0.send(Ask::Remove(id)); }
-    pub fn clear(&self) { let _ = self.0.send(Ask::Clear); }
+    /// Also takes them out of Windows' own list. To clear it, name them all: `ClearNotifications` left them there, and would
+    /// also remove one that came in unseen.
+    pub fn remove(&self, ids: Vec<u32>) { let _ = self.0.send(Ask::Remove(ids)); }
 }
 
 #[cfg(test)]
@@ -121,5 +121,42 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         panic!("no answer")
+    }
+    /// Sends three silent notifications and removes them at once, as "Clear all" does. Leaves all others alone.
+    /// cargo test -p platform live_clear -- --ignored --nocapture
+    #[test]
+    #[ignore = "sends notifications"]
+    fn live_clear() {
+        use windows::{Data::Xml::Dom::XmlDocument, UI::Notifications::{ToastNotification, ToastNotificationManager}};
+        // The next list for which this gives something.
+        fn next<T>(want: impl Fn(&[Note]) -> Option<T>) -> T {
+            let t = std::time::Instant::now();
+            while t.elapsed().as_secs() < 5 {
+                while let Some(e) = crate::events::take() { if let Event::Notes(Notes::On(v)) = e && let Some(x) = want(&v) { return x } }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            panic!("no such list")
+        }
+        let name = format!("Shell clear test {}", std::process::id());
+        let ours = |v: &[Note]| v.iter().filter(|n| n.title == name).map(|n| n.id).collect::<Vec<_>>();
+        let from = ToastNotificationManager::CreateToastNotifierWithId(h!("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe")).unwrap();
+        for i in 0..3 {
+            let xml = XmlDocument::new().unwrap();
+            xml.LoadXml(&HSTRING::from(format!("<toast><visual><binding template=\"ToastGeneric\"><text>{name}</text><text>{i}</text></binding></visual><audio silent=\"true\"/></toast>"))).unwrap();
+            let t = ToastNotification::CreateToastNotification(&xml).unwrap();
+            t.SetSuppressPopup(true).unwrap();
+            from.Show(&t).unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let l = Listener::start();
+        l.watch(true);
+        let (mut ids, others) = next(|v| Some((ours(v), v.len())));
+        assert_eq!(ids.len(), 3);
+        // One that doesn't exist comes first.
+        ids.insert(0, u32::MAX);
+        l.remove(ids);
+        let left = next(|v| Some((ours(v).len(), v.len())));
+        println!("{others} before, {} after", left.1);
+        assert_eq!(left, (0, others - 3));
     }
 }
