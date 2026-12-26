@@ -9,7 +9,7 @@ function Check($what, $problem) { if ($problem) { $script:open++; "OPEN $what`: 
 $need = 'site', 'support', 'seller', 'country', 'shop_business', 'shop_product', 'store_identity', 'store_publisher', 'store_link' | Where-Object { -not $Info[$_] }
 Check 'product.toml is filled in' $(if ($need) { "missing $($need -join ', ')" })
 Check 'the real shop is used' $(if ($Info.shop_mode -ne 'live') { "shop_mode is $($Info.shop_mode)" })
-Check 'the name is final' $(if ($Info.name -eq 'Shell Layer') { 'still the working title' })
+Check 'the name is final' $(if ($Info.name_final -ne 'yes') { "$($Info.name) is only for now" })
 Check 'the version suits the Store' $(if ($Info.version.StartsWith('0.')) { "$($Info.version) starts with 0" })
 
 $out = & "$PSScriptRoot\make-licences.ps1" -Check *>&1 | Out-String

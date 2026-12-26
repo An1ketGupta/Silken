@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 1 | Is it acceptable to sell on your website but deliver through the Microsoft Store? | **Yes.** It avoids the cost and warnings of an installer | Start of M6 |
 | 2 | Which country will you sell from? | It decides which payment providers you can use | Before M6 |
-| 3 | Which name? | **Quayside**, if the checks are clear. Tidebar turned out to be in use | Now: the Store listing needs it |
+| 3 | Which final name? | **Skerry**, used for now, if the checks are clear. Tidebar turned out to be in use | Now: the Store listing needs it |
 | 4 | May two people with their own accounts on one PC share a licence? | Not for now. It needs a second activation | Before the first sale |
 
 ## Main risks
@@ -85,8 +85,8 @@
 | 2026-12-25 | Before the first sale, improve the look (M7) and prove the performance (M8). File preview moves from M7 to M12 | Your choice. The app looks flatter and greyer than the approved mockup | Agreed |
 | 2026-12-25 | One theme in 1.0, a choice of themes in 1.1 | Your choice | Agreed |
 | 2026-12-25 | Themes contain only values, never code. This changes "Core customisation only" and the exclusion of full themes | Themes with code are a security and support burden, and can slow drawing down | Proposed |
-| 2026-12-25 | The accent colour is the theme's own unless the user picks another. Replaces the Windows accent as the default | The look is designed around it. The Windows accent is one choice in Settings | Proposed |
-| 2026-12-25 | App icons sit on matching tiles by default, with a switch | Old and new icons otherwise have very different shapes and sizes | Proposed |
+| 2026-12-25 | The accent colour is the theme's own unless the user picks another. Replaces the Windows accent as the default | The look is designed around it. The Windows accent is one choice in Settings | Agreed |
+| 2026-12-25 | App icons sit on matching tiles by default, with a switch | Old and new icons otherwise have very different shapes and sizes | Agreed |
 | 2026-12-25 | Our wallpaper is off unless chosen, and the user's own comes back on exit | We give back whatever we take from the desktop | Proposed |
 | 2026-12-25 | The bar reserves 46 px instead of 40 | Room for its shadow. A maximised window would otherwise cut it off | Proposed |
 | 2026-12-25 | Glass is made by one effect of ours on Windows' blurred backdrop | Stronger colours, and light panels that stay light. It costs about 4% more graphics use, and only while something moves behind it | Confirmed by measurement |
@@ -96,6 +96,8 @@
 | 2026-12-25 | Our pieces sit beside a visible Windows taskbar at any edge | Windows 11 26H2 lets the user move it, and our bar covered it | Confirmed by test |
 | 2026-12-25 | Keep finished dock icons on disk, and fetch new ones one at a time | Windows takes 15 to 130 ms for each. Asked for several at once, it sometimes answered with a blank icon | Confirmed on screen |
 | 2026-12-25 | No efficiency mode for background work | It uses 0.9 s of processor time per start, then nothing | Confirmed by measurement |
+| 2026-12-25 | The look of M7 is approved: the Tide theme in light and dark | Your choice | Agreed |
+| 2026-12-25 | The app is called Skerry for now | You want one real word, and will choose the final name later. It is one line in `product.toml` | Agreed, temporary |
 | 2026-12-26 | The dock marks apps that want attention, and comes out for four seconds if hidden | The hidden taskbar was the only thing that showed it, and it covered our dock | Proposed |
 | 2026-12-26 | Don't change "Show flashing on taskbar apps" ourselves; explain it and link to the Windows page | Without it the taskbar would stay down, but Windows has no supported way for apps to set it | Proposed |
 | 2026-12-26 | The wallpaper's colour is a third choice for the accent, and colours the glass a little. The theme's own stays the default | Asked for with "start all three". It comes from M10 | Agreed |

@@ -2,8 +2,10 @@
 # Everything left empty is something only the seller can fill in. docs/08-launch-guide.md says where each comes from.
 # `tools\check-release.ps1` lists what is still missing. Nothing here is secret.
 
-# A working title until the name is decided (docs/06-business-and-licensing.md#name).
-name = "Shell Layer"
+# A temporary name until the final one is decided (docs/06-business-and-licensing.md#name).
+name = "Skerry"
+# "yes" once the name is chosen for good and the trademark checks are done. Only tools\check-release.ps1 reads it.
+name_final = "no"
 tagline = "A calm, polished desktop for Windows 11"
 price = "$3.99"
 

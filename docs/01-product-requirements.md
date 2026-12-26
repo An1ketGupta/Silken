@@ -1,6 +1,6 @@
 # 1. Product requirements
 
-Working title: **Windows Shell Layer**. It must be renamed before release because "Windows" is Microsoft's trademark. See [name options](06-business-and-licensing.md#name).
+Temporary name: **Skerry**. The final one is chosen before release. The project folder is still called Windows Shell Layer, a name we can't sell under because "Windows" is Microsoft's trademark. See [name options](06-business-and-licensing.md#name).
 
 ## The product
 
