@@ -1,4 +1,4 @@
-use shell_core::{apps::{App, Handle, Window}, search::Found, shortcut::Shortcut};
+use shell_core::{apps::{App, Background, Handle, Window}, search::Found, shortcut::Shortcut};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::sync::{Mutex, atomic::{AtomicIsize, AtomicU32, Ordering}};
@@ -63,6 +63,10 @@ pub enum Event {
     /// Top-level windows changed; ask the worker for a new list.
     WindowsChanged,
     WindowList(Vec<Window>),
+    /// The apps with an icon beside the clock.
+    Background(Vec<Background>),
+    /// Whether an app that was told to quit is gone.
+    Quitted { app: App, gone: bool },
     Wallpaper(crate::wallpaper::Wall),
     /// The main colour of the wallpaper, if it has one.
     WallColour(Option<crate::theme::Rgb>),

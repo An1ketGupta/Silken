@@ -28,7 +28,7 @@ try {
   [Desk]::Glide($mid - 300, 4, $mid + 300, 4, 6); $script:at = @(($mid + 300), 4); Start-Sleep -Milliseconds 400
   Check 'passing over it opens nothing' (-not (Is-Open)); Go @low
 
-  $p = Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\media.ps1`" -Seconds 40" -PassThru; $mine += $p
+  $p = Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\media.ps1`" -Seconds 60" -PassThru; $mine += $p
   Check 'shows what is playing' (Wait-For { Find 'Playing Silent Test*' } 16000) (Notch)
   Check 'and the bar leaves it out' (-not (Find '*Silent Test*' 'Top bar'))
   Shot 'playing'
@@ -36,7 +36,11 @@ try {
   $c = Find 'Pause'; if ($c) { Go $c.X $c.Y; [Desk]::Click($false) }; Check 'a click pauses the track' (Wait-For { Find 'Play' }) (Notch)
   $was = (Find 'Volume*' 'Top bar').Name; $c = Find 'Mute*'
   if ($c) { Go $c.X $c.Y; [Desk]::Click($false); Check 'mute reaches Windows' (Wait-For { (Find 'Volume*' 'Top bar').Name -ne $was }); [Desk]::Click($false); Check 'and the sound is back' (Wait-For { (Find 'Volume*' 'Top bar').Name -eq $was }) "it was '$was'" } else { 'SKIPPED mute: this PC has no sound device' }
-  Go @low; Check 'closes again' (Wait-For { -not (Is-Open) } 1500)
+  Check 'the cover leads to what plays' ([bool](Find 'Go to Silent Test*')) (Notch)
+  Click 'Hide the notch'; Check 'the cross hides it' (Wait-For { Find 'Notch, hidden' } 1500) (Notch)
+  Go @low; Start-Sleep -Milliseconds 700; Shot 'hidden'; Check 'and it stays away' ([bool](Find 'Notch, hidden')) (Notch)
+  Go $mid 0; Check 'the top edge brings it back' (Wait-For { Is-Open } 1500) (Notch)
+  Go @low; Check 'closes again, and stays' (Wait-For { (Find 'P* Silent Test*') -and -not (Is-Open) } 1500) (Notch)
 
   # The focus timer runs beside the other checks, and ends after them.
   Go $mid 4; Click 'Timer'; Check 'has a page for the timer' (Wait-For { Find '25:00 left' }) (Notch)

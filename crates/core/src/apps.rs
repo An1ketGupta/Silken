@@ -19,13 +19,18 @@ impl App {
     pub fn new(name: &str, aumid: Option<&str>, exe: Option<&str>) -> Self {
         Self { key: aumid.or(exe).unwrap_or(name).to_lowercase(), name: name.into(), aumid: aumid.map(Into::into), exe: exe.map(Into::into) }
     }
-    fn is(&self, o: &App) -> bool {
+    /// Whether both are the same app, though one may be known only by its path.
+    pub fn is(&self, o: &App) -> bool {
         self.key == o.key || matches!((&self.exe, &o.exe), (Some(a), Some(b)) if (self.aumid.is_none() || o.aumid.is_none()) && a.eq_ignore_ascii_case(b))
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Window { pub handle: Handle, pub title: String, pub app: App, pub minimized: bool }
+
+/// An app with an icon beside the clock, which may run without a window. Parts of Windows can't be quit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Background { pub app: App, pub quits: bool }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item { pub app: App, pub pinned: bool, pub windows: Vec<Handle> }

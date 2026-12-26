@@ -18,6 +18,8 @@ pub const HIGH: f32 = 38.;
 const IDLE: [f32; 2] = [124., 30.];
 /// Without the bar the notch would lie on other windows, so only a line stays.
 const SLIM: [f32; 2] = [112., 6.];
+/// Sent away, nothing can be seen, and this much of the edge of the screen brings it back.
+const EDGE: f32 = 3.;
 /// The open notch.
 pub const HOME: [f32; 2] = [640., 172.];
 /// The buttons for the pages, at the left of each.
@@ -56,9 +58,13 @@ pub enum Part {
     Focus, FocusReset, Minutes(u8), Shorter, Longer,
     /// The stopwatch.
     Watch, WatchReset,
+    /// What plays, where it plays.
+    Source,
+    /// Sends the notch away while this plays.
+    Hide,
     Seek, Previous, Play, Next, Wifi, Bluetooth, Mute, Dark, Battery, Settings,
 }
-const SINGLE: [Part; 27] = [Part::Clips, Part::Timer, Part::Search, Part::TurnOn, Part::Focus, Part::FocusReset, Part::Shorter, Part::Longer, Part::Watch, Part::WatchReset, Part::Home, Part::Files, Part::All, Part::Clear, Part::Earlier, Part::Later, Part::Open, Part::Seek, Part::Previous, Part::Play, Part::Next, Part::Wifi, Part::Bluetooth, Part::Mute, Part::Dark, Part::Battery, Part::Settings];
+const SINGLE: [Part; 29] = [Part::Clips, Part::Timer, Part::Search, Part::TurnOn, Part::Focus, Part::FocusReset, Part::Shorter, Part::Longer, Part::Watch, Part::WatchReset, Part::Home, Part::Files, Part::All, Part::Clear, Part::Earlier, Part::Later, Part::Open, Part::Seek, Part::Previous, Part::Play, Part::Next, Part::Wifi, Part::Bluetooth, Part::Mute, Part::Dark, Part::Battery, Part::Settings, Part::Source, Part::Hide];
 impl Part {
     /// For assistive tools.
     pub fn id(self) -> u64 { match self { Self::Said(i) => 100 + i as u64, Self::File(i) => 200 + i as u64, Self::Minutes(i) => 500 + i as u64, Self::Clip(i) => 1000 + (i as u64).min(3999), Self::Pin(i) => 5000 + (i as u64).min(3999), _ => SINGLE.iter().position(|p| *p == self).map_or(0, |i| i as u64 + 1) } }
@@ -187,6 +193,12 @@ pub fn closed(g: &Gfx, body: f32, s: &Status, files: usize, time: &Clock, room: 
     (v, w, HIGH)
 }
 
+/// Sent away by the user. `room` and `slim` are as for the closed notch.
+pub fn away(room: f32, slim: bool) -> Page {
+    let w = if slim { SLIM[0] } else { HOME[0].min(room.max(60.)) };
+    (vec![Item { help: "Brings the notch back", ..Item::new(Part::Open, [0., 0., w, EDGE], Look::Area, "Notch, hidden") }], w, EDGE)
+}
+
 const DRAG: &str = "Drag or click";
 fn minutes(n: i64) -> String { format!("{n} minute{}", if n == 1 { "" } else { "s" }) }
 
@@ -225,6 +237,8 @@ pub struct Facts<'a> {
 }
 
 impl Facts<'_> {
+    /// Where the title and the artist are. They lead to what plays, like the cover.
+    pub const WORDS: [f32; 4] = [RAIL + 170., 18., 214., 44.];
     /// Music at the left, and the battery and switches at the right.
     pub fn home(&self) -> Page {
         const X: f32 = 170.;
@@ -236,7 +250,8 @@ impl Facts<'_> {
         let cover = [PAD, PAD, side, side];
         match &s.media {
             Some(m) => {
-                v.push(Item::plain(cover, Look::Cover(m.cover.clone())));
+                let picture = Look::Cover(m.cover.clone());
+                v.push(if m.app.is_empty() { Item::plain(cover, picture) } else { Item { help: "Opens the window or tab that plays it", ..Item::new(Part::Source, cover, picture, format!("Go to {}", named(m))) } });
                 v.push(Item::new(Part::Said(0), [X, 18., WIDE, 24.], text(&m.title, Font::Title, 17., Ink::Strong), named(m)));
                 v.push(Item::plain([X, 42., WIDE, 20.], text(&m.artist, Font::Text, 13., Ink::Quiet)));
                 if let Some(t) = m.time {
@@ -267,9 +282,12 @@ impl Facts<'_> {
         let (x, wide) = (LINE + 20., w - PAD - LINE - 20.);
         if let Some(b) = s.battery {
             let ink = if b.plugged_in { Ink::Accent } else if b.percent <= 20 { Ink::Alert } else { Ink::Strong };
-            v.push(Item { help: "Opens Windows settings", ..Item::new(Part::Battery, [x - 8., 14., 108., 28.], Look::Battery { percent: b.percent, plugged_in: b.plugged_in, ink }, format!("Battery {}%{}", b.percent, if b.plugged_in { ", plugged in" } else { "" })) });
+            v.push(Item { help: "Opens Windows settings", ..Item::new(Part::Battery, [x - 8., 14., 98., 28.], Look::Battery { percent: b.percent, plugged_in: b.plugged_in, ink }, format!("Battery {}%{}", b.percent, if b.plugged_in { ", plugged in" } else { "" })) });
         }
-        v.push(Item::new(Part::Settings, [x + wide - 28., 14., 32., 28.], Look::Icon("\u{E713}", 15., Ink::Quiet), "Settings"));
+        // The cross is in the corner, where windows have theirs.
+        let corner = x + wide - 28.;
+        v.push(Item::new(Part::Settings, [if s.media.is_some() { corner - 32. } else { corner }, 14., 32., 28.], Look::Icon("\u{E713}", 15., Ink::Quiet), "Settings"));
+        if s.media.is_some() { v.push(Item { help: "Hides the notch while this plays. The pointer at the top edge brings it back", ..Item::new(Part::Hide, [corner, 14., 32., 28.], Look::Icon("\u{E711}", 12., Ink::Quiet), "Hide the notch") }) }
 
         let mut tiles = vec![];
         let radio = |part, icon, name, r: Radio| Item { state: State::On(r.on), disabled: r.locked, ..Item::new(part, [0.; 4], Look::Tile { icon, name, on: r.on }, format!("{name}{}", if r.changing { ", changing" } else if r.locked { ", unavailable" } else { "" })) };
@@ -463,7 +481,7 @@ pub mod tests {
 
     pub fn laptop() -> Status {
         let on = Radio { on: true, ..Default::default() };
-        let media = Media { title: "Low Water".into(), artist: "The Tidelines".into(), playing: true, previous: true, next: true, seek: true, time: Some(Time { at: 76_000, length: 214_000, seen: 0, rate: 1000 }), ..Default::default() };
+        let media = Media { title: "Low Water".into(), artist: "The Tidelines".into(), playing: true, previous: true, next: true, seek: true, time: Some(Time { at: 76_000, length: 214_000, seen: 0, rate: 1000 }), app: "Chrome".into(), ..Default::default() };
         Status { battery: Some(Battery { percent: 79, plugged_in: false }), volume: Some(Volume { percent: 38, muted: false }), wifi: Some(on), bluetooth: Some(Radio { on: false, ..on }), media: Some(media), ..Default::default() }
     }
     fn overlap(a: [f32; 4], b: [f32; 4]) -> bool { a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3] }
@@ -520,7 +538,7 @@ pub mod tests {
     fn it_follows_the_keyboard_from_left_to_right() {
         let s = laptop();
         let (v, ..) = Facts { status: &s, held: None, now: 0, dark: true }.home();
-        assert_eq!(v.iter().filter(|i| i.active()).map(|i| i.part).collect::<Vec<_>>(), [Part::Home, Part::Files, Part::Clips, Part::Timer, Part::Seek, Part::Previous, Part::Play, Part::Next, Part::Battery, Part::Settings, Part::Wifi, Part::Bluetooth, Part::Mute, Part::Dark]);
+        assert_eq!(v.iter().filter(|i| i.active()).map(|i| i.part).collect::<Vec<_>>(), [Part::Home, Part::Files, Part::Clips, Part::Timer, Part::Source, Part::Seek, Part::Previous, Part::Play, Part::Next, Part::Battery, Part::Settings, Part::Hide, Part::Wifi, Part::Bluetooth, Part::Mute, Part::Dark]);
     }
     /// Part of a test that has graphics.
     pub fn the_closed_notch_keeps_to_its_room(g: &Gfx) {
@@ -534,6 +552,7 @@ pub mod tests {
             assert_eq!(v.iter().filter(|i| i.active()).count(), 1);
         }
         assert_eq!(closed(g, 13., &s, 3, &None, 1000., true).2, SLIM[1]);
+        assert_eq!([(1000., false), (300., false), (0., true)].map(|(room, slim)| away(room, slim).1), [HOME[0], 300., SLIM[0]]);
         assert_eq!(closed(g, 13., &Status::default(), 3, &None, 1000., false).2, IDLE[1]);
     }
 }

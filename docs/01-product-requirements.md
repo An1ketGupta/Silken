@@ -55,7 +55,8 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | D11 | Show live window previews on hover | Should |
 | D12 | Show which app wants attention, also while the dock hides itself | Should |
 | D13 | At the bottom, move up while a hidden Windows taskbar shows itself, and back afterwards | Should |
-| D14 | While the Windows taskbar is hidden, a button that shows it and hides it again | Should |
+| D14 | While the Windows taskbar is hidden, a button that lists the apps with an icon there, opens and quits them, and shows the taskbar | Should |
+| D15 | Quit an app that stays open behind such an icon from its own menu in the dock, too | Should |
 
 ### Top bar
 
@@ -78,6 +79,7 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | N2 | Say for a moment when the PC charges, the battery is low, or headphones connect | Should |
 | N3 | Take files, show new screenshots, and hand both out again by dragging or copying | Should |
 | N4 | Clipboard history with search and pins, off until the user turns it on, and a focus timer with a stopwatch | Should |
+| N6 | A click on what is playing goes to its window or browser tab. A cross hides the notch while it plays, and the pointer at the top edge brings it back | Should |
 | N5 | Receive files from a phone over Wi-Fi with a QR code | Should |
 | N6 | Show when an AI agent such as Claude Code waits, and answer it | Should |
 
@@ -144,7 +146,7 @@ All of these are "Must" for the release shown.
 | **Windows 10** | Different visuals and double the testing |
 | **Copies of Apple's icons, fonts, wallpapers or names** | Legal risk |
 | **Switching the speakers or headphones in use** | Windows has no supported way for apps. We show them and open its page |
-| **Managing third-party tray icons** | No supported API. The taskbar still shows them when revealed |
+| **The menus of other apps' tray icons** | No supported API. We list the apps and can quit them, but for example a VPN's "Connect" is only in the taskbar, which "Show Windows taskbar" brings up |
 
 ## Success measures
 

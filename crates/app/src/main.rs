@@ -611,12 +611,6 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     dock::Request::Settings(n) => wanted = Some(n),
                     dock::Request::Start(keyboard) => button = Some(keyboard),
                     dock::Request::ShowTaskbar => reveal = true,
-                    dock::Request::Taskbar(back) => if s.screens.first().is_some_and(|m| taskbar::shown(m.rect)) {
-                        s.taskbar_asked = false;
-                        // It only goes when it loses the keyboard, and sometimes it is up without having it.
-                        if native() != Some(Native::Taskbar) { taskbar::reveal(s.control) }
-                        give_to(back, s.control);
-                    } else { reveal = true },
                     dock::Request::OpenSettings => show = true,
                     dock::Request::OpenOverview => all = Some(false),
                 }

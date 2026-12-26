@@ -14,15 +14,15 @@ use platform::gfx::Gfx;
 use platform::shell::{AppBar, Monitor, Moves, Slides, taskbar};
 use platform::window::{Kind, Surface, cancel_timer, timer};
 use platform::worker::{Job, Worker};
-use platform::{Event, Key, Rect, Result, WinId, With, apps};
-use shell_core::apps::{App, Click, Handle, Item, Window, click, items, pin_at};
+use platform::{Event, Key, Rect, Result, WinId, With, apps, background};
+use shell_core::apps::{App, Background, Click, Handle, Item, Window, click, items, pin_at};
 use shell_core::attention::Waiting;
 use shell_core::layout::{Metrics, Rest, Slot, fit_icon, hit, insertion, lift, rest};
-use shell_core::pixels::dress;
+use shell_core::pixels::{Dress, dress};
 use shell_core::settings::{Edge, Hide, Mode, Settings};
 use peek::Peek;
-use std::rc::Rc;
-use ui::menu::From;
+use std::{collections::HashMap, rc::Rc, time::{Duration, Instant}};
+use ui::menu::{From, PICTURE, Picture};
 use ui::{Menu, Outcome, Row, Theme};
 use visuals::{GROWN, Mark, Visuals};
 
@@ -37,11 +37,11 @@ const GLANCE: u32 = 4000;
 const CLIMB: f32 = 72.;
 
 /// What the dock asks the app to do.
-pub enum Request { Settings(Settings), Pins(Vec<App>), OpenSettings, OpenOverview, /** The Start button was used, with the keyboard or not. */ Start(bool), ShowTaskbar, /** Its button was used: show the Windows taskbar, or hide it and give the keyboard to this window. */ Taskbar(Handle), Exit }
+pub enum Request { Settings(Settings), Pins(Vec<App>), OpenSettings, OpenOverview, /** The Start button was used, with the keyboard or not. */ Start(bool), ShowTaskbar, Exit }
 
-/// Stand for the Start and taskbar buttons in `of_slot`, where the others are numbers of items.
+/// Stand for the Start button and the one for background apps in `of_slot`, where the others are numbers of items.
 const START: usize = usize::MAX;
-const TASKBAR: usize = usize::MAX - 1;
+const BACKGROUND: usize = usize::MAX - 1;
 /// What the Start button's menu leads to besides our own settings.
 const TOOLS: [(&str, &str); 7] = [
     ("File Explorer", "explorer.exe"), ("Task Manager", "taskmgr.exe"), ("Windows settings", "ms-settings:"), ("Installed apps", "ms-settings:appsfeatures"),
@@ -61,6 +61,13 @@ enum Act {
     Open(&'static str),
     ShowTaskbar,
     Close(Vec<Handle>),
+    /// Opens the menu of an app in the list of background apps.
+    Behind(Background),
+    Quit(App),
+    /// Asks before ending an app that didn't quit.
+    AskForce(App),
+    Force(App),
+    Nothing,
     Edge(Edge),
     Magnify,
     Hide(Hide),
@@ -68,7 +75,7 @@ enum Act {
     Resize(f32),
     Mode(Mode),
     Taskbar,
-    TaskbarButton,
+    BackgroundButton,
     TopBar,
     Exit,
 }
@@ -87,9 +94,19 @@ pub struct Dock {
     items: Vec<Item>,
     bin: App,
     start: App,
-    taskbar: App,
-    /// The Windows taskbar is hidden, and the user wants a button for it.
-    offers_taskbar: bool,
+    behind: App,
+    /// The Windows taskbar is hidden, and the user wants a button for the apps that have an icon there.
+    offers_background: bool,
+    /// The apps with an icon on the taskbar, when last looked. Looked at whenever the dock is used.
+    background: Vec<Background>,
+    look: Look,
+    /// The slot whose click waits for the list, whether it came from the keyboard, and when.
+    awaited: Option<(usize, bool, Instant)>,
+    /// Their small icons, for the size in use.
+    small: HashMap<String, Picture>,
+    /// Apps that were told to quit and didn't, by key, and whether the user hasn't seen that yet.
+    stayed: Vec<String>,
+    unseen: bool,
     /// The Start panel is open.
     started: bool,
     // These two must go before the window they belong to.
@@ -100,7 +117,7 @@ pub struct Dock {
     v: Visuals,
     m: Metrics,
     slots: Vec<Slot>,
-    /// For each slot, the item it shows. None for separators; `items.len()` is the bin, and [`START`] and [`TASKBAR`] are the buttons.
+    /// For each slot, the item it shows. None for separators; `items.len()` is the bin, and [`START`] and [`BACKGROUND`] are the buttons.
     of_slot: Vec<Option<usize>>,
     rest: Rest,
     /// Last window in front that isn't ours.
@@ -111,6 +128,9 @@ pub struct Dock {
     press: Option<Press>,
     focus: Option<usize>,
     menu: Option<Menu<Act>>,
+    /// Where along the dock the menu is, and whether going back from it leads to the list of background apps.
+    menu_at: f32,
+    inner: bool,
     peek: Option<Peek>,
     /// The pointer is on the previews.
     on_peek: bool,
@@ -129,6 +149,10 @@ pub struct Dock {
     out: Vec<Request>,
 }
 
+/// Whether the list of background apps was brought up to date since the dock came into use.
+#[derive(Clone, Copy, PartialEq)]
+enum Look { Old, Asked, Done }
+
 impl Dock {
     pub fn new(g: Rc<Gfx>, worker: Worker, control: WinId, theme: Theme, set: Settings, monitor: Monitor, pins: Vec<App>) -> Result<Self> {
         let input = Surface::new(Kind::Input, "Dock")?;
@@ -137,8 +161,8 @@ impl Dock {
         let v = Visuals::new(&g, &theme, monitor.scale)?;
         let m = Metrics::new(set.dock.size, GROWN, monitor.scale);
         let mut d = Self {
-            g, worker, control, theme, set, monitor, pins, windows: vec![], items: vec![], bin: apps::recycle_bin(), start: App::new("Start", Some("shell-layer:start"), None), taskbar: App::new("Windows taskbar", Some("shell-layer:taskbar"), None), offers_taskbar: false, started: false, drops, input, access, bar, v, m,
-            slots: vec![], of_slot: vec![], rest: Rest::default(), front: apps::front().map_or(0, |f| f.0), waiting: Waiting::default(), hover: None, press: None, focus: None, menu: None, peek: None, on_peek: false, files: false,
+            g, worker, control, theme, set, monitor, pins, windows: vec![], items: vec![], bin: apps::recycle_bin(), start: App::new("Start", Some("shell-layer:start"), None), behind: App::new("Background apps", Some("shell-layer:background"), None), offers_background: false, background: vec![], look: Look::Old, awaited: None, small: HashMap::new(), stayed: vec![], unseen: false, started: false, drops, input, access, bar, v, m,
+            slots: vec![], of_slot: vec![], rest: Rest::default(), front: apps::front().map_or(0, |f| f.0), waiting: Waiting::default(), hover: None, press: None, focus: None, menu: None, menu_at: 0., inner: false, peek: None, on_peek: false, files: false,
             fullscreen: false, moves: None, covered: false, tucked: false, slides: None, bar_seen: 0, up: 0, out: vec![],
         };
         d.reset()?;
@@ -150,7 +174,8 @@ impl Dock {
     /// Rebuilds everything after a theme, settings or display change that affects the dock.
     pub fn update(&mut self, theme: Theme, set: Settings, monitor: Monitor) -> Result<()> {
         if self.theme == theme && self.set.dock == set.dock && (self.set.start.enabled, self.set.hide_taskbar) == (set.start.enabled, set.hide_taskbar) && self.monitor.same(&monitor) { self.set = set; return Ok(()) }
-        self.menu = None;
+        (self.menu, self.awaited, self.look) = (None, None, Look::Old);
+        self.small.clear();
         self.close_peek();
         (self.theme, self.set, self.monitor) = (theme, set, monitor);
         self.v = Visuals::new(&self.g, &self.theme, monitor.scale)?;
@@ -161,7 +186,7 @@ impl Dock {
     fn reset(&mut self) -> Result<()> {
         self.items = items(&self.pins, &self.windows, &self.items);
         // Elsewhere than at the bottom, Windows can't hide it.
-        self.offers_taskbar = self.set.hide_taskbar && self.set.dock.taskbar && taskbar::at_bottom();
+        self.offers_background = self.set.hide_taskbar && self.set.dock.background && taskbar::at_bottom();
         self.arrange(false)?;
         self.moves = (self.set.dock.hide == Hide::Covered).then(Moves::new);
         self.covered = false;
@@ -218,7 +243,6 @@ impl Dock {
         // Windows takes twice as long to hide its taskbar as to show it. Any faster, and the dock would land on it.
         let time = self.theme.time.travel * if self.up == 0 { 2 } else { 1 };
         self.v.tuck(&self.g, &self.theme, self.tucked, self.up, time, true)?;
-        if self.offers_taskbar { self.marks()? }
         Ok(())
     }
 
@@ -243,7 +267,7 @@ impl Dock {
             of.push(Some(i));
         }
         if !slots.is_empty() { slots.push(Slot::Separator); of.push(None) }
-        if self.offers_taskbar { slots.push(Slot::Icon); of.push(Some(TASKBAR)) }
+        if self.offers_background { slots.push(Slot::Icon); of.push(Some(BACKGROUND)) }
         slots.push(Slot::Icon);
         of.push(Some(self.items.len()));
 
@@ -258,7 +282,7 @@ impl Dock {
         let missing = self.v.arrange(&self.g, &self.theme, &self.m, self.set.dock.edge, self.origin(), &self.rest, &apps, animate && self.theme.animate)?;
         let (how, big) = (self.theme.dress(self.set.dock.tiles), self.icon_px());
         for a in missing {
-            let picture = if a.key == self.start.key { start_picture } else if a.key == self.taskbar.key { taskbar_picture } else { self.worker.send(Job::Dressed(a, big, how)); continue };
+            let picture = if a.key == self.start.key { start_picture } else if a.key == self.behind.key { background_picture } else { self.worker.send(Job::Dressed(a, big, how)); continue };
             let px = dress(&picture(&self.g, self.theme.accent)?, SKETCH as usize, big as usize, &how);
             self.v.set_icon(&self.g, &a.key, big, &px)?;
         }
@@ -268,7 +292,7 @@ impl Dock {
     }
 
     fn icon_px(&self) -> u32 { Visuals::picture_size(&self.m) }
-    fn app(&self, i: usize) -> &App { match i { START => return &self.start, TASKBAR => return &self.taskbar, _ => {} } self.items.get(i).map_or(&self.bin, |x| &x.app) }
+    fn app(&self, i: usize) -> &App { match i { START => return &self.start, BACKGROUND => return &self.behind, _ => {} } self.items.get(i).map_or(&self.bin, |x| &x.app) }
 
     fn place(&self) {
         let (r, s) = (self.monitor.free, self.monitor.scale);
@@ -353,11 +377,10 @@ impl Dock {
             let mark = self.items.get(i).map_or(Mark::None, |x| {
                 if self.waiting.among(&x.windows).is_some() { Mark::Waiting } else if x.windows.contains(&self.front) { Mark::Active } else if x.windows.is_empty() { Mark::None } else { Mark::Running }
             });
-            // The dock is only up while the taskbar is below it.
-            let mark = if i == START && self.started || i == TASKBAR && self.up != 0 { Mark::Active } else { mark };
+            let mark = if i == START && self.started { Mark::Active } else if i == BACKGROUND && self.unseen { Mark::Waiting } else { mark };
             let app = self.app(i).clone();
             self.v.mark(&self.g, &self.theme, &app.key, mark)?;
-            let state = match mark { _ if i == START => "", Mark::Active if i == TASKBAR => ", shown", Mark::Waiting => ", wants attention", Mark::Active => ", active", Mark::Running => ", running", Mark::None => "" };
+            let state = match mark { _ if i == START => "", Mark::Waiting => ", wants attention", Mark::Active => ", active", Mark::Running => ", running", Mark::None => "" };
             let c = self.rest.centers[n];
             controls.push(Control::new(n as u64 + 1, format!("{}{state}", app.name), Role::Button, self.area(c - half, c + half, MARGIN * self.monitor.scale, full)));
         }
@@ -421,13 +444,17 @@ impl Dock {
     pub fn handle(&mut self, e: &Event) -> Result<()> {
         if let Some(m) = &mut self.menu {
             let to_menu = match e {
-                Event::Move { win, .. } | Event::Leave { win } | Event::Down { win, .. } | Event::Up { win, .. } | Event::Key { win, .. } | Event::Deactivated { win } | Event::Access { win, .. } => *win == m.id(),
+                Event::Move { win, .. } | Event::Leave { win } | Event::Down { win, .. } | Event::Up { win, .. } | Event::RightUp { win, .. } | Event::Key { win, .. } | Event::Deactivated { win } | Event::Access { win, .. } => *win == m.id(),
                 _ => false,
             };
             if to_menu {
                 match m.handle(&self.g, e)? {
                     Outcome::Open => return Ok(()),
-                    Outcome::Closed => { return self.close_menu(!matches!(e, Event::Deactivated { .. })) }
+                    Outcome::Closed if self.inner && matches!(e, Event::Key { .. }) => return self.background_menu(self.menu_at, true),
+                    Outcome::Closed => return self.close_menu(!matches!(e, Event::Deactivated { .. })),
+                    // These lead to another menu, which takes the place of this one and keeps the keyboard.
+                    Outcome::Picked(Act::Behind(b)) => return self.behind_menu(b, !matches!(e, Event::Up { .. } | Event::RightUp { .. })),
+                    Outcome::Picked(Act::AskForce(app)) => return self.ask_force(app),
                     Outcome::Picked(a) => { self.close_menu(true)?; return self.act(a) }
                 }
             }
@@ -480,6 +507,13 @@ impl Dock {
             Event::Attention(w) => if self.waiting.ask(w, apps::front().map_or(0, |f| f.0)) { self.notice(w)? },
             Event::Fullscreen { win, .. } if win == me => if self.refresh_fullscreen() { self.show() },
             Event::Icon { ref app, size, ref pixels, dressed: true } if size == self.icon_px() => self.v.set_icon(&self.g, &app.key, size, pixels)?,
+            Event::Icon { ref app, size, ref pixels, dressed: true } if size == self.small_px() && self.background.iter().any(|b| b.app.key == app.key) => {
+                let p: Picture = Rc::new((size, pixels.clone()));
+                if let Some(m) = &mut self.menu { m.set_picture(&self.g, &p, |a| matches!(a, Act::Behind(b) if b.app.key == app.key))? }
+                self.small.insert(app.key.clone(), p);
+            }
+            Event::Background(ref all) => self.background_found(all.clone())?,
+            Event::Quitted { ref app, gone } => self.quitted(app, gone)?,
             Event::Timer(TIMER_HIDE) => if self.hides() && !self.started && self.hover.is_none() && self.press.is_none() && self.menu.is_none() && self.focus.is_none() { self.tuck(true)? },
             Event::Timer(TIMER_PEEK) => self.peek()?,
             Event::DragOver { win, x, y } if win == me => {
@@ -513,11 +547,12 @@ impl Dock {
                 match hit(&self.slots, &self.rest, &self.m, at) { Some(n) => self.app_menu(n, false)?, None => self.dock_menu(at, false)? }
             }
             Event::Hotkey(HOTKEY) => {
+                self.look();
                 self.tuck(false)?;
                 self.input.activate();
                 self.set_focus(Some(0))?;
             }
-            Event::Deactivated { win } if win == me => { self.set_focus(None)?; self.plan_to_tuck() }
+            Event::Deactivated { win } if win == me => { self.look_again(); self.set_focus(None)?; self.plan_to_tuck() }
             Event::Key { win, key, with } if win == me => self.key(key, with)?,
             Event::Access { win, id, focus } if win == me && id > 0 && (id as usize) <= self.slots.len() => {
                 if focus { self.set_focus(Some(id as usize - 1))? } else { self.clicked(id as usize - 1, true)? }
@@ -536,7 +571,40 @@ impl Dock {
         Ok(())
     }
 
+    /// Brings the list of background apps up to date, once each time the dock is used. By the time of a click it is there.
+    fn look(&mut self) {
+        if self.look == Look::Old { self.look = Look::Asked; self.worker.send(Job::ListBackground) }
+    }
+    /// The dock is no longer in use.
+    fn look_again(&mut self) { if self.look == Look::Done { self.look = Look::Old } }
+    fn background_found(&mut self, all: Vec<Background>) -> Result<()> {
+        self.stayed.retain(|k| all.iter().any(|b| b.app.key == *k));
+        if self.stayed.is_empty() && std::mem::take(&mut self.unseen) { self.marks()? }
+        self.background = all;
+        if self.look == Look::Asked { self.look = Look::Done }
+        let (size, how) = (self.small_px(), Dress { tile: None, shadow: 0. });
+        for b in &self.background { if !self.small.contains_key(&b.app.key) { self.worker.send(Job::Dressed(b.app.clone(), size, how)) } }
+        // The dock may have changed since the click, or the user has gone on to something else.
+        let still = |a: &(usize, bool, Instant)| self.menu.is_none() && a.2.elapsed() < Duration::from_secs(2) && self.of_slot.get(a.0) == Some(&Some(BACKGROUND));
+        match self.awaited.take().filter(still) { Some((slot, keyboard, _)) => self.background_menu(self.rest.centers[slot], keyboard), None => Ok(()) }
+    }
+    fn quitted(&mut self, app: &App, gone: bool) -> Result<()> {
+        // So that it leaves the list.
+        self.worker.send(Job::ListBackground);
+        self.stayed.retain(|k| *k != app.key);
+        if gone { return Ok(()) }
+        self.stayed.push(app.key.clone());
+        self.unseen = self.offers_background;
+        self.marks()?;
+        // Nobody waits at the menu, so the dock shows that something is left to decide.
+        let key = if self.offers_background { Some(self.behind.key.clone()) } else { self.items.iter().find(|i| i.app.is(app)).map(|i| i.app.key.clone()) };
+        if let Some(k) = key.filter(|_| self.press.is_none()) { self.v.hop(&self.g, &self.theme, &k, 2)? }
+        if self.tucked && !self.fullscreen { self.tuck(false)?; timer(self.control, TIMER_HIDE, GLANCE) }
+        Ok(())
+    }
+
     fn moved(&mut self, x: i32, y: i32) -> Result<()> {
+        self.look();
         cancel_timer(self.control, TIMER_HIDE);
         self.tuck(false)?;
         let (at, _) = self.split(x, y);
@@ -562,6 +630,7 @@ impl Dock {
 
     fn left(&mut self) -> Result<()> {
         self.give(false)?;
+        self.look_again();
         self.press = None;
         self.v.pointer(&self.g, &self.theme, None)?;
         self.set_hover(None)?;
@@ -611,7 +680,12 @@ impl Dock {
     fn clicked(&mut self, slot: usize, keyboard: bool) -> Result<()> {
         let Some(i) = self.of_slot[slot] else { return Ok(()) };
         if i == START { self.out.push(Request::Start(keyboard)); return Ok(()) }
-        if i == TASKBAR { self.out.push(Request::Taskbar(self.front)); return Ok(()) }
+        if i == BACKGROUND {
+            if self.look == Look::Done { return self.background_menu(self.rest.centers[slot], keyboard) }
+            self.awaited = Some((slot, keyboard, Instant::now()));
+            self.look();
+            return Ok(());
+        }
         let app = self.app(i).clone();
         // Whoever wants attention gets it, without choosing from a list first.
         let todo = self.items.get(i).map_or(Click::Launch, |x| self.waiting.among(&x.windows).map_or_else(|| click(x, self.front), Click::Focus));
@@ -643,9 +717,9 @@ impl Dock {
             rows.extend([Row::Line, Row::new("Dock settings", Act::OpenSettings)]);
             return self.open_menu("Start", self.rest.centers[slot], rows, keyboard);
         }
-        if i == TASKBAR {
-            let rows = vec![Row::new("Show Windows taskbar", Act::ShowTaskbar), Row::new("Taskbar settings in Windows", Act::Open("ms-settings:taskbar")), Row::Line, Row::new("Remove this button", Act::TaskbarButton)];
-            return self.open_menu("Windows taskbar", self.rest.centers[slot], rows, keyboard);
+        if i == BACKGROUND {
+            let rows = vec![Row::new("Show Windows taskbar", Act::ShowTaskbar), Row::new("Taskbar settings in Windows", Act::Open("ms-settings:taskbar")), Row::Line, Row::new("Remove this button", Act::BackgroundButton)];
+            return self.open_menu("Background apps", self.rest.centers[slot], rows, keyboard);
         }
         let app = self.app(i).clone();
         let mut rows = self.window_rows(i);
@@ -661,9 +735,40 @@ impl Dock {
                 if n + 1 < self.pins.len() { rows.push(Row::new(on, Act::Shift(app.clone(), 1))) }
             }
             if !it.windows.is_empty() { rows.push(Row::new(if it.windows.len() > 1 { "Close all windows" } else { "Close" }, Act::Close(it.windows.clone()))) }
+            // Closing its windows leaves it running behind its icon.
+            if let Some(b) = self.background.iter().find(|b| b.quits && b.app.is(&it.app)) { self.quit_rows(&b.app, &mut rows) }
         }
         self.open_menu(&app.name, self.rest.centers[slot], rows, keyboard)
     }
+
+    /// The apps with an icon on the hidden taskbar.
+    fn background_menu(&mut self, at: f32, keyboard: bool) -> Result<()> {
+        if std::mem::take(&mut self.unseen) { self.marks()? }
+        let mut rows: Vec<Row<Act>> = self.background.iter().map(|b| {
+            let label = if self.stayed.contains(&b.app.key) { format!("{} (didn't quit)", b.app.name) } else { b.app.name.clone() };
+            Row::picture(label, self.small.get(&b.app.key).cloned(), Act::Behind(b.clone()))
+        }).collect();
+        if rows.is_empty() { rows.push(Row::new("No background apps", Act::Nothing)) }
+        // Their own menus, such as the one of a VPN, are only there.
+        rows.extend([Row::Line, Row::new("Show Windows taskbar", Act::ShowTaskbar)]);
+        self.open_menu("Background apps", at, rows, keyboard)
+    }
+    fn behind_menu(&mut self, b: Background, keyboard: bool) -> Result<()> {
+        let mut rows = vec![Row::new(format!("Open {}", b.app.name), Act::Launch(b.app.clone()))];
+        if b.quits { self.quit_rows(&b.app, &mut rows) }
+        self.open_menu(&b.app.name, self.menu_at, rows, keyboard)?;
+        self.inner = true;
+        Ok(())
+    }
+    fn quit_rows(&self, app: &App, rows: &mut Vec<Row<Act>>) {
+        rows.push(Row::new(format!("Quit {}", app.name), Act::Quit(app.clone())));
+        if self.stayed.contains(&app.key) { rows.push(Row::new("Force quit...", Act::AskForce(app.clone()))) }
+    }
+    fn ask_force(&mut self, app: App) -> Result<()> {
+        let title = format!("Force quit {}?", app.name);
+        self.open_menu(&title, self.menu_at, vec![Row::new("Cancel", Act::Nothing), Row::new(format!("Force quit {} without saving", app.name), Act::Force(app))], true)
+    }
+    fn small_px(&self) -> u32 { (PICTURE * self.monitor.scale).round() as u32 }
 
     fn dock_menu(&mut self, at: f32, keyboard: bool) -> Result<()> {
         let d = &self.set.dock;
@@ -685,6 +790,7 @@ impl Dock {
     fn open_menu(&mut self, title: &str, at: f32, rows: Vec<Row<Act>>, keyboard: bool) -> Result<()> {
         self.v.label(&self.g, &self.theme, None, "")?;
         self.close_peek();
+        (self.menu_at, self.inner, self.awaited) = (at, false, None);
         let (at, from) = self.beside(at, if keyboard { 0. } else { self.headroom() });
         self.menu = Some(Menu::open(&self.g, &self.theme, self.monitor.scale, title, at, from, self.monitor.free, rows, keyboard)?);
         Ok(())
@@ -720,6 +826,12 @@ impl Dock {
                 return Ok(());
             }
             Act::Close(w) => { w.into_iter().for_each(apps::close); return Ok(()) }
+            Act::Quit(app) => { background::quit(app, false); return Ok(()) }
+            Act::Force(app) => { background::quit(app, true); return Ok(()) }
+            Act::Nothing => return Ok(()),
+            // Handled before the menu closes.
+            Act::Behind(b) => return self.behind_menu(b, true),
+            Act::AskForce(app) => return self.ask_force(app),
             Act::Pin(app) => { let n = self.pins.len(); pin_at(&mut self.pins, app, n); return self.pins_changed() }
             Act::Shift(app, by) => {
                 let Some(n) = self.pins.iter().position(|p| p.key == app.key) else { return Ok(()) };
@@ -740,7 +852,7 @@ impl Dock {
             Act::Resize(by) => s.dock.size += by,
             Act::Mode(m) => s.mode = m,
             Act::Taskbar => s.hide_taskbar ^= true,
-            Act::TaskbarButton => s.dock.taskbar ^= true,
+            Act::BackgroundButton => s.dock.background ^= true,
             Act::TopBar => s.bar.enabled ^= true,
         }
         self.out.push(Request::Settings(s.tidy()));
@@ -789,13 +901,8 @@ fn start_picture(g: &Gfx, c: [f32; 4]) -> Result<Vec<u8>> {
         Ok(())
     })
 }
-/// The taskbar's button: a screen with a bar at the bottom.
-fn taskbar_picture(g: &Gfx, c: [f32; 4]) -> Result<Vec<u8>> {
-    g.pixels(SKETCH, SKETCH, |p| {
-        ui::paint::outline(p, [8., 18., 112., 92.], 20., 11., c)?;
-        p.fill([30., 74., 68., 15.], 7.5, c)
-    })
-}
+/// The button for background apps: an arrow like the one on the taskbar.
+fn background_picture(g: &Gfx, c: [f32; 4]) -> Result<Vec<u8>> { g.pixels(SKETCH, SKETCH, |p| p.line(&[[20., 86.], [64., 42.], [108., 86.]], 14., c)) }
 
 #[cfg(test)]
 mod tests {
@@ -813,7 +920,7 @@ mod tests {
         let mut all = vec![0u8; n * wide * 4];
         for (i, (dark, tiles)) in looks.into_iter().enumerate() {
             let t = Theme::new(&platform::theme::System { dark, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None }, &Settings::default());
-            for (j, picture) in [start_picture, taskbar_picture].into_iter().enumerate() {
+            for (j, picture) in [start_picture, background_picture].into_iter().enumerate() {
                 let px = dress(&picture(&g, t.accent).unwrap(), SKETCH as usize, n, &t.dress(tiles));
                 for y in 0..n { for x in 0..n {
                     let (from, to) = ((y * n + x) * 4, (y * wide + (i * 2 + j) * n + x) * 4);

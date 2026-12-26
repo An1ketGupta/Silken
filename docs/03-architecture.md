@@ -81,6 +81,8 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 | Wallpaper's main colour | `IDesktopWallpaper`, `WM_SETTINGCHANGE` | Reads the picture of the main monitor, small, on the worker thread. 42 ms on the development PC, 2 ms if it is the same file as before |
 | List windows | `EnumWindows`, plus cloaked and owner checks | Rules must filter out hidden and helper windows |
 | Group windows by app | AppUserModelID, then executable path | Packaged apps need special handling |
+| Apps with an icon on the taskbar | `Shell_NotifyIconGetRect`, and the list in `HKCU\Control Panel\NotifyIconSettings` | Windows has no list for other programs. The key holds every program that ever had an icon, for Windows' own page in Settings, and the function tells which icons are there now. The key isn't documented and we only read it; without it the list would stay empty. On build 26300 the two found exactly the icons on the taskbar, in 0.07 s on the worker thread of a debug build. Looked at each time the dock comes into use |
+| Quitting an app | Restart Manager (`RmShutdown`) without force, then `TerminateProcess` if the user confirms | An ordinary close message often only hides such an app. For one that stays, `RmShutdown` waits 30 s and `RmCancelCurrentTask` doesn't shorten that, so it gets a thread of its own and we answer after 6 s |
 | List and launch apps | `shell:AppsFolder`, `IApplicationActivationManager`, `ShellExecuteEx` | Covers desktop and Store apps |
 | Live previews | `DwmRegisterThumbnail` | Drawn above everything else in our window, can't fade, and has nothing for a minimised window, which gets its icon instead |
 | Shortcuts | `RegisterHotKey` | Fails cleanly if already taken |
@@ -90,6 +92,7 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 | Battery | Power setting notifications | Sends change events |
 | Network status | Network List Manager | Sends change events |
 | Now playing | `GlobalSystemMediaTransportControlsSessionManager` | Check the package capability |
+| Going to what plays | The player's `SourceAppUserModelId`, window titles, and UI Automation for the tabs of a browser | Windows names the app, but neither window nor tab, so the title of the track decides. Only after a click, and on a thread of its own. It reads the names of tabs and never looks inside a page. Finding one takes about 0.05 s in Edge, Chrome and Brave. `AutoSetFocus` has to be off, or choosing a tab may wait 2 s for the keyboard |
 | Wi-Fi and Bluetooth switches | `Windows.Devices.Radios` | Sends change events. Needs the `radios` package capability |
 | Headphones that take over the sound | `IMMNotificationClient` | Also works for headphones with a cable. Windows only says it for the output in use |
 | New screenshots | `FindFirstChangeNotification` on the folder for screenshots | Works for Win+PrtScn, and for the Snipping Tool while it saves by itself, as it does by default. Nothing is read from the clipboard |

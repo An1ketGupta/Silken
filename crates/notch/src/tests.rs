@@ -22,6 +22,7 @@ fn page(g: &Gfx, s: &Status, shown: Shown) -> Page {
             for t in ["Text one", "Text two", s.media.as_ref().map_or("None t", |m| &m.title)] { clips.add(t.into(), 0) }
             Copied { clips: &clips, found: &clips.find("t"), first: 0, line: &line, typing: true, on: true, now: 0 }.page()
         }
+        Shown::Away => content::away(600., false),
         Shown::Timer => { let mut t = Times::default(); t.focus.toggle(0); Clocks { times: &t, now: s.media.as_ref().map_or(0, |m| m.title.len() as i64 * 1000) }.page() }
     }
 }
@@ -35,7 +36,7 @@ fn windows_accepts_the_shape_and_words_fit() {
     content::tests::the_closed_notch_keeps_to_its_room(&g);
     for floating in [false, true] {
         let (mut st, l) = stage(&g, &Set { floating, ..Default::default() }, true);
-        for shown in [Shown::Closed, Shown::Home, Shown::Files, Shown::Clips, Shown::Closed, Shown::News, Shown::Files, Shown::Timer, Shown::Home] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
+        for shown in [Shown::Closed, Shown::Home, Shown::Files, Shown::Clips, Shown::Closed, Shown::News, Shown::Files, Shown::Timer, Shown::Home, Shown::Away, Shown::News, Shown::Away, Shown::Home] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
         // Drawing it again leaves the overview and our panels in front.
         let above = Surface::new(Kind::Panel, "Above").unwrap();
         above.raise();
@@ -73,7 +74,7 @@ fn leaks_nothing() {
             // Another track each time, and now and then none.
             if let Some(m) = &mut s.media { m.title = format!("Track {round} {n}") }
             if n % 5 == 0 { s.media = None }
-            for shown in [Shown::Closed, Shown::News, Shown::Home, Shown::Files, Shown::Clips, Shown::Timer] { st.show(&g, &l.theme, &l.set, shown, page(&g, &s, shown)).unwrap(); settle(6) }
+            for shown in [Shown::Closed, Shown::News, Shown::Home, Shown::Files, Shown::Clips, Shown::Timer, Shown::Away] { st.show(&g, &l.theme, &l.set, shown, page(&g, &s, shown)).unwrap(); settle(6) }
             if n % 10 == 0 { st = stage(&g, &Set::default(), true).0 }
         }
         settle(500);

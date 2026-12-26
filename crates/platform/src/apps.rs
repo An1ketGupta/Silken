@@ -85,7 +85,7 @@ pub fn covered(area: Rect) -> bool {
         DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, size_of::<RECT>() as u32).is_ok() && r.left < area.right && r.right > area.left && r.top < area.bottom && r.bottom > area.top
     })
 }
-fn windows() -> Vec<HWND> {
+pub(crate) fn windows() -> Vec<HWND> {
     extern "system" fn each(h: HWND, out: LPARAM) -> BOOL { unsafe { (*(out.0 as *mut Vec<HWND>)).push(h) } true.into() }
     let mut all: Vec<HWND> = vec![];
     unsafe { let _ = EnumWindows(Some(each), LPARAM(&mut all as *mut _ as isize)); }
@@ -97,14 +97,17 @@ pub(crate) fn class(h: HWND) -> String {
     let n = unsafe { GetClassNameW(h, &mut b) } as usize;
     String::from_utf16_lossy(&b[..n])
 }
-fn cloaked(h: HWND) -> bool {
+/// Why Windows doesn't show a window that calls itself visible. 0 if it does.
+fn cloak(h: HWND) -> u32 {
     let mut c = 0u32;
-    unsafe { DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut c as *mut _ as _, 4).is_ok() && c != 0 }
+    if unsafe { DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut c as *mut _ as _, 4) }.is_ok() { c } else { 0 }
 }
 /// The windows Alt+Tab would show.
-fn is_app_window(h: HWND) -> bool {
+fn is_app_window(h: HWND) -> bool { cloak(h) == 0 && like_app_window(h) }
+/// The same, wherever they are.
+fn like_app_window(h: HWND) -> bool {
     unsafe {
-        if !IsWindowVisible(h).as_bool() || cloaked(h) { return false }
+        if !IsWindowVisible(h).as_bool() { return false }
         let ex = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
         if ex.contains(WS_EX_APPWINDOW) { return true }
         let owned = GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid());
@@ -131,8 +134,20 @@ impl Known {
     }
 }
 
+/// A window that the user can be taken to.
+pub(crate) struct Reachable { pub handle: Handle, pub app: App, /** On another virtual desktop. */ pub elsewhere: bool, /** Stays in front of others, like a small video. */ pub on_top: bool }
+/// All of them, on every virtual desktop, the ones in front first.
+pub(crate) fn reachable() -> Vec<Reachable> {
+    windows().into_iter().filter(|h| [0, DWM_CLOAKED_SHELL].contains(&cloak(*h)) && like_app_window(*h) && !is_ours(h.0 as _)).filter_map(|h| {
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(h, Some(&mut pid)); }
+        let ex = WINDOW_EX_STYLE(unsafe { GetWindowLongW(h, GWL_EXSTYLE) } as u32);
+        Some(Reachable { handle: h.0 as _, app: identify(h, pid)?, elsewhere: cloak(h) != 0, on_top: ex.contains(WS_EX_TOPMOST) })
+    }).collect()
+}
+
 /// The program a process runs, and its id if it is a packaged app.
-fn program(pid: u32) -> (Option<String>, Option<String>) {
+pub(crate) fn program(pid: u32) -> (Option<String>, Option<String>) {
     let (mut exe, mut aumid) = (None, None);
     unsafe {
         if let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
@@ -151,6 +166,8 @@ pub(crate) fn program_of(h: HWND) -> String {
     unsafe { GetWindowThreadProcessId(h, Some(&mut pid)); }
     program(pid).0.and_then(|e| e.rsplit('\\').next().map(str::to_lowercase)).unwrap_or_default()
 }
+/// An app that is installed under this id.
+pub(crate) fn by_id(id: &str) -> Option<App> { item(&format!("shell:AppsFolder\\{id}")).and_then(|i| display(&i)).map(|n| App::new(&n, Some(id), None)) }
 /// The app a process belongs to.
 pub(crate) fn of_process(pid: u32) -> Option<App> {
     let (exe, aumid) = program(pid);

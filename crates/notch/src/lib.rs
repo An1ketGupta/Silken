@@ -20,8 +20,8 @@ use platform::shots::Shots;
 use platform::status::{Status, Watch, Who};
 use platform::window::{Keys, Kind, Surface, cancel_timer, timer};
 use platform::worker::{Job, Worker};
-use platform::{Event, Interface, Key, Rect, Result, Value, WinId, apps, system};
-use shape::{CLOSED_ROUND, EAR, Form, Shape};
+use platform::{Event, Interface, Key, Rect, Result, Value, WinId, apps, player, system};
+use shape::{CLOSED_ROUND, EAR, Form, GONE, Shape};
 use shell_core::apps::Handle;
 use shell_core::clips::Clips;
 use shell_core::edit::Line;
@@ -46,6 +46,10 @@ const TIMER_SETTLE: usize = 83;
 const TIMER_WARM: usize = 84;
 /// The focus timer is over, or a time that is shown changes. Runs only while one of them does.
 const TIMER_TIMES: usize = 85;
+/// Nothing has played for a while, so a notch that was sent away comes back.
+const TIMER_BACK: usize = 86;
+/// Between two videos nothing plays for a moment.
+const PAUSE: u32 = 5000;
 pub const HOTKEY: i32 = 8;
 /// A floating notch is this far from the edge, like the bar.
 const MARGIN: f32 = 8.;
@@ -61,10 +65,10 @@ pub enum Request { /** Our own look, dark or light. */ Dark(bool), /** Keep what
 
 /// What the notch is showing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Shown { Closed, News, Home, Files, Clips, Timer }
+enum Shown { Closed, News, Home, Files, Clips, Timer, /** Sent away by the user. */ Away }
 /// The pages, from top to bottom.
 const PAGES: [(Shown, Part); 4] = [(Shown::Home, Part::Home), (Shown::Files, Part::Files), (Shown::Clips, Part::Clips), (Shown::Timer, Part::Timer)];
-impl Shown { fn open(self) -> bool { !matches!(self, Shown::Closed | Shown::News) } }
+impl Shown { fn open(self) -> bool { !matches!(self, Shown::Closed | Shown::News | Shown::Away) } }
 
 /// What the menu of a file or of a copied text does.
 #[derive(Clone, Copy)]
@@ -86,7 +90,7 @@ struct Stage {
     input: Surface,
     monitor: Monitor,
     shape: Shape,
-    layers: [Layer; 6],
+    layers: [Layer; 7],
     shown: Option<Shown>,
     /// Where the page begins inside the input window, in pixels.
     at: (f32, f32),
@@ -112,6 +116,8 @@ pub struct Notch {
     stage: Stage,
     mind: Mind,
     news: Option<News>,
+    /// The app that played when the user sent the notch away. It stays away while that one goes on.
+    quiet: String,
     lit: Option<Part>,
     keyboard: bool,
     pressed: Option<Part>,
@@ -166,7 +172,7 @@ impl Notch {
         let stage = Stage::new(&g, &l)?;
         let shots = l.set.shots.then(Shots::watch).flatten();
         let copies = l.set.clips.then(Copies::watch).flatten();
-        let mut n = Self { g, worker, finder, watch, control, theme: l.theme, set: l.set, dark: l.dark, bar: l.bar, room: f32::MAX, status: None, stage, mind: Mind::default(), news: None, lit: None, keyboard: false, pressed: None, pointer: Pointer::default(), drag: false, held: None, shelf: Shelf::default(), thumbs: Thumbs::new(), tab: Shown::Home, first_file: 0, over: false, grab: None, carrying: false, clips: Clips::default(), found: vec![], first_clip: 0, line: Line::default(), typing: false, selecting: false, times: Times::default(), menu: None, _shots: shots, _copies: copies, back: 0, out: vec![] };
+        let mut n = Self { g, worker, finder, watch, control, theme: l.theme, set: l.set, dark: l.dark, bar: l.bar, room: f32::MAX, status: None, stage, mind: Mind::default(), news: None, quiet: String::new(), lit: None, keyboard: false, pressed: None, pointer: Pointer::default(), drag: false, held: None, shelf: Shelf::default(), thumbs: Thumbs::new(), tab: Shown::Home, first_file: 0, over: false, grab: None, carrying: false, clips: Clips::default(), found: vec![], first_clip: 0, line: Line::default(), typing: false, selecting: false, times: Times::default(), menu: None, _shots: shots, _copies: copies, back: 0, out: vec![] };
         n.show()?;
         n.refresh_fullscreen();
         n.raise();
@@ -224,7 +230,8 @@ impl Notch {
     fn forget(&mut self) {
         self.wait(None);
         if self.mind.is_open() { self.closed() }
-        (self.mind, self.news, self.pointer, self.over, self.grab, self.menu) = (Mind::default(), None, Pointer::default(), false, None, None);
+        self.mind.forget();
+        (self.news, self.pointer, self.over, self.grab, self.menu) = (None, Pointer::default(), false, None, None);
     }
     /// The bar reaches across the whole screen and takes clicks, so the notch has to be in front of it.
     pub fn raise(&self) { if !self.stage.hidden { self.stage.picture.raise(); self.stage.input.raise() } }
@@ -240,13 +247,14 @@ impl Notch {
             (Shown::News, Some(n)) => content::news(&self.g, body, n, self.shelf.all().first().and_then(|e| self.thumbs.get(&e.path)).cloned()),
             (Shown::Clips, _) => Copied { clips: &self.clips, found: &self.found, first: self.first_clip, line: &self.line, typing: self.typing, on: self.set.clips, now: system::now_ms() }.page(),
             (Shown::Timer, _) => Clocks { times: &self.times, now: system::ticks() }.page(),
+            (Shown::Away, _) => content::away(self.room, !self.bar),
             _ => content::closed(&self.g, body, s, self.shelf.len(), &self.times.short(system::ticks()), self.room, !self.bar),
         }
     }
 
     /// Shows the current state. Draws only what changed.
     fn show(&mut self) -> Result<()> {
-        let shown = if self.mind.is_open() { self.tab } else if self.news.is_some() { Shown::News } else { Shown::Closed };
+        let shown = if self.mind.is_open() { self.tab } else if self.news.is_some() { Shown::News } else if self.mind.is_away() { Shown::Away } else { Shown::Closed };
         let page = self.page(shown);
         let (t, set) = (self.theme.clone(), self.set.clone());
         self.stage.show(&self.g, &t, &set, shown, page)?;
@@ -349,10 +357,11 @@ impl Notch {
         if !self.line.is_empty() { self.line.clear(); self.find() }
     }
     /// Closes, and gives the keyboard back if the notch had it.
-    fn leave(&mut self) -> Result<()> {
+    fn leave(&mut self) -> Result<()> { self.leave_by(Mind::close) }
+    fn leave_by(&mut self, how: fn(&mut Mind)) -> Result<()> {
         let back = self.back;
         if self.mind.has_keys() && back != 0 && !apps::minimized(back) { apps::focus(back) }
-        self.think(Mind::close)
+        self.think(how)
     }
     fn wait(&self, ms: Option<u32>) { match ms { Some(ms) => timer(self.control, TIMER_MIND, ms), None => cancel_timer(self.control, TIMER_MIND) } }
     /// Opens or closes for the keyboard.
@@ -376,6 +385,8 @@ impl Notch {
     }
 
     fn say(&mut self, n: News) -> Result<()> {
+        // One that was sent away says only what the user is waiting for.
+        if self.mind.is_away() && !n.asked_for() { return Ok(()) }
         // An open notch already shows it, and nobody sees a hidden one.
         if !(self.set.news || n.asked_for()) || self.mind.is_open() || self.stage.hidden { return Ok(()) }
         timer(self.control, TIMER_NEWS, n.time());
@@ -386,6 +397,13 @@ impl Notch {
         let was = self.status.replace(s.clone());
         // Where the track is now, within what one step of the slider is.
         if !self.drag && let (Some(h), Some(now)) = (self.held, self.track()) && now.abs_diff(h) <= 1 { self.held = None }
+        if self.mind.is_away() {
+            match &s.media {
+                Some(m) if m.app == self.quiet => cancel_timer(self.control, TIMER_BACK),
+                Some(_) => self.mind.back(),
+                None => if was.as_ref().is_some_and(|w| w.media.is_some()) { timer(self.control, TIMER_BACK, PAUSE) }
+            }
+        }
         if let Some(was) = was {
             let charge = |s: &Status| s.battery.map(|b| (b.percent, b.plugged_in));
             if let (Some(a), Some(b)) = (charge(&was), charge(s)) && let Some(n) = power(a, b) { return self.say(n) }
@@ -510,6 +528,7 @@ impl Notch {
             Event::Status(ref s) => return self.learn(s),
             Event::Timer(TIMER_MIND) => return self.think(Mind::due),
             Event::Timer(TIMER_NEWS) => { self.news = None; return self.show() }
+            Event::Timer(TIMER_BACK) => return if self.status.as_ref().is_some_and(|s| s.media.is_some()) { Ok(()) } else { self.think(Mind::back) },
             Event::Timer(TIMER_SECOND) => return self.show(),
             Event::Timer(TIMER_SETTLE) => { if !self.drag { self.held = None } return self.show() }
             Event::Timer(TIMER_WARM) => { self.watch.controls(Who::Notch, true); return Ok(()) }
@@ -698,6 +717,9 @@ impl Notch {
         let (x, y) = ((x as f32 - self.stage.at.0) / s, (y as f32 - self.stage.at.1) / s);
         // A pin lies on its card.
         let hit = self.items().iter().filter(|i| i.active() && i.contains(x, y)).map(|i| i.part).max_by_key(|p| matches!(p, Part::Pin(_)));
+        // The words beside the cover lead to the same place.
+        let [l, t, w, h] = Facts::WORDS;
+        let hit = hit.or_else(|| (x >= l && x < l + w && y >= t && y < t + h).then_some(Part::Source).filter(|p| self.items().iter().any(|i| i.part == *p)));
         // The closed notch is one button, up to the edge of the screen.
         hit.or((!self.stage.shown.is_some_and(Shown::open)).then_some(Part::Open))
     }
@@ -742,6 +764,12 @@ impl Notch {
             Part::All => { files::copy(&self.shelf.paths()); }
             Part::Clear => { self.shelf.clear(); return self.filed() }
             Part::Earlier | Part::Later => { let n = if self.tab == Shown::Clips { CLIPS } else { FIT_MORE } as isize; return self.page_by(if part == Part::Later { n } else { -n }) }
+            Part::Source => {
+                if let Some(m) = &s.media { player::show(&m.app, &m.title) }
+                // Another window gets the keyboard, so nothing is given back.
+                return self.think(Mind::close);
+            }
+            Part::Hide => { self.wait(None); self.quiet = s.media.map(|m| m.app).unwrap_or_default(); return self.leave_by(Mind::hide) }
             Part::Previous | Part::Next => self.watch.skip(part == Part::Next),
             Part::Play => self.watch.toggle_play(),
             Part::Wifi => radio(Air::Wifi, s.wifi),
@@ -775,7 +803,7 @@ impl Notch {
         let ([l, top, w, h], r) = draw::glow(i, self.keyboard, s);
         glow.SetOffset(v3(l, top))?;
         glow.SetSize(v2(w, h))?;
-        glow.SetBrush(&self.g.draw(w, h, |c| if self.keyboard { paint::ring(c, t, [0., 0., w, h], r, s) } else { paint::lit(c, t, [0., 0., w, h], r, self.pressed == Some(i.part), s) })?)
+        glow.SetBrush(&self.g.draw(w, h, |c| if self.keyboard { paint::ring(c, t, [0., 0., w, h], r, s) } else if i.part == Part::Source { draw::leads(c, t, [0., 0., w, h], self.pressed == Some(i.part), s) } else { paint::lit(c, t, [0., 0., w, h], r, self.pressed == Some(i.part), s) })?)
     }
 
     fn tell(&mut self) {
@@ -789,7 +817,7 @@ impl Notch {
         self.stage.access.set("Notch", Role::Toolbar, &c, focus);
     }
 }
-impl Drop for Notch { fn drop(&mut self) { for t in [TIMER_MIND, TIMER_NEWS, TIMER_SECOND, TIMER_SETTLE, TIMER_WARM, TIMER_TIMES] { cancel_timer(self.control, t) } self.watch.controls(Who::Notch, false); self.watch.notch(None) } }
+impl Drop for Notch { fn drop(&mut self) { for t in [TIMER_MIND, TIMER_NEWS, TIMER_SECOND, TIMER_SETTLE, TIMER_WARM, TIMER_TIMES, TIMER_BACK] { cancel_timer(self.control, t) } self.watch.controls(Who::Notch, false); self.watch.notch(None) } }
 
 impl Layer {
     fn new(g: &Gfx) -> Result<Self> {
@@ -847,7 +875,7 @@ impl Stage {
         picture.place(Rect::new(mid - half, r.top, mid + half, r.top + ((MARGIN + HOME[1] + ROOM + SWING) * s).ceil() as i32));
         shape.root.SetOffset(v3(half as f32, 0.))?;
         scene.root.Children()?.InsertAtTop(&shape.root)?;
-        let layers = [Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?];
+        let layers = [Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?];
         Ok(Self { _news: news, access, drops, picture, _scene: scene, input, monitor: l.monitor, shape, layers, shown: None, at: (0., 0.), hidden: true })
     }
 
@@ -858,12 +886,15 @@ impl Stage {
         let open = shown.open();
         let r = if open && !t.contrast { t.radius.panel } else { CLOSED_ROUND };
         let r = if set.floating && !open { high / 2. } else { r.min(high / 2.) };
+        let away = shown == Shown::Away;
         // A thin line lies closer to the edge.
-        let top = if !set.floating { 0. } else if high < 10. { 3. } else { MARGIN };
-        self.shape.go(g, t, Form { w: wide * s, h: high * s, r: r * s, top: top * s })?;
+        let top = if !set.floating || away { 0. } else if high < 10. { 3. } else { MARGIN };
+        // It shrinks into the edge, and past it, so nothing shows up again while it swings.
+        let form = if away { Form { w: GONE[0] * s, h: GONE[1] * s, r: CLOSED_ROUND * s, top: 0. } } else { Form { w: wide * s, h: high * s, r: r * s, top: top * s } };
+        self.shape.go(g, t, form)?;
 
         // Up to the edge of the screen, so throwing the pointer there works.
-        let (r, ear) = (self.monitor.free, if open { 0. } else { EAR });
+        let (r, ear) = (self.monitor.free, if open || away { 0. } else { EAR });
         let mid = (r.left + r.right) / 2;
         let half = ((wide / 2. + ear) * s).round() as i32;
         // This also happens each second for a timer, so it mustn't come in front of the overview.

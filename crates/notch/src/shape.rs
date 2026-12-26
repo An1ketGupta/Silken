@@ -16,6 +16,10 @@ pub struct Form { pub w: f32, pub h: f32, pub r: f32, pub top: f32 }
 pub const EAR: f32 = 9.;
 /// The shadow comes in between these heights. A closed notch lies flat.
 const SHADOW: [f32; 2] = [56., 150.];
+/// The width and height of a notch that was sent away. Below nothing, so it can swing without coming into sight.
+pub const GONE: [f32; 2] = [124., -24.];
+/// The flares and the outline have a size of their own, and fade out below this height.
+const FADE: f32 = 5.;
 
 pub struct Shape {
     /// Its corner is the middle of the top edge.
@@ -64,7 +68,7 @@ impl Shape {
         follow(c, &shadow, "Offset", "Vector3(-Round(p.w / 2) - m, Round(p.top) - m - up, 0)", &o, &[("m", m), ("up", up)])?;
         follow(c, &shadow, "Size", "Vector2(2 * Round(p.w / 2) + 2 * m, Max(Round(p.h), 0) + 2 * m + up)", &o, &[("m", m), ("up", up)])?;
         // In high contrast this is the outline, which is always there.
-        if !t.contrast { follow(c, &shadow, "Opacity", "Clamp((p.h - lo) / (hi - lo), 0, 1)", &o, &[("lo", SHADOW[0] * s), ("hi", SHADOW[1] * s)])? }
+        if !t.contrast { follow(c, &shadow, "Opacity", "Clamp((p.h - lo) / (hi - lo), 0, 1)", &o, &[("lo", SHADOW[0] * s), ("hi", SHADOW[1] * s)])? } else { follow(c, &shadow, "Opacity", "Clamp(p.h / lo, 0, 1)", &o, &[("lo", FADE * s)])? }
 
         let all = root.Children()?;
         all.InsertAtTop(&shadow)?;
@@ -75,6 +79,7 @@ impl Shape {
                 ear.SetSize(v2(n, n))?;
                 ear.SetBrush(&g.image(n as u32, &flare(n as u32, right, t.solid))?)?;
                 follow(c, &ear, "Offset", if right { "Vector3(Round(p.w / 2), 0, 0)" } else { "Vector3(-Round(p.w / 2) - n, 0, 0)" }, &o, &[("n", n)])?;
+                follow(c, &ear, "Opacity", "Clamp(p.h / lo, 0, 1)", &o, &[("lo", FADE * s)])?;
                 all.InsertAtTop(&ear)?;
             }
         }

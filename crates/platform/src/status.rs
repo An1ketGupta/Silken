@@ -45,6 +45,8 @@ pub struct Media {
     pub seek: bool,
     /// None if the player can't do it.
     pub shuffle: Option<bool>, pub repeat: Option<Repeat>,
+    /// What the player calls itself, for [`crate::player::show`].
+    pub app: String,
 }
 
 /// What is on screen, so nothing is watched that nobody sees.
@@ -131,7 +133,7 @@ impl Speaker {
 impl Drop for Speaker { fn drop(&mut self) { unsafe { let _ = self.volume.UnregisterControlChangeNotify(&self.callback); } } }
 
 type Session = GlobalSystemMediaTransportControlsSession;
-struct Player { session: Session, tokens: (i64, i64), /** While the music card is open. */ card: Cell<Option<i64>>, /** Where we sent the track and when, and what the player had said last. Some take seconds to say that they moved. */ sent: Cell<Option<(i64, i64, i64)>>, cover: RefCell<Option<Arc<Cover>>>, /** The cover may have changed, or come later than the title. */ look: RefCell<bool> }
+struct Player { session: Session, app: String, tokens: (i64, i64), /** While the music card is open. */ card: Cell<Option<i64>>, /** Where we sent the track and when, and what the player had said last. Some take seconds to say that they moved. */ sent: Cell<Option<(i64, i64, i64)>>, cover: RefCell<Option<Arc<Cover>>>, /** The cover may have changed, or come later than the title. */ look: RefCell<bool> }
 impl Player {
     fn new(m: &GlobalSystemMediaTransportControlsSessionManager, tx: &Sender<Ask>) -> Result<Self> {
         let session = m.GetCurrentSession()?;
@@ -140,7 +142,8 @@ impl Player {
             session.MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| { let _ = a.send(Ask::Track); Ok(()) }))?,
             session.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| { let _ = b.send(Ask::Track); Ok(()) }))?,
         );
-        Ok(Self { session, tokens, card: Cell::new(None), sent: Cell::new(None), cover: RefCell::default(), look: RefCell::new(true) })
+        let app = session.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default();
+        Ok(Self { session, app, tokens, card: Cell::new(None), sent: Cell::new(None), cover: RefCell::default(), look: RefCell::new(true) })
     }
     /// The card needs the position and a larger cover. Some players report the position several times a second, so otherwise nobody listens.
     fn for_card(&self, on: bool, tx: &Sender<Ask>) {
@@ -195,7 +198,7 @@ impl Player {
         let repeat = can(|c| c.IsRepeatEnabled()).then(|| match info.AutoRepeatMode().and_then(|m| m.Value()) { Ok(MediaPlaybackAutoRepeatMode::List) => Repeat::All, Ok(MediaPlaybackAutoRepeatMode::Track) => Repeat::One, _ => Repeat::Off });
         let playing = state == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
         let paused = state == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Paused;
-        (!title.is_empty() && (playing || paused)).then(|| Media { title, artist: p.Artist().unwrap_or_default().to_string(), playing, previous, next, seek, shuffle, repeat, time: self.time(&info), cover: self.cover(&p) })
+        (!title.is_empty() && (playing || paused)).then(|| Media { title, artist: p.Artist().unwrap_or_default().to_string(), playing, previous, next, seek, shuffle, repeat, time: self.time(&info), cover: self.cover(&p), app: self.app.clone() })
     }
 }
 impl Drop for Player {

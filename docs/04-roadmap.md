@@ -160,6 +160,14 @@ The third run, with the timer, passed 33 of 34 checks. While the timer counted, 
 
 **Open for stage 1:** the short messages about the battery and headphones and the floating shape on a real screen, and a second monitor. `test-bar` and `test-cards` now turn the notch off first and haven't run since.
 
+**Added on 27 December 2026:** a click on what is playing goes to its window or tab, and a cross hides the notch (N6). A test chooses tabs in Edge, Chrome and Brave on a desktop that nobody sees. **Open:** `test-notch`, which now checks the cross, hasn't run since. Going to a player hasn't been tried on the real desktop, nor with Firefox, Spotify or a second virtual desktop.
+
+### After the notch: background apps
+
+Built on 27 December 2026, because apps such as WhatsApp and Tailscale could only be closed from the hidden taskbar. An arrow in the dock lists them (D14), and they can be quit from there or from their menu in the dock (D15).
+
+Unit tests start small programs that quit when asked, only hide, refuse, or hang: the first is gone in 0.05 s, and the others stay until they are ended by force. **Open:** `test-edge`, which now uses the arrow, hasn't run since, and quitting hasn't been tried on real apps.
+
 ### Earlier results
 
 | Measured on the release build | Result | Limit |
@@ -444,7 +452,7 @@ If time runs short, V9, V10, F9, F10 and F11 move to 1.1. The other items stay.
 - More languages
 - Themes that users make and share
 - Desktop widgets
-- Tray icons in the bar, if Windows ever offers a supported way
+- The own menus of tray icons, if Windows ever offers a supported way
 
 ## Who does what
 
