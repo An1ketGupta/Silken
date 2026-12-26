@@ -22,13 +22,24 @@ foreach ($dock in 'left', 'bottom') {
   $script:Shell = Start-Process $Exe "--no-setup --timing --data `"$data`"" -PassThru; [void][Desk]::WaitVisible('Dock picture', 5000); Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000)
   try {
     foreach ($x in $spots) { Check "dock at the ${dock}: the taskbar stays away at $x" (-not (Touch $x)) }
-    [Desk]::Keys(0x11, 0x1B); Know-App $data; Check "dock at the ${dock}: the Start key opens ours" (Wait-For { [Desk]::Front() -eq 'Start' -and [Desk]::FrontPid() -eq $Shell.Id }) ([Desk]::Front())
+    # Windows' own Start would bring the taskbar with it, for a moment.
+    foreach ($n in 1..3) {
+      $px = [Desk]::WinKey(); Know-App $data; Check "dock at the ${dock}: the Windows key opens ours, time $n" ([Desk]::Front() -eq 'Start' -and [Desk]::FrontPid() -eq $Shell.Id) ([Desk]::Front()); Check "dock at the ${dock}: and no taskbar shows" ($px -le 4) "$px pixels"
+      $px = [Desk]::WinKey(); Know-App $data; Check "dock at the ${dock}: pressed again, ours closes without the taskbar" ([Desk]::FrontPid() -ne $Shell.Id -and $px -le 4) "$px pixels, $([Desk]::Front())"
+    }
+    # Combinations stay with Windows. This one opens its emoji panel, and the second press closes it, but never our Start.
+    [Desk]::Keys(0x5B, 0xBE); Start-Sleep -Milliseconds 900; $f = [Desk]::Front(); Check "dock at the ${dock}: a combination doesn't open ours" ($f -ne 'Start') $f; [Desk]::Keys(0x5B, 0xBE); Start-Sleep -Milliseconds 700
+    [Desk]::Keys(0x11, 0x1B); Know-App $data; Check "dock at the ${dock}: Ctrl+Esc opens ours" (Wait-For { [Desk]::Front() -eq 'Start' -and [Desk]::FrontPid() -eq $Shell.Id }) ([Desk]::Front())
     Check "dock at the ${dock}: and the taskbar goes away" (Wait-For { -not (Shown) })
     [Desk]::Keys(0x11, 0x1B); Know-App $data; Check "dock at the ${dock}: pressed again, it closes" (Wait-For { [Desk]::FrontPid() -ne $Shell.Id -and -not (Shown) }); Start-Sleep -Milliseconds 400
     $b = Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -eq 'Start' }; Go $b.X $b.Y; [Desk]::Click($true); Start-Sleep -Milliseconds 400
     $b = Get-Controls | Where-Object { $_.Type -eq 'MenuItem' -and $_.Name -eq 'Show Windows taskbar' }; Go $b.X $b.Y; [Desk]::Click($false); Know-App $data
     Check "dock at the ${dock}: our menu shows it" (Wait-For { Shown })
     Start-Sleep -Milliseconds 800; Check "dock at the ${dock}: and it stays while it is used" (Shown)
+    $find = { Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -like 'Windows taskbar*' } }
+    $b = & $find; Go $b.X $b.Y; [Desk]::Click($false); Know-App $data; Check "dock at the ${dock}: its button hides it" (Wait-For { -not (Shown) }) "in front: $([Desk]::Front())"
+    Start-Sleep -Milliseconds 900; $b = & $find; Go $b.X $b.Y; [Desk]::Click($false); Know-App $data; Check "dock at the ${dock}: and shows it" (Wait-For { Shown })
+    if ($dock -eq 'bottom') { Start-Sleep -Milliseconds 600; [Desk]::Shot(0, 0, $wide, $high, "$Root\scratch\taskbar-button.png"); Check 'the button says so' ((& $find).Name -eq 'Windows taskbar, shown') (& $find).Name }
     # Through the dock, the app from before gets the keyboard again.
     [Desk]::Keys(0x11, 0x12, 0x44); [void](Wait-For { [Desk]::FrontPid() -eq $Shell.Id }); [Desk]::Keys(0x1B); Away
     foreach ($x in $spots[1..2]) { Check "dock at the ${dock}: it stays away after that, too, at $x" (-not (Touch $x)) }

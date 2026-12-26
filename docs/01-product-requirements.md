@@ -55,6 +55,7 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | D11 | Show live window previews on hover | Should |
 | D12 | Show which app wants attention, also while the dock hides itself | Should |
 | D13 | At the bottom, move up while a hidden Windows taskbar shows itself, and back afterwards | Should |
+| D14 | While the Windows taskbar is hidden, a button that shows it and hides it again | Should |
 
 ### Top bar
 

@@ -148,6 +148,8 @@ pub mod taskbar {
             here.then_some((r.bottom - b.top, b.bottom - b.top))
         })
     }
+    /// Whether most of a taskbar at the bottom of `r` is on the screen.
+    pub fn shown(r: Rect) -> bool { at(r).is_some_and(|(now, high)| now * 2 > high) }
     /// Brings the hidden taskbar up, and gives it the keyboard. It hides again once another window is used.
     pub fn reveal(ours: WinId) { if let Ok(h) = unsafe { FindWindowW(w!("Shell_TrayWnd"), None) } { crate::window::to_front(h, HWND(ours as _)); } }
     pub fn set_auto_hide(on: bool) {

@@ -16,6 +16,7 @@ public class Desk{
  [DllImport("user32.dll")]public static extern bool SystemParametersInfoW(uint a,uint b,ref R r,uint c);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,StringBuilder s,int n);
  [DllImport("user32.dll")]public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);
+ [DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h,out R r);
  [DllImport("user32.dll")]public static extern bool IsIconic(IntPtr h);
  [DllImport("shell32.dll")]public static extern IntPtr SHAppBarMessage(uint m,ref D d);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindowW(string c,string t);
@@ -63,6 +64,8 @@ public class Desk{
  // Presses a key while Alt is held. Together they are a shortcut, so no app gets them.
  public static void WithAlt(byte k){Mine();Tap(k);}
  public static void Keys(params byte[] k){Mine();ForUs(k);foreach(var x in k)keybd_event(x,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(30);for(int i=k.Length-1;i>=0;i--)keybd_event(k[i],0,2,IntPtr.Zero);Ours();System.Threading.Thread.Sleep(80);}
+ // Presses the Windows key by itself and lets it go, like a person, and returns the most pixels of the taskbar that were on the screen in the next 700 ms.
+ public static int WinKey(){Mine();Aware();IntPtr t=FindWindowW("Shell_TrayWnd",null);int high=GetSystemMetrics(1),most=0;var s=System.Diagnostics.Stopwatch.StartNew();bool up=false;keybd_event(0x5B,0,0,IntPtr.Zero);try{while(s.ElapsedMilliseconds<700){if(!up&&s.ElapsedMilliseconds>=80){keybd_event(0x5B,0,2,IntPtr.Zero);up=true;Ours();}R r;GetWindowRect(t,out r);most=Math.Max(most,high-r.t);System.Threading.Thread.Sleep(1);}}finally{if(!up){keybd_event(0x5B,0,2,IntPtr.Zero);Ours();}}return most;}
  // Presses keys and returns how many milliseconds later a window of ours is visible, or -1.
  public static long Opens(string t,params byte[] k){Mine();var s=System.Diagnostics.Stopwatch.StartNew();foreach(var x in k)keybd_event(x,0,0,IntPtr.Zero);long at=WaitVisible(t,2000);if(at>=0)at=s.ElapsedMilliseconds;for(int i=k.Length-1;i>=0;i--)keybd_event(k[i],0,2,IntPtr.Zero);Ours();System.Threading.Thread.Sleep(80);return at;}
  public static void Shot(int x,int y,int w,int h,string f){Aware();using(var b=new Bitmap(w,h)){using(var g=Graphics.FromImage(b))g.CopyFromScreen(x,y,0,0,new Size(w,h));b.Save(f);}}

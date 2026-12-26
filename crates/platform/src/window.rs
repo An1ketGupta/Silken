@@ -90,6 +90,7 @@ extern "system" fn control(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         WM_TIMECHANGE => post(Event::ClockChanged),
         WM_ENDSESSION if w.0 != 0 => ON_END.with(|o| if let Some(f) = o.borrow_mut().as_mut() { f() }),
         NOTICE => crate::notice::heard(h, l.0 as u32),
+        WM_TIMER if w.0 == TIMER_WIN => follow_win(h),
         WM_TIMER => { unsafe { let _ = KillTimer(Some(h), w.0); } post(Event::Timer(w.0)) }
         // Without the high bit it is a new title or the dark half of a blink.
         _ if m == SHELL.load(Ordering::Relaxed) => if w.0 as u32 == HSHELL_REDRAW | HSHELL_HIGHBIT { post(Event::Attention(crate::apps::main_window(l.0))) },
@@ -290,6 +291,66 @@ fn press(keys: &[(VIRTUAL_KEY, bool)]) {
     unsafe { SendInput(&all, size_of::<INPUT>() as i32); }
     PRESSED.store(unsafe { windows::Win32::System::SystemInformation::GetTickCount() }, Ordering::Relaxed);
 }
+/// Not assigned to any key, so no app does anything with it.
+const NO_KEY: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
+
+/// Keeps Windows' own Start closed, and sends [`Event::WindowsKey`] when the Windows key was pressed and let go by itself.
+///
+/// Windows lets a program register that key as a shortcut, and tells it as soon as the key goes down. Its own Start still
+/// opens when the key comes up, but not if another key was pressed in between, so we press one that no keyboard has.
+/// Combinations such as Win+E work as before.
+pub struct WinKey(());
+const WIN_KEYS: [(i32, VIRTUAL_KEY); 2] = [(9100, VK_LWIN), (9101, VK_RWIN)];
+const TIMER_WIN: usize = 9100;
+thread_local!(static WIN: Cell<(HWND, VIRTUAL_KEY)> = const { Cell::new((HWND(std::ptr::null_mut()), VK_LWIN)) });
+
+impl WinKey {
+    /// None if another app has the key. `control` is [`Session::id`].
+    pub fn new(control: WinId) -> Option<Self> {
+        WIN.set((HWND(control as _), VK_LWIN));
+        // Dropping it lets go of whatever was registered.
+        let s = Self(());
+        WIN_KEYS.iter().all(|(id, k)| unsafe { RegisterHotKey(None, *id, MOD_WIN | MOD_NOREPEAT, k.0 as u32) }.is_ok()).then_some(s)
+    }
+}
+impl Drop for WinKey {
+    fn drop(&mut self) {
+        for (id, _) in WIN_KEYS { drop_hotkey(id) }
+        cancel_timer(WIN.get().0.0 as _, TIMER_WIN);
+    }
+}
+fn is_down(k: VIRTUAL_KEY) -> bool { unsafe { GetAsyncKeyState(k.0 as i32) < 0 } }
+/// Whether any other key or mouse button is down, or was since the last call. Which one doesn't matter, and isn't kept.
+fn any_other() -> bool {
+    // Every key is asked, because that is what makes Windows forget the earlier presses.
+    (1..255).filter(|k| ![VK_LWIN.0, VK_RWIN.0, NO_KEY.0].contains(k)).filter(|k| unsafe { GetAsyncKeyState(*k as i32) } != 0).count() > 0
+}
+/// Handles the shortcut, if it is one of [`WinKey`]'s.
+pub(crate) fn win_pressed(id: i32) -> bool {
+    let Some((_, key)) = WIN_KEYS.into_iter().find(|k| k.0 == id) else { return false };
+    let (control, _) = WIN.get();
+    WIN.set((control, key));
+    let arrived = || unsafe { GetAsyncKeyState(NO_KEY.0 as i32) } != 0;
+    arrived();
+    // Let go already means that we were too slow, and Windows opens its own.
+    if is_down(key) {
+        press(&[(NO_KEY, false), (NO_KEY, true)]);
+        // Windows drops it without a word while an app that runs as administrator is in front, and opens its own too.
+        if !arrived() { return true }
+        any_other();
+        timer(control.0 as _, TIMER_WIN, 10);
+    }
+    true
+}
+/// Runs only while the key is held, and until another one is pressed. Windows has no message for letting it go.
+fn follow_win(control: HWND) {
+    let other = any_other();
+    if !other && is_down(WIN.get().1) { return }
+    cancel_timer(control.0 as _, TIMER_WIN);
+    // Nothing is in front while the PC is locked, as after Win+L.
+    if !other && !unsafe { GetForegroundWindow() }.is_invalid() { post(Event::WindowsKey) }
+}
+
 /// Closes Windows' Start with Ctrl+Esc, the same as its own key, or Search with Esc. Keys that are still held from a shortcut would change its meaning, so they are let go first.
 pub(crate) fn close_panel(start: bool) {
     let held = [VK_LWIN, VK_RWIN, VK_CONTROL, VK_SHIFT].into_iter().filter(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0).map(|k| (k, true));
@@ -301,16 +362,14 @@ pub(crate) fn close_panel(start: bool) {
 /// Windows allows that to a program whose shortcut was just pressed. So if it refuses, we take a shortcut on a key
 /// that no keyboard has for a moment, and press it. No other app sees that key. While Windows' Start is open, not even that works.
 pub(crate) fn to_front(h: HWND, ours: HWND) -> bool {
-    /// Not assigned to any key.
-    const KEY: u16 = 0xE8;
     const ID: i32 = 9000;
     let there = || unsafe { SetForegroundWindow(h).as_bool() && GetForegroundWindow() == h };
     if there() { return true }
     // The user may still hold a key of the shortcut that opened Windows' own.
     let held = [HOT_KEY_MODIFIERS(0), MOD_WIN, MOD_CONTROL, MOD_ALT, MOD_WIN | MOD_SHIFT];
     unsafe {
-        for (i, m) in held.iter().enumerate() { let _ = RegisterHotKey(Some(ours), ID + i as i32, *m | MOD_NOREPEAT, KEY as u32); }
-        press(&[(VIRTUAL_KEY(KEY), false), (VIRTUAL_KEY(KEY), true)]);
+        for (i, m) in held.iter().enumerate() { let _ = RegisterHotKey(Some(ours), ID + i as i32, *m | MOD_NOREPEAT, NO_KEY.0 as u32); }
+        press(&[(NO_KEY, false), (NO_KEY, true)]);
         // It arrives within a few milliseconds, or not at all.
         let mut m = MSG::default();
         for _ in 0..40 {

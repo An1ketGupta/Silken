@@ -64,7 +64,7 @@ pub struct Settings {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Dock { pub enabled: bool, pub edge: Edge, pub size: f32, pub magnify: bool, #[serde(alias = "auto_hide")] pub hide: Hide, pub previews: bool, /** Every icon on the same rounded tile. */ pub tiles: bool }
+pub struct Dock { pub enabled: bool, pub edge: Edge, pub size: f32, pub magnify: bool, #[serde(alias = "auto_hide")] pub hide: Hide, pub previews: bool, /** Every icon on the same rounded tile. */ pub tiles: bool, /** While the Windows taskbar is hidden, a button that shows it. */ pub taskbar: bool }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -95,7 +95,7 @@ pub const WALL_ACCENT: &str = "wallpaper";
 impl Default for Settings {
     fn default() -> Self { Self { version: VERSION, welcomed: false, hide_taskbar: false, mode: Mode::Auto, accent: None, wallpaper: false, crash_reports: false, dock: Dock::default(), bar: Bar::default(), launcher: Launcher::default(), control_center: ControlCenter::default(), overview: Overview::default(), start: Start::default() } }
 }
-impl Default for Dock { fn default() -> Self { Self { enabled: true, edge: Edge::Bottom, size: 48., magnify: true, hide: Hide::Never, previews: true, tiles: true } } }
+impl Default for Dock { fn default() -> Self { Self { enabled: true, edge: Edge::Bottom, size: 48., magnify: true, hide: Hide::Never, previews: true, tiles: true, taskbar: true } } }
 impl Default for Bar { fn default() -> Self { Self { enabled: true, all_monitors: true, now_playing: true } } }
 impl Default for ControlCenter { fn default() -> Self { Self { enabled: true, notifications: false } } }
 impl ControlCenter { pub fn listens(&self) -> bool { self.enabled && self.notifications } }
@@ -130,7 +130,7 @@ mod tests {
     fn missing_fields_use_defaults() {
         let s: Settings = toml::from_str("[dock]\nedge = \"left\"").unwrap();
         assert_eq!(s.dock.edge, Edge::Left);
-        assert!(s.dock.magnify && s.bar.enabled && s.control_center.enabled && !s.control_center.notifications && s.overview.enabled && s.start.enabled && s.start.files && s.launcher.recent && !s.hide_taskbar && !s.crash_reports);
+        assert!(s.dock.magnify && s.bar.enabled && s.control_center.enabled && !s.control_center.notifications && s.overview.enabled && s.start.enabled && s.start.files && s.launcher.recent && s.dock.taskbar && !s.hide_taskbar && !s.crash_reports);
     }
     #[test]
     fn hiding_reads_old_and_new_words() {

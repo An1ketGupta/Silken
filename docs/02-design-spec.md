@@ -98,6 +98,7 @@ If "Animation effects" is off in Windows, magnification and movement are replace
 
 - **Order:** the Start button, a divider, pinned apps, a divider, running apps that aren't pinned, a divider, then the Recycle Bin.
 - **Start button:** four shapes in the accent colour, one of them round, on the same tile as the apps. It isn't Microsoft's logo. A click opens or closes Start, and the dock stays while it is open. Right-click for tools such as Task Manager, and for "Show Windows taskbar". It can't be moved, only turned off together with Start.
+- **Taskbar button:** a screen with a bar at its bottom, in the accent colour, beside the bin. It is there while the user lets us hide the Windows taskbar. A click shows the taskbar, another hides it, and it is marked while the taskbar is up. Its menu leads to the Windows page for the taskbar and can remove the button, which Settings brings back.
 - **Click:** not running → launch. In the background → focus. Already in front → minimise. Several windows → show the window list.
 - **Too many icons:** shrink to 32 px first, then scroll.
 - **Neighbours:** magnification affects about two icons on each side of the pointer.
@@ -128,7 +129,7 @@ Separate groups, 8 px apart:
 
 ### Start
 
-- **Opens** from the button in the dock, growing out of it. While the user lets us hide the taskbar, the Windows key opens it, too, and Windows Search is replaced by the launcher. The same key or click closes it. Without a dock it opens at the bottom of the screen.
+- **Opens** from the button in the dock, growing out of it. While the user lets us hide the taskbar, the Windows key opens it, too, without Windows' own Start or taskbar showing first, and Windows Search is replaced by the launcher. The same key or click closes it. Without a dock it opens at the bottom of the screen.
 - **Size:** 760 px wide and up to 600 px high. On a low screen it shows fewer files first, then fewer pins.
 - **At the top** a search field. Typing anywhere, or clicking it, goes on in the launcher.
 - **At the left** the pinned apps, five in a row and three rows at once, and below them the last three files that Windows remembers. **At the right** every app by name, below its first letter.

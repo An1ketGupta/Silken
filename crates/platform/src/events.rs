@@ -80,6 +80,8 @@ pub enum Event {
     Startup(crate::startup::Startup),
     /// Answers for the launcher.
     Apps(Vec<App>),
+    /// The Windows key was pressed and let go by itself. Only sent while someone holds a [`crate::window::WinKey`].
+    WindowsKey,
     /// Windows' own Start came up or went away.
     WindowsStart(bool),
     /// Files that Windows notes as opened lately, the latest first.
@@ -133,7 +135,11 @@ pub fn run(mut handle: impl FnMut(Event) -> bool) {
         }
         unsafe {
             if !GetMessageW(&mut m, None, 0, 0).as_bool() { return }
-            if m.hwnd.is_invalid() && m.message == WM_HOTKEY { post(Event::Hotkey(m.wParam.0 as i32)); continue }
+            if m.hwnd.is_invalid() && m.message == WM_HOTKEY {
+                let id = m.wParam.0 as i32;
+                if !crate::window::win_pressed(id) { post(Event::Hotkey(id)) }
+                continue;
+            }
             let _ = TranslateMessage(&m);
             DispatchMessageW(&m);
         }

@@ -21,7 +21,7 @@ use platform::finder::Finder;
 use platform::shell::{Guard, Monitor, Native, StartWatch, Watcher, give_to, here, native, taskbar};
 use platform::notes::{Listener, Notes};
 use platform::status::Watch;
-use platform::window::{above_tab, ask_for_settings, ask_to_quit, drop_hotkey, hotkey, last_pressed, timer};
+use platform::window::{WinKey, above_tab, ask_for_settings, ask_to_quit, drop_hotkey, hotkey, last_pressed, timer};
 use platform::worker::{Job, Worker};
 use platform::{Event, Rect, Result, WinId, clipboard, crash, gfx::Gfx, notice};
 use serde::{Deserialize, Serialize};
@@ -161,6 +161,10 @@ struct Shell<'a> {
     /// None if this Windows can't tell. Its own Start then stays.
     start_watch: Option<StartWatch>,
     instead: Option<Instead>,
+    /// Held while the Windows key opens our Start, so that Windows' own stays closed. None if another app has the key.
+    win_key: Option<WinKey>,
+    /// The user is choosing a shortcut in Settings, which may include the Windows key.
+    recording: bool,
     /// The user asked for the Windows taskbar, and hasn't gone back to an app since.
     taskbar_asked: bool,
     window: Option<settings::Window>,
@@ -336,8 +340,14 @@ impl Shell<'_> {
         let top = if self.bar.is_some() { bar::BELOW } else { 8. };
         match &mut self.start { Some(x) => x.toggle(start::Place { monitor, top, at, from, keyboard }), None => Ok(false) }
     }
-    /// While the taskbar is hidden, the Windows key opens our Start and search instead of Windows' own, and the taskbar
-    /// gives the keyboard back. Windows' own is closed first, and ours opens once that has happened.
+    /// Takes the Windows key while the taskbar is hidden and our Start can answer, or gives it back.
+    fn take_windows_key(&mut self) {
+        let on = self.taskbar_away() && self.start.is_some() && !self.recording;
+        if on != self.win_key.is_some() { self.win_key = if on { WinKey::new(self.control) } else { None } }
+    }
+    /// While the taskbar is hidden, our Start and search open instead of Windows' own, and the taskbar gives the keyboard
+    /// back. The Windows key alone doesn't get here, as [`WinKey`] keeps Start closed. Ctrl+Esc and Win+S do. Windows' own is closed
+    /// first, and ours opens once that has happened.
     /// Windows gives Search the keyboard a moment before it says that it is really Start, so for Search we wait to be `sure`.
     fn replace_windows(&mut self, sure: bool) -> Result<()> {
         let Some(seen) = native() else {
@@ -434,7 +444,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     step("settings read");
     let g = Rc::new(Gfx::new()?);
     step("graphics ready");
-    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, start: None, finder: Finder::start(), start_watch: StartWatch::new().ok(), instead: None, taskbar_asked: false, window: None, dir: dir.into(), problem: String::new(), guard: Guard::default(), safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), note };
+    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, start: None, finder: Finder::start(), start_watch: StartWatch::new().ok(), instead: None, win_key: None, recording: false, taskbar_asked: false, window: None, dir: dir.into(), problem: String::new(), guard: Guard::default(), safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), note };
     s.build()?;
     if s.set.control_center.listens() { s.listen() }
     step("on screen");
@@ -509,7 +519,8 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             _ => {}
         }
         let (mut wanted, mut show, mut search, mut panel, mut all) = (None, false, false, None, None);
-        let (mut button, mut reveal) = (None, false);
+        // The Windows key does the same as the button in the dock.
+        let (mut button, mut reveal) = (matches!(e, Event::WindowsKey).then_some(false), false);
         if matches!(e, Event::Foreground | Event::WindowsStart(_) | Event::Timer(TIMER_SEARCH)) {
             let began = std::time::Instant::now();
             let was = s.start.as_ref().is_some_and(|x| x.is_open());
@@ -571,6 +582,12 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     dock::Request::Settings(n) => wanted = Some(n),
                     dock::Request::Start(keyboard) => button = Some(keyboard),
                     dock::Request::ShowTaskbar => reveal = true,
+                    dock::Request::Taskbar(back) => if s.screens.first().is_some_and(|m| taskbar::shown(m.rect)) {
+                        s.taskbar_asked = false;
+                        // It only goes when it loses the keyboard, and sometimes it is up without having it.
+                        if native() != Some(Native::Taskbar) { taskbar::reveal(s.control) }
+                        give_to(back, s.control);
+                    } else { reveal = true },
                     dock::Request::OpenSettings => show = true,
                     dock::Request::OpenOverview => all = Some(false),
                 }
@@ -630,12 +647,12 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     settings::Request::StartupApps => s.worker.send(Job::Open("ms-settings:startupapps".into())),
                     settings::Request::TaskbarPage => s.worker.send(Job::Open("ms-settings:taskbar".into())),
                     // All of ours are let go, or pressing one would do its job instead of being recorded.
-                    settings::Request::Recording(true) => release_shortcuts(),
-                    settings::Request::Recording(false) => { if !s.safe { s.fixed_shortcuts(); } s.take_shortcut(None) }
+                    settings::Request::Recording(true) => { release_shortcuts(); (s.recording, s.win_key) = (true, None) }
+                    settings::Request::Recording(false) => { s.recording = false; if !s.safe { s.fixed_shortcuts(); } s.take_shortcut(None); s.take_windows_key() }
                     settings::Request::Forget => match &mut s.launcher { Some(l) => l.forget(), None => s.save("history.toml", &History::default()) },
                     settings::Request::Welcomed => { s.set.welcomed = true; s.save("settings.toml", &s.set) }
                     // In safe mode there would be nothing left on screen to reach us by.
-                    settings::Request::Close => { if s.safe { return false } s.window = None }
+                    settings::Request::Close => { if s.safe { return false } (s.window, s.recording) = (None, false) }
                     settings::Request::Normal => {
                         s.safe = false;
                         // From here on, crashes count afresh.
@@ -684,7 +701,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             if old.crash_reports && !s.set.crash_reports { for f in [CRASHED, LAST_CRASH] { let _ = std::fs::remove_file(dir.join(f)); } }
         }
         if rebuild { step("rebuilding"); let r = s.build(); s.check("rebuild", r); step("rebuilt") }
-        if rebuild || matches!(e, Event::Foreground | Event::Fullscreen { .. } | Event::WindowList(_) | Event::Timer(TIMER_RESERVE | TIMER_REBUILD)) { s.guard() }
+        if rebuild || matches!(e, Event::Foreground | Event::Fullscreen { .. } | Event::WindowList(_) | Event::Timer(TIMER_RESERVE | TIMER_REBUILD)) { s.guard(); s.take_windows_key() }
         if matches!(e, Event::Foreground | Event::WindowList(_) | Event::Timer(TIMER_EDGE)) { s.guard.raise() }
         // For about half a second after space was reserved, Windows puts the taskbar in front again and again, and tells nobody.
         if s.taskbar_away() && (rebuild || matches!(e, Event::Foreground | Event::Timer(TIMER_RESERVE | TIMER_REBUILD))) { timer(s.control, TIMER_EDGE, 1000) }

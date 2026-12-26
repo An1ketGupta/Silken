@@ -37,10 +37,11 @@ const GLANCE: u32 = 4000;
 const CLIMB: f32 = 72.;
 
 /// What the dock asks the app to do.
-pub enum Request { Settings(Settings), Pins(Vec<App>), OpenSettings, OpenOverview, /** The Start button was used, with the keyboard or not. */ Start(bool), ShowTaskbar, Exit }
+pub enum Request { Settings(Settings), Pins(Vec<App>), OpenSettings, OpenOverview, /** The Start button was used, with the keyboard or not. */ Start(bool), ShowTaskbar, /** Its button was used: show the Windows taskbar, or hide it and give the keyboard to this window. */ Taskbar(Handle), Exit }
 
-/// Stands for the Start button in `of_slot`, where the others are numbers of items.
+/// Stand for the Start and taskbar buttons in `of_slot`, where the others are numbers of items.
 const START: usize = usize::MAX;
+const TASKBAR: usize = usize::MAX - 1;
 /// What the Start button's menu leads to besides our own settings.
 const TOOLS: [(&str, &str); 7] = [
     ("File Explorer", "explorer.exe"), ("Task Manager", "taskmgr.exe"), ("Windows settings", "ms-settings:"), ("Installed apps", "ms-settings:appsfeatures"),
@@ -67,6 +68,7 @@ enum Act {
     Resize(f32),
     Mode(Mode),
     Taskbar,
+    TaskbarButton,
     TopBar,
     Exit,
 }
@@ -85,6 +87,9 @@ pub struct Dock {
     items: Vec<Item>,
     bin: App,
     start: App,
+    taskbar: App,
+    /// The Windows taskbar is hidden, and the user wants a button for it.
+    offers_taskbar: bool,
     /// The Start panel is open.
     started: bool,
     // These two must go before the window they belong to.
@@ -95,7 +100,7 @@ pub struct Dock {
     v: Visuals,
     m: Metrics,
     slots: Vec<Slot>,
-    /// For each slot, the item it shows. None for separators; `items.len()` is the bin, and [`START`] the Start button.
+    /// For each slot, the item it shows. None for separators; `items.len()` is the bin, and [`START`] and [`TASKBAR`] are the buttons.
     of_slot: Vec<Option<usize>>,
     rest: Rest,
     /// Last window in front that isn't ours.
@@ -132,7 +137,7 @@ impl Dock {
         let v = Visuals::new(&g, &theme, monitor.scale)?;
         let m = Metrics::new(set.dock.size, GROWN, monitor.scale);
         let mut d = Self {
-            g, worker, control, theme, set, monitor, pins, windows: vec![], items: vec![], bin: apps::recycle_bin(), start: App::new("Start", Some("shell-layer:start"), None), started: false, drops, input, access, bar, v, m,
+            g, worker, control, theme, set, monitor, pins, windows: vec![], items: vec![], bin: apps::recycle_bin(), start: App::new("Start", Some("shell-layer:start"), None), taskbar: App::new("Windows taskbar", Some("shell-layer:taskbar"), None), offers_taskbar: false, started: false, drops, input, access, bar, v, m,
             slots: vec![], of_slot: vec![], rest: Rest::default(), front: apps::front().map_or(0, |f| f.0), waiting: Waiting::default(), hover: None, press: None, focus: None, menu: None, peek: None, on_peek: false, files: false,
             fullscreen: false, moves: None, covered: false, tucked: false, slides: None, bar_seen: 0, up: 0, out: vec![],
         };
@@ -144,7 +149,7 @@ impl Dock {
 
     /// Rebuilds everything after a theme, settings or display change that affects the dock.
     pub fn update(&mut self, theme: Theme, set: Settings, monitor: Monitor) -> Result<()> {
-        if self.theme == theme && self.set.dock == set.dock && self.set.start.enabled == set.start.enabled && self.monitor.same(&monitor) { self.set = set; return Ok(()) }
+        if self.theme == theme && self.set.dock == set.dock && (self.set.start.enabled, self.set.hide_taskbar) == (set.start.enabled, set.hide_taskbar) && self.monitor.same(&monitor) { self.set = set; return Ok(()) }
         self.menu = None;
         self.close_peek();
         (self.theme, self.set, self.monitor) = (theme, set, monitor);
@@ -155,6 +160,8 @@ impl Dock {
 
     fn reset(&mut self) -> Result<()> {
         self.items = items(&self.pins, &self.windows, &self.items);
+        // Elsewhere than at the bottom, Windows can't hide it.
+        self.offers_taskbar = self.set.hide_taskbar && self.set.dock.taskbar && taskbar::at_bottom();
         self.arrange(false)?;
         self.moves = (self.set.dock.hide == Hide::Covered).then(Moves::new);
         self.covered = false;
@@ -210,7 +217,9 @@ impl Dock {
         self.place();
         // Windows takes twice as long to hide its taskbar as to show it. Any faster, and the dock would land on it.
         let time = self.theme.time.travel * if self.up == 0 { 2 } else { 1 };
-        self.v.tuck(&self.g, &self.theme, self.tucked, self.up, time, true)
+        self.v.tuck(&self.g, &self.theme, self.tucked, self.up, time, true)?;
+        if self.offers_taskbar { self.marks()? }
+        Ok(())
     }
 
     fn vertical(&self) -> bool { self.set.dock.edge != Edge::Bottom }
@@ -234,6 +243,7 @@ impl Dock {
             of.push(Some(i));
         }
         if !slots.is_empty() { slots.push(Slot::Separator); of.push(None) }
+        if self.offers_taskbar { slots.push(Slot::Icon); of.push(Some(TASKBAR)) }
         slots.push(Slot::Icon);
         of.push(Some(self.items.len()));
 
@@ -248,8 +258,8 @@ impl Dock {
         let missing = self.v.arrange(&self.g, &self.theme, &self.m, self.set.dock.edge, self.origin(), &self.rest, &apps, animate && self.theme.animate)?;
         let (how, big) = (self.theme.dress(self.set.dock.tiles), self.icon_px());
         for a in missing {
-            if a.key != self.start.key { self.worker.send(Job::Dressed(a, big, how)); continue }
-            let px = dress(&start_picture(&self.g, self.theme.accent)?, SKETCH as usize, big as usize, &how);
+            let picture = if a.key == self.start.key { start_picture } else if a.key == self.taskbar.key { taskbar_picture } else { self.worker.send(Job::Dressed(a, big, how)); continue };
+            let px = dress(&picture(&self.g, self.theme.accent)?, SKETCH as usize, big as usize, &how);
             self.v.set_icon(&self.g, &a.key, big, &px)?;
         }
         self.marks()?;
@@ -258,7 +268,7 @@ impl Dock {
     }
 
     fn icon_px(&self) -> u32 { Visuals::picture_size(&self.m) }
-    fn app(&self, i: usize) -> &App { if i == START { return &self.start } self.items.get(i).map_or(&self.bin, |x| &x.app) }
+    fn app(&self, i: usize) -> &App { match i { START => return &self.start, TASKBAR => return &self.taskbar, _ => {} } self.items.get(i).map_or(&self.bin, |x| &x.app) }
 
     fn place(&self) {
         let (r, s) = (self.monitor.free, self.monitor.scale);
@@ -343,10 +353,11 @@ impl Dock {
             let mark = self.items.get(i).map_or(Mark::None, |x| {
                 if self.waiting.among(&x.windows).is_some() { Mark::Waiting } else if x.windows.contains(&self.front) { Mark::Active } else if x.windows.is_empty() { Mark::None } else { Mark::Running }
             });
-            let mark = if i == START && self.started { Mark::Active } else { mark };
+            // The dock is only up while the taskbar is below it.
+            let mark = if i == START && self.started || i == TASKBAR && self.up != 0 { Mark::Active } else { mark };
             let app = self.app(i).clone();
             self.v.mark(&self.g, &self.theme, &app.key, mark)?;
-            let state = match mark { _ if i == START => "", Mark::Waiting => ", wants attention", Mark::Active => ", active", Mark::Running => ", running", Mark::None => "" };
+            let state = match mark { _ if i == START => "", Mark::Active if i == TASKBAR => ", shown", Mark::Waiting => ", wants attention", Mark::Active => ", active", Mark::Running => ", running", Mark::None => "" };
             let c = self.rest.centers[n];
             controls.push(Control::new(n as u64 + 1, format!("{}{state}", app.name), Role::Button, self.area(c - half, c + half, MARGIN * self.monitor.scale, full)));
         }
@@ -530,7 +541,7 @@ impl Dock {
         self.tuck(false)?;
         let (at, _) = self.split(x, y);
         if let Some(p) = &mut self.press {
-            // The Start button and the bin stay where they are.
+            // The buttons and the bin stay where they are.
             let fixed = self.of_slot[p.index].is_none_or(|i| i >= self.items.len());
             if !p.dragging && !fixed && (at - p.at).abs() > 6. * self.monitor.scale { p.dragging = true; self.v.pointer(&self.g, &self.theme, None)?; self.hover = None; self.v.label(&self.g, &self.theme, None, "")? }
         }
@@ -600,6 +611,7 @@ impl Dock {
     fn clicked(&mut self, slot: usize, keyboard: bool) -> Result<()> {
         let Some(i) = self.of_slot[slot] else { return Ok(()) };
         if i == START { self.out.push(Request::Start(keyboard)); return Ok(()) }
+        if i == TASKBAR { self.out.push(Request::Taskbar(self.front)); return Ok(()) }
         let app = self.app(i).clone();
         // Whoever wants attention gets it, without choosing from a list first.
         let todo = self.items.get(i).map_or(Click::Launch, |x| self.waiting.among(&x.windows).map_or_else(|| click(x, self.front), Click::Focus));
@@ -630,6 +642,10 @@ impl Dock {
             if self.set.hide_taskbar { rows.extend([Row::Line, Row::new("Show Windows taskbar", Act::ShowTaskbar)]) }
             rows.extend([Row::Line, Row::new("Dock settings", Act::OpenSettings)]);
             return self.open_menu("Start", self.rest.centers[slot], rows, keyboard);
+        }
+        if i == TASKBAR {
+            let rows = vec![Row::new("Show Windows taskbar", Act::ShowTaskbar), Row::new("Taskbar settings in Windows", Act::Open("ms-settings:taskbar")), Row::Line, Row::new("Remove this button", Act::TaskbarButton)];
+            return self.open_menu("Windows taskbar", self.rest.centers[slot], rows, keyboard);
         }
         let app = self.app(i).clone();
         let mut rows = self.window_rows(i);
@@ -724,6 +740,7 @@ impl Dock {
             Act::Resize(by) => s.dock.size += by,
             Act::Mode(m) => s.mode = m,
             Act::Taskbar => s.hide_taskbar ^= true,
+            Act::TaskbarButton => s.dock.taskbar ^= true,
             Act::TopBar => s.bar.enabled ^= true,
         }
         self.out.push(Request::Settings(s.tidy()));
@@ -772,11 +789,18 @@ fn start_picture(g: &Gfx, c: [f32; 4]) -> Result<Vec<u8>> {
         Ok(())
     })
 }
+/// The taskbar's button: a screen with a bar at the bottom.
+fn taskbar_picture(g: &Gfx, c: [f32; 4]) -> Result<Vec<u8>> {
+    g.pixels(SKETCH, SKETCH, |p| {
+        ui::paint::outline(p, [8., 18., 112., 92.], 20., 11., c)?;
+        p.fill([30., 74., 68., 15.], 7.5, c)
+    })
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Draws the Start button into `target/pictures`, without a window: cargo test -p dock pictures -- --ignored
+    /// Draws the two buttons into `target/pictures`, without a window: cargo test -p dock pictures -- --ignored
     #[test]
     #[ignore = "makes pictures to look at"]
     fn pictures() {
@@ -785,20 +809,23 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
         std::fs::create_dir_all(&dir).unwrap();
         let (n, looks) = (160, [(true, true), (true, false), (false, true), (false, false)]);
-        let mut all = vec![0u8; n * n * 4 * looks.len()];
+        let wide = n * looks.len() * 2;
+        let mut all = vec![0u8; n * wide * 4];
         for (i, (dark, tiles)) in looks.into_iter().enumerate() {
             let t = Theme::new(&platform::theme::System { dark, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None }, &Settings::default());
-            let px = dress(&start_picture(&g, t.accent).unwrap(), SKETCH as usize, n, &t.dress(tiles));
-            for y in 0..n { for x in 0..n {
-                let (from, to) = ((y * n + x) * 4, (y * n * looks.len() + i * n + x) * 4);
-                let rest = 1. - px[from + 3] as f32 / 255.;
-                for k in 0..3 { all[to + k] = (px[from + k] as f32 + t.solid[2 - k] * 255. * rest).min(255.) as u8 }
-                all[to + 3] = 255;
-            } }
+            for (j, picture) in [start_picture, taskbar_picture].into_iter().enumerate() {
+                let px = dress(&picture(&g, t.accent).unwrap(), SKETCH as usize, n, &t.dress(tiles));
+                for y in 0..n { for x in 0..n {
+                    let (from, to) = ((y * n + x) * 4, (y * wide + (i * 2 + j) * n + x) * 4);
+                    let rest = 1. - px[from + 3] as f32 / 255.;
+                    for k in 0..3 { all[to + k] = (px[from + k] as f32 + t.solid[2 - k] * 255. * rest).min(255.) as u8 }
+                    all[to + 3] = 255;
+                } }
+            }
         }
         let mut f = b"BM".to_vec();
-        for v in [54 + all.len() as u32, 0, 54, 40, (n * looks.len()) as u32, (n as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend(v.to_le_bytes()) }
+        for v in [54 + all.len() as u32, 0, 54, 40, wide as u32, (n as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend(v.to_le_bytes()) }
         f.extend(all);
-        std::fs::write(dir.join("start-button.bmp"), f).unwrap();
+        std::fs::write(dir.join("dock-buttons.bmp"), f).unwrap();
     }
 }

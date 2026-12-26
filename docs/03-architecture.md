@@ -117,7 +117,16 @@ An auto-hidden taskbar appears when the pointer touches its screen edge, so it c
 
 ### Our Start instead of Windows' own
 
-There is no supported way to take the Windows key, and we don't use keyboard hooks. So Windows opens its own Start first, and we answer. Only while the user lets us hide the taskbar:
+Only while the user lets us hide the taskbar. We don't use keyboard hooks.
+
+**The Windows key by itself** never opens Windows' Start, so the taskbar doesn't come up with it either (`window::WinKey`):
+
+- `RegisterHotKey` accepts the Windows key itself as a key, with `MOD_WIN`. The message comes as soon as the key goes down.
+- Windows opens its Start when the key comes up, unless another key was pressed in between. So we press one that no keyboard has. Measured on build 26300: without this, the whole taskbar shows, 60 pixels high; with it, only the 2 pixels that a hidden taskbar always leaves.
+- Windows has no message for letting the key go. While it is held, a timer asks every 10 to 16 ms whether it is still down and whether any other key was pressed. Which one isn't kept. The timer ends with the key or with the first other key, so combinations such as Win+E stay with Windows.
+- If we are too slow, if an app that runs as administrator is in front, or if another app already took the key, Windows' Start opens, and the way below replaces it.
+
+**Ctrl+Esc and Win+S** belong to Windows, which refuses to share them. So Windows opens its own first, with the taskbar, and we answer:
 
 - `Watcher` already reports every window that comes to the front. `shell::native` recognises Start, Search and the taskbar by window class and program name. On build 26300 Windows Search gets the keyboard for Start, too, so `StartWatch` asks `IAppVisibility`, which also announces Start about 20 ms after that. Search is therefore replaced 90 ms later, when it is certain. These names aren't documented. If they change, Windows' own simply stays.
 - While its Start or Search is open, Windows lets no other program come to the front. Tried on build 26300: asking plainly, after an empty mouse movement, after a shortcut of our own, and with joined input queues. All were refused. So `shell::dismiss` presses Ctrl+Esc for Start, which closes it in 16 ms, or Esc for Search, which takes about 200, and only while one of the two really has the keyboard. Once Windows reports another window in front, ours opens. If that doesn't happen within 300 ms for Start or a second for Search, Windows' own stays.
