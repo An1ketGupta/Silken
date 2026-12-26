@@ -15,6 +15,8 @@ use ui::theme::{blend, contrast};
 pub const TILE: f32 = 14.;
 /// And of the buttons for the pages.
 const TAB: f32 = 11.;
+/// And of the cover on the music card, whose right corners lie past the edge.
+const COVER: f32 = 24.;
 
 /// A picture in the middle of an area, made smaller if it has to be. Without one, a sign.
 fn thumb(c: &Canvas, t: &Theme, p: &Option<Arc<Thumb>>, [x, y, w, h]: [f32; 4], sign: &str, px: f32, s: f32) -> Result<()> {
@@ -163,13 +165,18 @@ pub fn glow(i: &Item, keyboard: bool, s: f32) -> ([f32; 4], f32) {
     let out = if keyboard && matches!(i.look, Look::Round(_) | Look::Player(player::Look::Main(_)) | Look::Tab { .. } | Look::Chip(_, true)) { AROUND } else { 0. };
     let [x, y, w, h] = i.area;
     let area = [x - out, y - out, w + 2. * out, h + 2. * out].map(|n| (n * s).round());
-    (area, match i.look { Look::Player(player::Look::Progress { .. }) | Look::File { .. } | Look::Clip { .. } => (TILE + out) * s, Look::Tab { .. } => (TAB + out) * s, _ => area[2].min(area[3]) / 2. })
+    (area, match i.look { Look::Player(player::Look::Progress { .. }) | Look::File { .. } | Look::Clip { .. } => (TILE + out) * s, Look::Tab { .. } => (TAB + out) * s, Look::Player(player::Look::Side(_)) => COVER * s, _ => area[2].min(area[3]) / 2. })
+}
+/// The cover under the pointer says that it leads somewhere.
+pub fn leads(c: &Canvas, t: &Theme, [x, y, w, h]: [f32; 4], pressed: bool, s: f32) -> Result<()> {
+    c.fill([x, y, w + COVER * s, h], COVER * s, faint(t.solid, if pressed { 0.85 } else { 0.7 }))?;
+    c.text("\u{E8A7}", Font::Icon, 34. * s, [x, y, w, h], Align::Center, t.text)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::{Page, Thumbs, Waiting, closed, music, news, tests::laptop};
+    use crate::content::{Page, Part, Thumbs, Waiting, closed, music, news, tests::laptop};
     use crate::shape::{CLOSED_ROUND, EAR};
     use platform::status::{Cover, Media};
     use platform::theme::System;
@@ -233,7 +240,7 @@ mod tests {
         let pages: Vec<(&str, Page)> = vec![
             ("playing", closed(&g, 13., Some(&st), 0, &None, 900.)), ("paused", closed(&g, 13., Some(&paused), 0, &None, 180.)),
             ("charging", news(&g, 13., &News::Charging(64), None)), ("low", news(&g, 13., &News::Low(20), None)), ("headphones", news(&g, 13., &News::Headphones("WH-1000XM5".into()), None)),
-            ("music", music(Some(&st), None, 0)), ("music-plain", music(Some(&plain), None, 0)), ("music-none", music(None, None, 0)), ("music-keys", music(Some(&st), None, 0)), ("shot", news(&g, 13., &News::Shot, Some(wide.clone()))),
+            ("music", music(Some(&st), None, 0)), ("music-plain", music(Some(&plain), None, 0)), ("music-none", music(None, None, 0)), ("music-keys", music(Some(&st), None, 0)), ("music-source", music(Some(&st), None, 0)), ("shot", news(&g, 13., &News::Shot, Some(wide.clone()))),
             ("counting", closed(&g, 13., None, 0, &clock, 900.)), ("playing-timer", closed(&g, 13., Some(&st), 0, &clock, 900.)), ("time", news(&g, 13., &News::Time(25), None)), ("copied", news(&g, 13., &News::Copied, None)),
             ("clips-off", clips(0, "", false, false)), ("clips-none", clips(0, "", false, true)), ("clips", clips(23, "", false, true)), ("clips-find", clips(23, "meet", true, true)), ("clips-nothing", clips(23, "xyz", true, true)), ("clips-keys", clips(3, "", false, true)),
             ("timer", times(0, 0)), ("timer-runs", times(1, 754_000)), ("timer-over", times(2, 0)), ("timer-keys", times(1, 754_000)), ("timer-over-keys", times(2, 0)),
@@ -263,6 +270,7 @@ mod tests {
                         if i.look == Look::Player(player::Look::Paper) { if own.is_some() { c.fill([edge, -r, w, h + r], r, t.solid)? } continue }
                         c.at([(edge + i.area[0] * s).round(), (i.area[1] * s).round()], |c| paint(&g, t, i, s, c))?
                     }
+                    if *name == "music-source" { for i in items.iter().filter(|i| i.part == Part::Source) { let ([x, y, w, h], _) = glow(i, false, s); c.within([edge + x, y, w, h], |c| leads(c, toned(&t, i.tone).as_ref().unwrap_or(&t), [edge + x, y, w, h], false, s))? } }
                     // The keyboard is only ever on one of them.
                     for i in items.iter().filter(|i| name.ends_with("-keys") && i.active()) { let ([x, y, w, h], r) = glow(i, true, s); ui::paint::ring(c, toned(&t, i.tone).as_ref().unwrap_or(&t), [edge + x, y, w, h], r, s)? }
                     Ok(())

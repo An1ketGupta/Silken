@@ -17,30 +17,44 @@ enum By { Pointer, Keys }
 /// Decides whether the notch is open. Whoever calls it runs one timer: each answer says how long to wait before
 /// calling [`Mind::due`], or None to stop waiting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Mind { open: Option<By>, inside: bool, /** Something is being dragged, so the pointer may be anywhere. */ held: bool }
+pub struct Mind {
+    open: Option<By>, inside: bool,
+    /// Something is being dragged, so the pointer may be anywhere.
+    held: bool,
+    /// The user sent it away while something plays. The pointer at the edge of the screen brings it back, and so does anything that opens it.
+    away: bool,
+    /// The pointer alone may open it.
+    hover: bool,
+}
 
 impl Mind {
     pub fn is_open(&self) -> bool { self.open.is_some() }
+    pub fn is_away(&self) -> bool { self.away }
     pub fn inside(&self) -> bool { self.inside }
     /// It has the keyboard, and gives it back when it closes.
     pub fn has_keys(&self) -> bool { self.open == Some(By::Keys) }
     /// The pointer came in. `hover` is the user's choice that this is enough to open it.
-    pub fn enter(&mut self, hover: bool) -> Option<u32> { self.inside = true; (hover && self.open.is_none()).then_some(OPEN_AFTER) }
+    pub fn enter(&mut self, hover: bool) -> Option<u32> { (self.inside, self.hover) = (true, hover); ((hover || self.away) && self.open.is_none()).then_some(OPEN_AFTER) }
     pub fn leave(&mut self) -> Option<u32> { self.inside = false; self.wait() }
     pub fn hold(&mut self, on: bool) -> Option<u32> { self.held = on; self.wait() }
     fn wait(&self) -> Option<u32> { (self.open == Some(By::Pointer) && !self.inside && !self.held).then_some(CLOSE_AFTER) }
     /// The time is up.
     pub fn due(&mut self) {
         match self.open {
-            None if self.inside => self.open = Some(By::Pointer),
+            None if self.inside => { if self.hover { self.open = Some(By::Pointer) } self.away = false }
             Some(By::Pointer) if !self.inside && !self.held => self.open = None,
             _ => {}
         }
     }
-    pub fn press(&mut self) { if self.open.is_none() { self.open = Some(By::Pointer) } }
+    pub fn press(&mut self) { self.away = false; if self.open.is_none() { self.open = Some(By::Pointer) } }
     /// The shortcut opens it for the keyboard, and closes it again.
-    pub fn toggle(&mut self) { self.open = if self.open == Some(By::Keys) { None } else { Some(By::Keys) } }
+    pub fn toggle(&mut self) { self.away = false; self.open = if self.open == Some(By::Keys) { None } else { Some(By::Keys) } }
     pub fn close(&mut self) { (self.open, self.held) = (None, false) }
+    /// Closes, and stays out of sight. The pointer has to come again, as the notch is gone from under it.
+    pub fn hide(&mut self) { *self = Self { away: true, ..Self::default() } }
+    pub fn back(&mut self) { self.away = false }
+    /// Closed, and no pointer near. Sent away, it stays away.
+    pub fn forget(&mut self) { *self = Self { away: self.away, ..Self::default() } }
 }
 
 /// Something the notch says for a moment.
@@ -114,6 +128,36 @@ mod tests {
         m.press();
         m.toggle();
         assert!(m.has_keys());
+    }
+    #[test]
+    fn sent_away_it_comes_back_for_the_pointer() {
+        let mut m = Mind::default();
+        m.enter(true);
+        m.due();
+        m.hide();
+        assert!(m.is_away() && !m.is_open() && !m.inside());
+        // Neither passing along the edge nor an app in full screen brings it back.
+        assert_eq!((m.enter(true), m.leave()), (Some(OPEN_AFTER), None));
+        m.due();
+        m.forget();
+        assert!(m.is_away());
+        m.enter(true);
+        m.due();
+        assert!(m.is_open() && !m.is_away());
+        // Then it is as before.
+        m.leave();
+        m.due();
+        assert!(!m.is_open() && !m.is_away());
+    }
+    #[test]
+    fn without_hover_it_comes_back_closed() {
+        let mut m = Mind::default();
+        m.press();
+        m.hide();
+        assert_eq!(m.enter(false), Some(OPEN_AFTER));
+        m.due();
+        assert!(!m.is_open() && !m.is_away());
+        for f in [Mind::press, Mind::toggle] { m.hide(); f(&mut m); assert!(m.is_open() && !m.is_away()) }
     }
     #[test]
     fn dragging_a_slider_outside_keeps_it_open() {

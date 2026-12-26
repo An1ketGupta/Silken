@@ -24,6 +24,7 @@ pub mod runs;
 pub mod search;
 pub mod settings;
 pub mod shortcut;
+pub mod source;
 pub mod start;
 pub mod store;
 pub mod tint;
