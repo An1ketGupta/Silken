@@ -42,7 +42,7 @@ The desktop tests move the real mouse, so run them one at a time and leave the P
 - `platform` is the only crate that calls Windows or uses `unsafe`. `core` holds rules that can be unit-tested. `dock`, `bar`, `notch`, `launcher`, `start`, `control-center`, `overview` and `settings` don't depend on each other.
 - Supported Windows APIs only. No code injection, keyboard hooks or forced hiding of the taskbar.
 - Every callback posts an `Event`, and `platform::run` delivers them one at a time. Never do slow work in a handler; use `Worker` or the status thread.
-- React to events; don't poll. The clock's one-minute timer is the only regular one, plus one a second while the music card or the notch is open and something plays.
+- React to events; don't poll. The clock's one-minute timer is the only regular one, plus one a second while the music card or the notch is open and something plays, and the notch's own while its focus timer or stopwatch runs: once a minute, or once a second on their page and in the last minute.
 - Always give back what we take from the desktop: reserved space and the taskbar setting, including after a crash.
 - Animations run in the compositor. Don't drive them from timers, and never let one repeat without an end: even unseen, it makes Windows draw all the time.
 - Every control needs a name and role through `Access`, and must work from the keyboard.

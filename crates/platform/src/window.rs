@@ -98,6 +98,7 @@ extern "system" fn control(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         WM_TIMECHANGE => post(Event::ClockChanged),
         WM_ENDSESSION if w.0 != 0 => ON_END.with(|o| if let Some(f) = o.borrow_mut().as_mut() { f() }),
         WAKE => pump(),
+        WM_CLIPBOARDUPDATE => crate::clipboard::changed(),
         NOTICE => crate::notice::heard(h, l.0 as u32),
         WM_TIMER => { unsafe { let _ = KillTimer(Some(h), w.0); } post(Event::Timer(w.0)) }
         // Without the high bit it is a new title or the dark half of a blink.
@@ -242,6 +243,14 @@ impl Surface {
     pub(crate) fn hwnd(&self) -> HWND { self.h }
     pub fn place(&self, r: Rect) {
         unsafe { let _ = SetWindowPos(self.h, Some(HWND_TOPMOST), r.left, r.top, r.width(), r.height(), SWP_NOACTIVATE); }
+    }
+    /// Like [`Self::place`], but what lies in front of it stays there.
+    pub fn resize(&self, r: Rect) { unsafe { let _ = SetWindowPos(self.h, None, r.left, r.top, r.width(), r.height(), SWP_NOZORDER | SWP_NOACTIVATE); } }
+    /// Whether this window lies in front of another one of ours.
+    pub fn in_front_of(&self, o: &Self) -> bool {
+        let mut h = self.h;
+        while let Ok(next) = unsafe { GetWindow(h, GW_HWNDNEXT) } { if next == o.h { return true } h = next }
+        false
     }
     /// Places a titled window so that its inside is `r`.
     pub fn place_inside(&self, r: Rect, scale: f32) {

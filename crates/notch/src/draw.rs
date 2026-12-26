@@ -1,7 +1,8 @@
 //! How each thing on the notch looks.
-use crate::content::{HANDLE, Ink, Item, Look, Part, THUMB, Thumb};
+use crate::content::{FIELD_TEXT, FIELD_WIDE, HANDLE, Ink, Item, Look, Part, THUMB, Thumb};
 use platform::Result;
 use platform::comp::CompositionSurfaceBrush;
+use shell_core::edit::Line;
 use shell_core::pixels::shrink;
 use std::sync::Arc;
 use platform::gfx::{Align, Canvas, Font, Gfx, Rgba};
@@ -24,6 +25,9 @@ fn thumb(c: &Canvas, t: &Theme, p: &Option<Arc<Thumb>>, [x, y, w, h]: [f32; 4], 
     let pixels = if by == 1. { &p.pixels } else { own = shrink(&p.pixels, p.size, (nw as u32, nh as u32)); &own };
     c.photo(pixels, (nw as u32, nh as u32), [(x + (w - nw) / 2.).round(), (y + (h - nh) / 2.).round()], 5. * s)
 }
+
+/// How far long text in the field moves to the left, so its cursor can be seen, in pixels.
+pub fn shift(g: &Gfx, t: &Theme, l: &Line, s: f32) -> f32 { (g.text_at(l.text(), Font::Text, t.size.body * s, l.cursor()) - (FIELD_WIDE - 3.) * s).max(0.) }
 
 pub fn item(g: &Gfx, t: &Theme, i: &Item, s: f32) -> Result<CompositionSurfaceBrush> {
     let [w, h] = [i.area[2], i.area[3]].map(|n| (n * s).round());
@@ -97,18 +101,47 @@ pub fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
             c.text(name, Font::Text, 11. * s, [1. * s, h - 26. * s, w - 2. * s, 18. * s], Align::Center, t.text)
         }
         Look::Small(p) => thumb(c, t, p, all, "\u{E722}", 15., s),
-        Look::Chip(what) => { soft(c, t, all, h / 2., t.card, s)?; c.text(what, Font::Text, 12. * s, all, Align::Center, t.text) }
-        Look::Drop { over, title, more } => {
+        Look::Chip(what, on) => {
+            if *on { c.fill(all, h / 2., if t.contrast { t.pick } else { t.accent })? } else { soft(c, t, all, h / 2., t.card, s)? }
+            c.text(what, if *on { Font::Bold } else { Font::Text }, 12. * s, all, Align::Center, if !on { ink(Ink::Strong) } else if t.contrast { t.on_pick } else { t.on_accent })
+        }
+        Look::Search { line: l, typing } => {
+            soft(c, t, all, h / 2., t.card, s)?;
+            if *typing { outline(c, all, h / 2., 2. * s, t.accent)? }
+            c.text("\u{E721}", Font::Icon, 13. * s, [10. * s, 0., 16. * s, h], Align::Center, t.text2)?;
+            let (px, from, wide) = (t.size.body * s, FIELD_TEXT[0] * s, FIELD_WIDE * s);
+            let left = from - shift(g, t, l, s);
+            let along = |byte| left + g.text_at(l.text(), Font::Text, px, byte);
+            c.within([from - 1., 0., wide + 2., h], |c| {
+                let (a, b) = l.selection();
+                if a != b && *typing { c.fill([along(a), 6. * s, along(b) - along(a), h - 12. * s], 3. * s, faint(t.accent, 0.45))? }
+                if l.is_empty() { c.text("Find a copied text", Font::Text, px, [from + 2. * s, 0., wide, h], Align::Left, t.text2)? } else { c.text(l.text(), Font::Text, px, [left, 0., 100_000., h], Align::Left, t.text)? }
+                // It doesn't blink, because each blink would mean drawing it all again.
+                if *typing { c.fill([along(l.cursor()).round(), 7. * s, (1.5 * s).max(1.).round(), h - 14. * s], 0., t.text)? }
+                Ok(())
+            })
+        }
+        Look::Clip { text, ago, pinned } => {
+            soft(c, t, all, TILE * s, t.card, s)?;
+            let (x, foot) = (10. * s, h - 28. * s);
+            c.within([x, 0., w - 2. * x, foot], |c| c.paragraph(text, Font::Text, 11. * s, [x, 8. * s, w - 2. * x, foot - 8. * s], t.text))?;
+            c.text(ago, Font::Text, 11. * s, [x, foot, w - 46. * s, 24. * s], Align::Left, t.text2)?;
+            c.text(if *pinned { "\u{E841}" } else { "\u{E718}" }, Font::Icon, 13. * s, [w - 30. * s, foot, 26. * s, 24. * s], Align::Center, if *pinned { t.accent } else { t.text2 })
+        }
+        Look::Drop { over, icon, title, more } => {
             soft(c, t, all, TILE * s, t.card, s)?;
             if *over { outline(c, all, TILE * s, 2. * s, t.accent)? }
             let mid = h / 2.;
-            c.text("\u{E896}", Font::Icon, 22. * s, [0., mid - 46. * s, w, 28. * s], Align::Center, if *over { t.accent } else { t.text2 })?;
+            c.text(icon, Font::Icon, 22. * s, [0., mid - 46. * s, w, 28. * s], Align::Center, if *over { t.accent } else { t.text2 })?;
             c.text(title, Font::Title, 16. * s, [0., mid - 12. * s, w, 24. * s], Align::Center, t.text)?;
             c.text(more, Font::Text, 12. * s, [8. * s, mid + 14. * s, w - 16. * s, 20. * s], Align::Center, t.text2)
         }
-        Look::Count(n) => {
-            c.text("\u{E8B7}", Font::Icon, 14. * s, [0., 0., w / 2. - 3. * s, h], Align::Right, t.text2)?;
-            c.text(&n.to_string(), Font::Bold, t.size.body * s, [w / 2. + 4. * s, 0., w / 2. - 4. * s, h], Align::Left, t.text)
+        Look::Count { icon, text, ink: i2 } => {
+            let (px, sign, gap) = (t.size.body * s, 14. * s, 7. * s);
+            let wide = g.text_width(text, Font::Bold, px) + 1.;
+            let from = ((w - sign - gap - wide) / 2.).max(0.).round();
+            c.text(icon, Font::Icon, sign, [from, 0., sign, h], Align::Center, t.text2)?;
+            c.text(text, Font::Bold, px, [from + sign + gap, 0., wide, h], Align::Left, ink(*i2))
         }
     }
 }
@@ -116,10 +149,10 @@ pub fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
 /// Where the highlight goes and how round it is, in pixels. A ring for the keyboard lies around a filled button,
 /// because on one it couldn't be told from it, and clear of the times below the slider.
 pub fn glow(i: &Item, keyboard: bool, s: f32) -> ([f32; 4], f32) {
-    let out = if keyboard && matches!(i.look, Look::Round(_) | Look::Tile { .. } | Look::Progress { .. } | Look::Tab { .. }) { AROUND } else { 0. };
+    let out = if keyboard && matches!(i.look, Look::Round(_) | Look::Tile { .. } | Look::Progress { .. } | Look::Tab { .. } | Look::Chip(_, true)) { AROUND } else { 0. };
     let [x, y, w, h] = i.area;
     let area = [x - out, y - out, w + 2. * out, h + 2. * out].map(|n| (n * s).round());
-    (area, match i.look { Look::Tile { .. } | Look::Progress { .. } | Look::File { .. } => (TILE + out) * s, Look::Tab { .. } => (TAB + out) * s, _ => area[2].min(area[3]) / 2. })
+    (area, match i.look { Look::Tile { .. } | Look::Progress { .. } | Look::File { .. } | Look::Clip { .. } => (TILE + out) * s, Look::Tab { .. } => (TAB + out) * s, _ => area[2].min(area[3]) / 2. })
 }
 
 #[cfg(test)]
@@ -159,11 +192,29 @@ mod tests {
             for (i, p) in shelf.paths().into_iter().enumerate() { if i % 4 != 3 { thumbs.insert(p, if i % 4 == 0 { wide.clone() } else { high.clone() }); } }
             Waiting { shelf: &shelf, thumbs: &thumbs, first: 0, over, shots: true }.page()
         };
+        let clock = Some(("24 min".to_string(), "24 minutes left".to_string(), true));
+        let clips = |n: usize, find: &str, typing, on| {
+            let texts = ["Meeting moved to Thursday at 3 pm, room 214. Please bring the printed drafts and the budget from last month.", "https://example.com/a/long/path?with=many&parts=in-it", "fn main() {\n    let greeting = \"hello\";\n    println!(\"{greeting}\");\n}\n\n// done", "+44 20 7946 0958", "Meet Größe L, 2×"];
+            let mut c = shell_core::clips::Clips::default();
+            for i in (0..n).rev() { c.add(format!("{}{}", texts[i % 5], " ".repeat(i / 5)), 1_000_000 - i as i64 * 95_000) }
+            if n > 2 { c.pin(2) }
+            let line = Line::new(find);
+            crate::content::Copied { clips: &c, found: &c.find(find), first: 0, line: &line, typing, on, now: 1_000_000 }.page()
+        };
+        let times = |how: u8, now: i64| {
+            let mut t = shell_core::timer::Times::default();
+            if how > 0 { t.focus.toggle(0); t.watch.toggle(-3_000_000) }
+            if how == 2 { t.focus.ring(i64::MAX / 2); t.watch.reset() }
+            crate::content::Clocks { times: &t, now }.page()
+        };
         let pages: Vec<(&str, Page)> = vec![
-            ("idle", closed(&g, 13., &quiet, 0, 900., false)), ("playing", closed(&g, 13., &st, 0, 900., false)), ("paused", closed(&g, 13., &paused, 0, 180., false)),
+            ("idle", closed(&g, 13., &quiet, 0, &None, 900., false)), ("playing", closed(&g, 13., &st, 0, &None, 900., false)), ("paused", closed(&g, 13., &paused, 0, &None, 180., false)),
             ("charging", news(&g, 13., &News::Charging(64), None)), ("low", news(&g, 13., &News::Low(20), None)), ("headphones", news(&g, 13., &News::Headphones("WH-1000XM5".into()), None)),
             ("home", page(&st)), ("home-plugged", page(&plugged)), ("home-quiet", page(&quiet)), ("home-keys", page(&st)),
-            ("idle-files", closed(&g, 13., &quiet, 3, 900., false)), ("shot", news(&g, 13., &News::Shot, Some(wide.clone()))),
+            ("idle-files", closed(&g, 13., &quiet, 3, &None, 900., false)), ("shot", news(&g, 13., &News::Shot, Some(wide.clone()))),
+            ("idle-timer", closed(&g, 13., &quiet, 3, &clock, 900., false)), ("playing-timer", closed(&g, 13., &st, 0, &clock, 900., false)), ("time", news(&g, 13., &News::Time(25), None)), ("copied", news(&g, 13., &News::Copied, None)),
+            ("clips-off", clips(0, "", false, false)), ("clips-none", clips(0, "", false, true)), ("clips", clips(23, "", false, true)), ("clips-find", clips(23, "meet", true, true)), ("clips-nothing", clips(23, "xyz", true, true)), ("clips-keys", clips(3, "", false, true)),
+            ("timer", times(0, 0)), ("timer-runs", times(1, 754_000)), ("timer-over", times(2, 0)), ("timer-keys", times(1, 754_000)), ("timer-over-keys", times(2, 0)),
             ("files-none", files(0, false)), ("files-over", files(3, true)), ("files", files(4, false)), ("files-many", files(12, false)), ("files-keys", files(4, false)),
         ];
         let sys = System { dark: true, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None };

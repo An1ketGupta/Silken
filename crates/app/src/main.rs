@@ -583,6 +583,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             for r in n.requests() {
                 match r {
                     notch::Request::OpenSettings => show = true,
+                    notch::Request::KeepCopies => { let mut n = s.set.clone(); n.notch.clips = true; wanted = Some(n) }
                     notch::Request::Dark(on) => { let mut n = s.set.clone(); n.mode = mode(on, s.system.dark); wanted = Some(n) }
                 }
             }

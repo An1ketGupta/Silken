@@ -16,7 +16,7 @@ pub const STEPS: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
-    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchShots, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, Wallpaper, AllMonitors, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
+    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchSound, NotchShots, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, Wallpaper, AllMonitors, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
     Files, Engine(Engine), Record, Forget, Startup, StartupApps, TaskbarPage, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
     CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens the source code. */ Source, /** Opens a page of the website. */ Site(&'static str),
 }
@@ -77,7 +77,7 @@ impl Facts<'_> {
         vec![
             switch("Dock", "Your apps, at an edge of the screen", self.set.dock.enabled, Act::Dock),
             switch("Top bar", "The app in front, what's playing, and status", self.set.bar.enabled, Act::Bar),
-            switch("Notch", "In the middle of the top edge: what's playing, a few switches, and files at hand", self.set.notch.enabled, Act::Notch),
+            switch("Notch", "In the middle of the top edge: what's playing, a few switches, files at hand, copied texts and a timer", self.set.notch.enabled, Act::Notch),
             switch("Start", if self.set.hide_taskbar { "All your apps. Open it with its button in the dock or with the Windows key" } else { "All your apps. Open it with its button in the dock" }, self.set.start.enabled, Act::StartPanel),
             switch("Launcher", "Search for apps and files, and calculate", self.set.launcher.enabled, Act::Launcher),
             switch("Control Center", "Wi-Fi, Bluetooth, sound, music and the calendar", self.set.control_center.enabled, Act::ControlCenter),
@@ -152,6 +152,8 @@ impl Facts<'_> {
                     v.push(choice("Shape", n.floating, vec![("Hanging from the edge", false, Act::NotchShape(false)), ("Floating", true, Act::NotchShape(true))]));
                     v.push(switch("Open under the pointer", "Otherwise it opens with a click", n.hover, Act::NotchHover));
                     v.push(switch("Show new screenshots", "Among its files, so you can drag them where you need them. They stay in your Screenshots folder", n.shots, Act::NotchShots));
+                    v.push(switch("Keep what you copy", "The last 50 texts, to find, pin and copy again. Only in memory until you exit, and without what apps mark as private", n.clips, Act::NotchClips));
+                    v.push(switch("Sound when the focus timer ends", "The one that Windows uses for reminders", n.sound, Act::NotchSound));
                     v.push(switch("Say when something changes", "For a few seconds: charging, a low battery, headphones that connect, and new screenshots", n.news, Act::NotchNews));
                     v.push(switch("Hide it when sharing the screen", "It also stays out of screenshots and recordings", n.private, Act::NotchPrivate));
                     v.push(Item::Text("Drop files on the notch to keep them at hand, and drag them out where you need them. The files themselves stay where they are. The list is gone when you exit.".into()));
@@ -232,6 +234,8 @@ pub fn apply(s: &mut Settings, a: Act) -> bool {
         Act::Recent => s.launcher.recent ^= true,
         Act::Overview => s.overview.enabled ^= true,
         Act::Notch => s.notch.enabled ^= true,
+        Act::NotchClips => s.notch.clips ^= true,
+        Act::NotchSound => s.notch.sound ^= true,
         Act::NotchShots => s.notch.shots ^= true,
         Act::NotchShape(floating) => s.notch.floating = floating,
         Act::NotchHover => s.notch.hover ^= true,

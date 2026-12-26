@@ -1,5 +1,7 @@
 # Drives the real notch: under the pointer, with a click and from the keyboard. Takes over the mouse, and mutes then unmutes the sound once.
 # Plays a silent track. Changes no other setting of Windows. Saves one small picture in the Screenshots folder and deletes it again.
+# Copies three short texts and puts the text back that was on the clipboard, with its formatting. With anything but text there, it skips that part.
+# Its focus timer ends after a minute, with a sound.
 . "$PSScriptRoot\desk.ps1"
 $data = "$Root\scratch\test-notch"; Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $data | Out-Null
 $script:fail = 0
@@ -11,8 +13,9 @@ function Notch { (Get-Controls | Where-Object Window -eq 'Notch').Name -join ' /
 function Is-Open { [bool](Find 'Settings') }
 $script:at = @(960, 500)
 function Go($x, $y) { [Desk]::Glide($at[0], $at[1], $x, $y, 12); $script:at = @($x, $y); Start-Sleep -Milliseconds 150 }
+function Click($like) { $c = Find $like; if ($c) { Go $c.X $c.Y; [Desk]::Click($false); Start-Sleep -Milliseconds 150 } else { "NOTE: no '$like' to click" } }
 function Shot($name) { Start-Sleep -Milliseconds 500; [Desk]::Shot(560, 0, 800, 260, "$Root\scratch\notch-$name.png") }
-$mid = [int]([Desk]::GetSystemMetrics(0) / 2); $low = @($mid, 600); $mine = @()
+$mid = [int]([Desk]::GetSystemMetrics(0) / 2); $low = @($mid, 600); $mine = @(); $kept = $null
 Start-Shell $data
 try {
   Go @low
@@ -35,7 +38,15 @@ try {
   if ($c) { Go $c.X $c.Y; [Desk]::Click($false); Check 'mute reaches Windows' (Wait-For { (Find 'Volume*' 'Top bar').Name -ne $was }); [Desk]::Click($false); Check 'and the sound is back' (Wait-For { (Find 'Volume*' 'Top bar').Name -eq $was }) "it was '$was'" } else { 'SKIPPED mute: this PC has no sound device' }
   Go @low; Check 'closes again' (Wait-For { -not (Is-Open) } 1500)
 
-  # Files. The clipboard isn't touched, as it belongs to the user.
+  # The focus timer runs beside the other checks, and ends after them.
+  Go $mid 4; Click 'Timer'; Check 'has a page for the timer' (Wait-For { Find '25:00 left' }) (Notch)
+  Click 'Start stopwatch'; Check 'the stopwatch counts' (Wait-For { Find '0:01' } 2500) (Notch)
+  Click 'Pause stopwatch'; Click 'Reset stopwatch'; Check 'and goes back to nothing' (Wait-For { Find '0:00' }) (Notch)
+  1..5 | ForEach-Object { Click 'Shorter' }; Check 'minus makes it shorter' (Wait-For { Find '1:00 left' }) (Notch)
+  Click 'Start focus timer'; $ends = [Diagnostics.Stopwatch]::StartNew(); Check 'the focus timer counts' (Wait-For { Find '0:5* left' } 2500) (Notch)
+  Shot 'timer'; Go @low; Check 'the closed notch shows the time' (Wait-For { Find '*less than a minute left' } 2000) (Notch); Shot 'counting'
+
+  # Files.
   $shots = (New-Object -ComObject Shell.Application).NameSpace('shell:Screenshots').Self.Path
   $made = Join-Path $shots "Shell test $PID.png"; $b = New-Object Drawing.Bitmap 160, 90; $gr = [Drawing.Graphics]::FromImage($b); $gr.Clear([Drawing.Color]::Teal); $gr.Dispose(); $b.Save($made); $b.Dispose()
   Check 'says that there is a new screenshot' (Wait-For { Find 'New screenshot' } 3000) (Notch)
@@ -60,6 +71,26 @@ try {
   if ($c = Find 'Home') { Go $c.X $c.Y; [Desk]::Click($false) }
   Go @low; Stop-Process -Id $drop.Id; Start-Sleep -Milliseconds 400
 
+  Add-Type -AssemblyName System.Windows.Forms; $clip = [Windows.Forms.Clipboard]
+  $kinds = @(); try { $kinds = @($clip::GetDataObject().GetFormats()) } catch { $kinds = @('unknown') }
+  Go $mid 4; Click 'Clipboard'; Check 'copied texts are off at first' (Wait-For { Find 'Keep what you copy' }) (Notch)
+  if ($kinds | Where-Object { $_ -notin 'Text', 'UnicodeText', 'OEMText', 'Locale', 'System.String', 'HTML Format', 'Rich Text Format' -and $_ -notlike 'Chromium internal*' }) { 'SKIPPED copied texts: there is more than text on the clipboard' } else {
+    $kept = @{}; foreach ($k in 'UnicodeText', 'Html', 'Rtf') { if ($clip::ContainsText($k)) { $kept[$k] = $clip::GetText($k) } }
+    Shot 'copies-off'; Click 'Turn on'; Check 'a click turns them on' (Wait-For { Find 'Copy some text*' }) (Notch)
+    $clip::SetText('Shell test one'); Start-Sleep -Milliseconds 400; $clip::SetText('Shell test two')
+    Check 'what is copied shows up' (Wait-For { (Find 'Shell test one,*') -and (Find 'Shell test two,*') }) (Notch)
+    Shot 'copies'; Click 'Find a copied text'
+    $has = Wait-For { [Desk]::GetForegroundWindow() -eq [Desk]::FindWindowW('ShellLayer.Surface', 'Notch') } 1500
+    Check 'a click into the field gets the keyboard' $has "it is with $((Get-Process | Where-Object MainWindowHandle -eq ([Desk]::GetForegroundWindow())).ProcessName)"
+    foreach ($k in 0x4F, 0x4E, 0x45) { [Desk]::Keys($k) }
+    Check 'typing finds one' (Wait-For { (Find 'Shell test one,*') -and -not (Find 'Shell test two,*') }) (Notch)
+    Shot 'copies-find'; [Desk]::Keys(0x0D); Check 'Enter copies it again' (Wait-For { $clip::GetText() -eq 'Shell test one' }) (Notch)
+    Check 'and the notch says so' (Wait-For { Find 'Copied' } 1500) (Notch)
+    Go @low; Go $mid 4; [void](Wait-For { Find 'Shell test one,*' }); Click 'Pin'; Click 'Clear'
+    Check 'Clear leaves the pinned one' (Wait-For { (Find 'Shell test one,*') -and -not (Find 'Shell test two,*') }) (Notch)
+  }
+  Click 'Home'; Go @low; [void](Wait-For { -not (Is-Open) } 1500)
+
   $front = [Desk]::GetForegroundWindow()
   [Desk]::Keys(0x11, 0x12, 0x4E); Check 'opens from the keyboard (Ctrl+Alt+N)' (Wait-For { Is-Open } 1500)
   Shot 'keyboard'; Start-Sleep -Milliseconds 700; Check 'and stays without the pointer' (Is-Open)
@@ -70,11 +101,15 @@ try {
   Go $mid 4; Start-Sleep -Milliseconds 500; Check 'the overview lies in front of it' (-not (Is-Open)); Shot 'overview'
   [Desk]::Keys(0x1B); Start-Sleep -Milliseconds 500; Go @low
 
+  Check 'says when the time is up' (Wait-For { Find "Time's up after 1 minute" } ([Math]::Max(1000, 64000 - $ends.ElapsedMilliseconds))) (Notch)
+  Shot 'time'; Start-Sleep -Milliseconds 300
+
   $f = Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\window.ps1`" -Titles Full -Fullscreen -Seconds 15" -PassThru; $mine += $f
   Check 'hides for a fullscreen app' (Wait-For { [Desk]::Front() -eq 'Full' -and -not (Find '*') } 6000) (Notch)
   Stop-Process -Id $f.Id; Check 'comes back afterwards' (Wait-For { Find '*' })
 } finally {
   Stop-Shell
+  if ($kept) { try { if ($kept.Count) { $d = New-Object Windows.Forms.DataObject; foreach ($k in $kept.Keys) { $d.SetText($kept[$k], $k) }; [Windows.Forms.Clipboard]::SetDataObject($d, $true, 10, 100) } else { [Windows.Forms.Clipboard]::Clear() } } catch { 'NOTE: the text on the clipboard could not be put back' } }
   if ($made) { Remove-Item $made -ErrorAction SilentlyContinue }
   foreach ($p in $mine) { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue } }
   Remove-Item "$env:TEMP\shell-test-silence.wav" -ErrorAction SilentlyContinue

@@ -76,7 +76,7 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | N1 | A notch in the middle of the top edge that shows what is playing and opens for the track, the battery and a few switches | Should |
 | N2 | Say for a moment when the PC charges, the battery is low, or headphones connect | Should |
 | N3 | Take files, show new screenshots, and hand both out again by dragging or copying | Should |
-| N4 | Clipboard history with search and pins, off until the user turns it on, and a focus timer | Should |
+| N4 | Clipboard history with search and pins, off until the user turns it on, and a focus timer with a stopwatch | Should |
 | N5 | Receive files from a phone over Wi-Fi with a QR code | Should |
 | N6 | Show when an AI agent such as Claude Code waits, and answer it | Should |
 

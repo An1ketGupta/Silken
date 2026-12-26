@@ -94,6 +94,8 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 | Headphones that take over the sound | `IMMNotificationClient` | Also works for headphones with a cable. Windows only says it for the output in use |
 | New screenshots | `FindFirstChangeNotification` on the folder for screenshots | Works for Win+PrtScn, and for the Snipping Tool while it saves by itself, as it does by default. Nothing is read from the clipboard |
 | Dragging files in and out | `RegisterDragDrop`, `SHDoDragDrop` | Files only. A picture dragged from a web page often isn't a file |
+| Copied texts | `AddClipboardFormatListener` | Only while the user wants it. A thread of its own reads them, because the app that copied may be slow to answer. Texts with `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore` or a 0 in `CanIncludeInClipboardHistory` aren't read at all |
+| Focus timer and stopwatch | `GetTickCount64` | Also counts while the PC sleeps, and changing the clock doesn't matter |
 | Pictures of files | `IShellItemImageFactory` | On the finder's thread |
 | Keeping the notch out of shared screens | `SetWindowDisplayAffinity` | Also keeps it out of screenshots |
 | Volume of each app | Core Audio sessions | Sends change events. Watched only while the Sound page is open |
@@ -195,7 +197,7 @@ Measured on a PC with 8 GB of memory and integrated graphics, using a release bu
 
 How we meet them:
 
-- React to events. The only regular timer is the clock, once a minute. While the music card is open and something plays, one more moves the time each second.
+- React to events. The only regular timer is the clock, once a minute. While the music card is open and something plays, one more moves the time each second. The notch has the same for its first page, and one for its focus timer and stopwatch: it fires when a time that can be seen changes, and otherwise only at the end.
 - Decode icons at the size shown, in a cache with a fixed limit.
 - Load Settings and other panels on demand, and free them after closing.
 - Stop all drawing while hidden or behind a fullscreen app. The clock stops while the screens are off, which also covers a locked PC.

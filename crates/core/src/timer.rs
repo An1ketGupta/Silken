@@ -1,0 +1,155 @@
+//! The focus timer and the stopwatch. `now` is any clock in milliseconds that only goes forward, also while the PC sleeps.
+
+pub const MINUTE: i64 = 60_000;
+/// The lengths that are offered, in minutes.
+pub const LENGTHS: [i64; 4] = [5, 15, 25, 50];
+const MOST: i64 = 180;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Focus { length: i64, left: i64, ends: Option<i64> }
+impl Default for Focus { fn default() -> Self { Self { length: 25 * MINUTE, left: 25 * MINUTE, ends: None } } }
+
+impl Focus {
+    pub fn runs(&self) -> bool { self.ends.is_some() }
+    /// It runs or is paused on the way.
+    pub fn started(&self) -> bool { self.runs() || self.left != self.length }
+    pub fn over(&self) -> bool { self.left == 0 && !self.runs() }
+    /// In minutes.
+    pub fn length(&self) -> i64 { self.length / MINUTE }
+    pub fn left(&self, now: i64) -> i64 { self.ends.map_or(self.left, |e| (e - now).max(0)) }
+    pub fn part(&self, now: i64) -> f32 { 1. - self.left(now) as f32 / self.length as f32 }
+    /// Starts or pauses. Once it is over, it starts again.
+    pub fn toggle(&mut self, now: i64) {
+        if self.runs() { (self.left, self.ends) = (self.left(now), None) } else { if self.left == 0 { self.left = self.length } self.ends = Some(now + self.left) }
+    }
+    pub fn reset(&mut self) { (self.left, self.ends) = (self.length, None) }
+    /// Only while it isn't on its way.
+    pub fn set(&mut self, minutes: i64) { if !self.started() || self.over() { self.length = minutes.clamp(1, MOST) * MINUTE; self.reset() } }
+    /// To the next step of five minutes.
+    pub fn change(&mut self, up: bool) { let n = self.length(); self.set(if up { (n / 5 + 1) * 5 } else { ((n - 1) / 5 * 5).max(1) }) }
+    /// Whether the time just ran out. Says so once.
+    pub fn ring(&mut self, now: i64) -> bool { let up = self.ends.is_some_and(|e| now >= e); if up { (self.left, self.ends) = (0, None) } up }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stopwatch { kept: i64, since: Option<i64> }
+
+impl Stopwatch {
+    pub fn runs(&self) -> bool { self.since.is_some() }
+    pub fn started(&self) -> bool { self.runs() || self.kept > 0 }
+    pub fn time(&self, now: i64) -> i64 { self.kept + self.since.map_or(0, |s| (now - s).max(0)) }
+    pub fn toggle(&mut self, now: i64) { if self.runs() { (self.kept, self.since) = (self.time(now), None) } else { self.since = Some(now) } }
+    pub fn reset(&mut self) { *self = Self::default() }
+}
+
+/// How closely the times are looked at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Watched { /** Nothing shows them. */ No, /** The closed notch, in minutes. */ Minutes, /** Their page, in seconds. */ Seconds }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Times { pub focus: Focus, pub watch: Stopwatch }
+
+impl Times {
+    /// How long to wait until something changes that is shown, or the time is up. Nothing runs without an end or a reader.
+    pub fn wait(&self, now: i64, how: Watched) -> Option<u32> {
+        // To just after the next full step on the way down.
+        let down = |left: i64, step: i64| left - (left - 1).div_euclid(step) * step;
+        let focus = self.focus.runs().then(|| {
+            let left = self.focus.left(now).max(1);
+            match how { Watched::No => left, Watched::Minutes if left > MINUTE => down(left, MINUTE), _ => down(left, 1000) }
+        });
+        let step = match how { Watched::No => None, Watched::Minutes => Some(MINUTE), Watched::Seconds => Some(1000) };
+        // The focus timer comes first on the closed notch.
+        let watch = step.filter(|_| self.watch.runs() && (how == Watched::Seconds || !self.focus.started())).map(|s| s - self.watch.time(now).rem_euclid(s));
+        focus.into_iter().chain(watch).min().map(|ms| ms.clamp(1, i32::MAX as i64) as u32)
+    }
+    /// What the closed notch says: a few letters, the same in words, and whether it is moving.
+    pub fn short(&self, now: i64) -> Option<(String, String, bool)> {
+        if self.focus.started() && !self.focus.over() {
+            let left = self.focus.left(now);
+            let paused = if self.focus.runs() { "" } else { ", paused" };
+            let n = whole(left, MINUTE);
+            return Some((if left > MINUTE { format!("{n} min") } else { down(left) }, format!("{} left{paused}", if left > MINUTE { format!("{n} minutes") } else { "less than a minute".into() }), self.focus.runs()));
+        }
+        self.watch.runs().then(|| { let n = self.watch.time(now) / MINUTE; (if n == 0 { "< 1 min".into() } else { format!("{n} min") }, if n == 0 { "stopwatch running".into() } else { format!("stopwatch at {n} min") }, true) })
+    }
+}
+fn whole(ms: i64, step: i64) -> i64 { (ms + step - 1).div_euclid(step) }
+/// Time that is left. A second that has begun counts, so it ends at 0:00 and not before.
+pub fn down(ms: i64) -> String { crate::track::clock(whole(ms, 1000) * 1000) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_down_pauses_and_rings_once() {
+        let mut f = Focus::default();
+        f.set(5);
+        f.toggle(1000);
+        assert_eq!(f.left(61_000), 4 * MINUTE);
+        f.toggle(61_000);
+        assert!(!f.runs() && f.started() && f.left(999_000) == 4 * MINUTE);
+        f.set(50);
+        assert_eq!(f.length(), 5, "not on the way");
+        f.toggle(100_000);
+        assert!(!f.ring(100_000 + 4 * MINUTE - 1));
+        // Also if the PC slept through it.
+        assert!(f.ring(900_000_000) && !f.ring(900_000_001) && f.over());
+        f.toggle(0);
+        assert_eq!(f.left(0), 5 * MINUTE);
+        f.reset();
+        assert!(!f.started());
+    }
+    #[test]
+    fn lengths_go_in_steps_of_five() {
+        let mut f = Focus::default();
+        f.change(true);
+        assert_eq!(f.length(), 30);
+        f.set(7);
+        f.change(false);
+        assert_eq!(f.length(), 5);
+        f.change(false);
+        assert_eq!(f.length(), 1);
+        f.change(true);
+        assert_eq!(f.length(), 5);
+        f.set(9999);
+        f.change(true);
+        assert_eq!(f.length(), 180);
+    }
+    #[test]
+    fn the_stopwatch_adds_up() {
+        let mut w = Stopwatch::default();
+        w.toggle(10);
+        w.toggle(1510);
+        w.toggle(9000);
+        assert_eq!(w.time(9500), 2000);
+        w.reset();
+        assert!(!w.started());
+    }
+    #[test]
+    fn wakes_only_when_something_shown_changes() {
+        let mut t = Times::default();
+        assert_eq!(t.wait(0, Watched::Seconds), None);
+        t.focus.toggle(0);
+        assert_eq!([Watched::No, Watched::Minutes, Watched::Seconds].map(|h| t.wait(500, h)), [Some(25 * 60_000 - 500), Some(59_500), Some(500)]);
+        // In the last minute the closed notch counts seconds.
+        assert_eq!(t.wait(24 * MINUTE + 300, Watched::Minutes), Some(700));
+        t.watch.toggle(0);
+        assert_eq!(t.wait(24 * MINUTE - 5000, Watched::Minutes), Some(5000));
+        t.focus.reset();
+        assert_eq!([Watched::No, Watched::Minutes, Watched::Seconds].map(|h| t.wait(61_200, h)), [None, Some(58_800), Some(800)]);
+    }
+    #[test]
+    fn a_waiting_notch_follows_the_clock_to_the_end() {
+        let mut t = Times::default();
+        t.focus.set(5);
+        t.focus.toggle(0);
+        let (mut now, mut turns, mut said) = (0, 0, vec![]);
+        while !t.focus.ring(now) { said.push(t.short(now).unwrap().0); now += t.wait(now, Watched::Minutes).unwrap() as i64; turns += 1 }
+        assert_eq!((now, turns), (5 * MINUTE, 64));
+        assert_eq!(said[..6], ["5 min", "4 min", "3 min", "2 min", "1:00", "0:59"]);
+        assert_eq!(said.last().unwrap(), "0:01");
+        assert_eq!(t.short(now), None);
+    }
+}

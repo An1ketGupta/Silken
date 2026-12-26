@@ -49,6 +49,8 @@ pub enum Event {
     Dragged { win: WinId, dropped: bool },
     /// Windows saved a new screenshot. Only sent while someone holds [`crate::shots::Shots`].
     Screenshot(String),
+    /// A text was copied in some app. Only sent while someone holds [`crate::clipboard::Copies`], and never for private ones.
+    Copied(String),
     /// A small picture of a file, `w` x `h`, or its icon.
     Thumb { path: String, size: (u32, u32), pixels: Vec<u8> },
     /// The PC woke up, or its clock or time zone was changed.

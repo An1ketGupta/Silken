@@ -10,13 +10,19 @@ fn stage(g: &Gfx, set: &Set, bar: bool) -> (Stage, Looks) {
     (Stage::new(g, &l).unwrap(), l)
 }
 fn page(g: &Gfx, s: &Status, shown: Shown) -> Page {
-    match shown { Shown::Closed => content::closed(g, 13., s, 2, 600., false), Shown::News => content::news(g, 13., &News::Shot, None), Shown::Home => Facts { status: s, held: None, now: 0, dark: true }.home(),
+    match shown { Shown::Closed => content::closed(g, 13., s, 2, &None, 600., false), Shown::News => content::news(g, 13., &News::Shot, None), Shown::Home => Facts { status: s, held: None, now: 0, dark: true }.home(),
         Shown::Files => {
             let (mut shelf, mut thumbs) = (Shelf::default(), Thumbs::new());
             shelf.add(&[r"C:\a\one.png".into(), format!(r"C:\a\{}.txt", s.media.as_ref().map_or("", |m| &m.title))]);
             thumbs.insert(r"C:\a\one.png".into(), Arc::new(Thumb { size: (60, 40), pixels: vec![200; 60 * 40 * 4] }));
             Waiting { shelf: &shelf, thumbs: &thumbs, first: 0, over: false, shots: true }.page()
         }
+        Shown::Clips => {
+            let (mut clips, line) = (Clips::default(), Line::new("t"));
+            for t in ["Text one", "Text two", s.media.as_ref().map_or("None t", |m| &m.title)] { clips.add(t.into(), 0) }
+            Copied { clips: &clips, found: &clips.find("t"), first: 0, line: &line, typing: true, on: true, now: 0 }.page()
+        }
+        Shown::Timer => { let mut t = Times::default(); t.focus.toggle(0); Clocks { times: &t, now: s.media.as_ref().map_or(0, |m| m.title.len() as i64 * 1000) }.page() }
     }
 }
 
@@ -29,7 +35,13 @@ fn windows_accepts_the_shape_and_words_fit() {
     content::tests::the_closed_notch_keeps_to_its_room(&g);
     for floating in [false, true] {
         let (mut st, l) = stage(&g, &Set { floating, ..Default::default() }, true);
-        for shown in [Shown::Closed, Shown::Home, Shown::Files, Shown::Closed, Shown::News, Shown::Files, Shown::Home] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
+        for shown in [Shown::Closed, Shown::Home, Shown::Files, Shown::Clips, Shown::Closed, Shown::News, Shown::Files, Shown::Timer, Shown::Home] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
+        // Drawing it again leaves the overview and our panels in front.
+        let above = Surface::new(Kind::Panel, "Above").unwrap();
+        above.raise();
+        assert!(above.in_front_of(&st.input));
+        for shown in [Shown::Closed, Shown::Timer, Shown::Home] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
+        assert!(above.in_front_of(&st.input) && !st.input.in_front_of(&above));
         // The page sits in the middle of the input window, which begins at the edge of the screen.
         assert_eq!((st.at.0, st.at.1 > 0.), (0., floating));
         // With no button down nothing is dropped anywhere, and events go on.
@@ -61,7 +73,7 @@ fn leaks_nothing() {
             // Another track each time, and now and then none.
             if let Some(m) = &mut s.media { m.title = format!("Track {round} {n}") }
             if n % 5 == 0 { s.media = None }
-            for shown in [Shown::Closed, Shown::News, Shown::Home, Shown::Files] { st.show(&g, &l.theme, &l.set, shown, page(&g, &s, shown)).unwrap(); settle(6) }
+            for shown in [Shown::Closed, Shown::News, Shown::Home, Shown::Files, Shown::Clips, Shown::Timer] { st.show(&g, &l.theme, &l.set, shown, page(&g, &s, shown)).unwrap(); settle(6) }
             if n % 10 == 0 { st = stage(&g, &Set::default(), true).0 }
         }
         settle(500);

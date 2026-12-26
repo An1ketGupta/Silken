@@ -342,11 +342,13 @@ impl Strip {
     fn reserve(&mut self) {
         let (r, s) = (self.monitor.free, self.monitor.scale);
         self.bar.reserve(None, r, ((MARGIN + HEIGHT + LOW) * s).ceil() as i32);
-        self.place();
+        // This comes a moment after starting, when the notch already lies in front of the bar. It has to stay there.
+        self.surface.resize(self.area());
     }
-    fn place(&self) {
+    fn place(&self) { self.surface.place(self.area()) }
+    fn area(&self) -> Rect {
         let (r, s) = (self.monitor.free, self.monitor.scale);
-        self.surface.place(Rect::new(r.left, r.top, r.right, r.top + ((MARGIN + HEIGHT + LOW) * s).ceil() as i32));
+        Rect::new(r.left, r.top, r.right, r.top + ((MARGIN + HEIGHT + LOW) * s).ceil() as i32)
     }
 
     fn at(&self, x: i32, y: i32) -> Option<usize> {

@@ -151,5 +151,9 @@ Questions 2 and 4 were about selling and are gone.
 | 2026-12-26 | The notch keeps files at hand, but doesn't make PDFs or convert, resize or shrink pictures | You asked to leave out PDFs and conversion. Resizing and shrinking are the same kind of tool, so they are left out too | Agreed, resizing and shrinking proposed |
 | 2026-12-26 | Screenshots are noticed in their folder, not on the clipboard | The clipboard also holds private things, and a picture from it would have to be saved a second time | Proposed |
 | 2026-12-26 | Files are never moved, and the list is gone after exiting | Nothing can get lost, and nothing about the user's files is stored | Proposed |
+| 2026-12-26 | Copied texts are kept only if the user turns it on, only in memory, and without what apps mark as private | The clipboard often holds passwords. The marks are the ones that Windows' own history and other clipboard apps respect | Agreed |
+| 2026-12-26 | Pinned texts are gone after exiting, too | Storing them would put copied text on the disk | Proposed |
+| 2026-12-26 | Choosing a copied text puts it on the clipboard, and the user pastes it | Pasting for them means sending keys to another app, which may be the wrong one by then | Proposed |
+| 2026-12-26 | A timer for the focus timer and the stopwatch, once a minute on the closed notch and once a second on their page and in the last minute | The time would stand still otherwise. It runs only while one of them does | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".
