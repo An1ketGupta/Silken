@@ -6,11 +6,11 @@ use shell_core::settings::Settings;
 /// A notch in a window that is never shown.
 fn stage(g: &Gfx, set: &Set, bar: bool) -> (Stage, Looks) {
     let sys = System { dark: true, accent: [0, 120, 212], transparency: true, animations: true, energy_saver: false, contrast: None, wall: None };
-    let l = Looks { theme: Theme::black(&sys, &Settings::default()), set: set.clone(), dark: true, bar, monitor: platform::shell::monitors()[0] };
+    let l = Looks { theme: Theme::new(&sys, &Settings::default()), set: set.clone(), bar, monitor: platform::shell::monitors()[0] };
     (Stage::new(g, &l).unwrap(), l)
 }
 fn page(g: &Gfx, s: &Status, shown: Shown) -> Page {
-    match shown { Shown::Closed => content::closed(g, 13., s, 2, &None, 600., false), Shown::News => content::news(g, 13., &News::Shot, None), Shown::Home => Facts { status: s, held: None, now: 0, dark: true }.home(),
+    match shown { Shown::Away => content::away(2), Shown::Closed => content::closed(g, 13., s.media.as_ref(), &None, 600.), Shown::News => content::news(g, 13., &News::Shot, None), Shown::Music => content::music(s.media.as_ref(), None, 0),
         Shown::Files => {
             let (mut shelf, mut thumbs) = (Shelf::default(), Thumbs::new());
             shelf.add(&[r"C:\a\one.png".into(), format!(r"C:\a\{}.txt", s.media.as_ref().map_or("", |m| &m.title))]);
@@ -33,14 +33,15 @@ fn windows_accepts_the_shape_and_words_fit() {
     let g = Gfx::new().unwrap();
     // Only one test in a program can have the UI thread.
     content::tests::the_closed_notch_keeps_to_its_room(&g);
+    it_hides_until_something_happens(&g, _session.id());
     for floating in [false, true] {
         let (mut st, l) = stage(&g, &Set { floating, ..Default::default() }, true);
-        for shown in [Shown::Closed, Shown::Home, Shown::Files, Shown::Clips, Shown::Closed, Shown::News, Shown::Files, Shown::Timer, Shown::Home] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
+        for shown in [Shown::Away, Shown::Closed, Shown::Away, Shown::Music, Shown::Files, Shown::Clips, Shown::Closed, Shown::News, Shown::Files, Shown::Timer, Shown::Music] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
         // Drawing it again leaves the overview and our panels in front.
         let above = Surface::new(Kind::Panel, "Above").unwrap();
         above.raise();
         assert!(above.in_front_of(&st.input));
-        for shown in [Shown::Closed, Shown::Timer, Shown::Home] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
+        for shown in [Shown::Closed, Shown::Timer, Shown::Music] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown)).unwrap() }
         assert!(above.in_front_of(&st.input) && !st.input.in_front_of(&above));
         // The page sits in the middle of the input window, which begins at the edge of the screen.
         assert_eq!((st.at.0, st.at.1 > 0.), (0., floating));
@@ -51,6 +52,38 @@ fn windows_accepts_the_shape_and_words_fit() {
         assert_eq!(ended, Some(false));
         assert!(st.picture.private(true) && st.picture.private(false), "Windows can't leave it out of captures");
     }
+}
+
+/// The status is made up, and what Windows says about the real one is never delivered.
+fn it_hides_until_something_happens(g: &Gfx, control: WinId) {
+    let (_, l) = stage(g, &Set { shots: false, ..Default::default() }, true);
+    let dir = std::env::temp_dir().join(format!("notch-test-{}", std::process::id()));
+    let mut n = Notch::new(Rc::new(Gfx::new().unwrap()), Worker::start(&dir), Finder::start(), Watch::start(), control, l).unwrap();
+    let high = |n: &Notch| { let r = n.stage.input.area(); r.bottom - r.top };
+    let says = |n: &mut Notch, playing: Option<bool>| {
+        let media = laptop().media.map(|m| Media { playing: playing == Some(true), ..m }).filter(|_| playing.is_some());
+        n.handle(&Event::Status(Status { media, ..laptop() })).unwrap();
+        n.stage.shown.unwrap()
+    };
+    // Hidden, only the edge of the screen feels the pointer, and there is nothing worth opening for it.
+    assert_eq!((n.stage.shown, high(&n)), (Some(Shown::Away), FEELER));
+    assert!(!PAGES.iter().any(|p| n.useful(p.0)));
+    assert_eq!(says(&mut n, Some(false)), Shown::Away, "a track that was paused all along");
+    assert_eq!(says(&mut n, Some(true)), Shown::Closed);
+    assert!(high(&n) > 30);
+    assert_eq!(n.choose_page(), Shown::Music);
+    assert_eq!(says(&mut n, Some(false)), Shown::Closed, "just paused");
+    n.handle(&Event::Timer(TIMER_LINGER)).unwrap();
+    assert_eq!(n.stage.shown, Some(Shown::Away));
+    assert_eq!(says(&mut n, Some(true)), Shown::Closed);
+    assert_eq!(says(&mut n, None), Shown::Away, "the player was closed");
+    // Copied texts and waiting files don't bring it out, but a time that runs does.
+    n.clips.add("Text".into(), 0);
+    n.show().unwrap();
+    assert_eq!((n.stage.shown, n.choose_page()), (Some(Shown::Away), Shown::Clips));
+    n.times.focus.toggle(system::ticks());
+    n.show().unwrap();
+    assert_eq!((n.stage.shown, n.choose_page()), (Some(Shown::Closed), Shown::Timer));
 }
 
 /// Opens and closes a hidden notch again and again. cargo test --profile fast -p notch leaks -- --ignored --nocapture
@@ -73,7 +106,7 @@ fn leaks_nothing() {
             // Another track each time, and now and then none.
             if let Some(m) = &mut s.media { m.title = format!("Track {round} {n}") }
             if n % 5 == 0 { s.media = None }
-            for shown in [Shown::Closed, Shown::News, Shown::Home, Shown::Files, Shown::Clips, Shown::Timer] { st.show(&g, &l.theme, &l.set, shown, page(&g, &s, shown)).unwrap(); settle(6) }
+            for shown in [Shown::Away, Shown::Closed, Shown::News, Shown::Music, Shown::Files, Shown::Clips, Shown::Timer] { st.show(&g, &l.theme, &l.set, shown, page(&g, &s, shown)).unwrap(); settle(6) }
             if n % 10 == 0 { st = stage(&g, &Set::default(), true).0 }
         }
         settle(500);

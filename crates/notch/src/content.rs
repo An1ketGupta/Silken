@@ -1,8 +1,7 @@
 //! What the notch says and where, separate from how it is drawn. Sizes are pixels at 100% scaling.
 use platform::access::{Role, State};
 use platform::gfx::{Font, Gfx};
-use platform::radio::Radio;
-use platform::status::{Cover, Media, Status};
+use platform::status::{Cover, Media};
 use shell_core::calendar::ago;
 use shell_core::clips::{Clips, preview};
 use shell_core::edit::Line;
@@ -10,26 +9,27 @@ use shell_core::notch::News;
 use shell_core::shelf::{Shelf, short, window};
 use shell_core::timer::{LENGTHS, Times, down};
 use shell_core::track::clock;
+use ui::player::{self, Does};
+pub use ui::player::HANDLE;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// The closed notch, and one with nothing to show.
+/// The closed notch.
 pub const HIGH: f32 = 38.;
-const IDLE: [f32; 2] = [124., 30.];
-/// Without the bar the notch would lie on other windows, so only a line stays.
-const SLIM: [f32; 2] = [112., 6.];
-/// The open notch.
-pub const HOME: [f32; 2] = [640., 172.];
-/// The buttons for the pages, at the left of each.
-const RAIL: f32 = 44.;
+/// One with nothing to show is hidden. This much of the top edge still feels the pointer.
+pub const AWAY: f32 = 124.;
+/// What is below the buttons for the pages, except on the music card, which is higher than wide.
+const BODY: [f32; 2] = [596., 172.];
+/// The buttons for the pages.
+pub const TOP: f32 = 36.;
+/// The most that any page takes.
+pub const MOST: [f32; 2] = [BODY[0], player::SIZE[1] + TOP];
 const PAD: f32 = 20.;
 const COVER: f32 = 24.;
 const WAVE: f32 = 16.;
 /// The most a title and an artist take on the closed notch.
 const TITLE: f32 = 176.;
 const ARTIST: f32 = 96.;
-/// Half a slider's handle, which reaches past the ends of the track.
-pub const HANDLE: f32 = 8.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
@@ -37,10 +37,10 @@ pub enum Part {
     None,
     /// Text that is read out but can't be pressed. The number tells them apart.
     Said(u8),
-    /// The whole closed notch.
+    /// The whole closed notch, or the edge where it is hidden.
     Open,
     /// The pages.
-    Home, Files, Clips, Timer,
+    Music, Files, Clips, Timer,
     /// A file, by its place among them.
     File(u8),
     /// All files at once.
@@ -56,9 +56,9 @@ pub enum Part {
     Focus, FocusReset, Minutes(u8), Shorter, Longer,
     /// The stopwatch.
     Watch, WatchReset,
-    Seek, Previous, Play, Next, Wifi, Bluetooth, Mute, Dark, Battery, Settings,
+    Seek, Previous, Play, Next, Shuffle, Sound, Repeat,
 }
-const SINGLE: [Part; 27] = [Part::Clips, Part::Timer, Part::Search, Part::TurnOn, Part::Focus, Part::FocusReset, Part::Shorter, Part::Longer, Part::Watch, Part::WatchReset, Part::Home, Part::Files, Part::All, Part::Clear, Part::Earlier, Part::Later, Part::Open, Part::Seek, Part::Previous, Part::Play, Part::Next, Part::Wifi, Part::Bluetooth, Part::Mute, Part::Dark, Part::Battery, Part::Settings];
+const SINGLE: [Part; 24] = [Part::Clips, Part::Timer, Part::Search, Part::TurnOn, Part::Focus, Part::FocusReset, Part::Shorter, Part::Longer, Part::Watch, Part::WatchReset, Part::Music, Part::Files, Part::All, Part::Clear, Part::Earlier, Part::Later, Part::Open, Part::Seek, Part::Previous, Part::Play, Part::Next, Part::Shuffle, Part::Sound, Part::Repeat];
 impl Part {
     /// For assistive tools.
     pub fn id(self) -> u64 { match self { Self::Said(i) => 100 + i as u64, Self::File(i) => 200 + i as u64, Self::Minutes(i) => 500 + i as u64, Self::Clip(i) => 1000 + (i as u64).min(3999), Self::Pin(i) => 5000 + (i as u64).min(3999), _ => SINGLE.iter().position(|p| *p == self).map_or(0, |i| i as u64 + 1) } }
@@ -79,10 +79,12 @@ pub enum Look {
     Icon(&'static str, f32, Ink),
     /// The main button, filled.
     Round(&'static str),
-    Tile { icon: &'static str, name: &'static str, on: bool },
+    /// Something on the card with what is playing.
+    Player(player::Look),
     /// The number, then a small battery.
-    Battery { percent: u8, plugged_in: bool, ink: Ink },
-    Progress { part: f32, past: String, left: String, handle: bool },
+    Battery { percent: u8, ink: Ink },
+    /// How much of the time is over, and how long it is.
+    Progress { part: f32, of: String },
     Line,
     /// One of the pages.
     Tab { icon: &'static str, on: bool },
@@ -122,9 +124,11 @@ pub struct Item {
     pub help: &'static str,
     pub state: State,
     pub disabled: bool,
+    /// Paper and ink, on a card in the colours of a cover.
+    pub tone: Option<player::Tone>,
 }
 impl Item {
-    fn new(part: Part, area: [f32; 4], look: Look, label: impl Into<String>) -> Self { Self { part, area, look, label: label.into(), help: "", state: State::None, disabled: false } }
+    fn new(part: Part, area: [f32; 4], look: Look, label: impl Into<String>) -> Self { Self { part, area, look, label: label.into(), help: "", state: State::None, disabled: false, tone: None } }
     fn plain(area: [f32; 4], look: Look) -> Self { Self::new(Part::None, area, look, "") }
     /// Can be pressed, dragged or reached with the keyboard.
     pub fn active(&self) -> bool { !matches!(self.part, Part::None | Part::Said(_)) && !self.disabled }
@@ -134,7 +138,7 @@ impl Item {
     pub fn contains(&self, x: f32, y: f32) -> bool { let [l, t, w, h] = self.area; x >= l && x < l + w && y >= t && y < t + h }
     /// Where the parts are the same, only the changed pictures need drawing again.
     pub fn same_place(&self, o: &Self) -> bool { self.part == o.part && self.area == o.area }
-    pub fn same_look(&self, o: &Self) -> bool { self.look == o.look && self.disabled == o.disabled }
+    pub fn same_look(&self, o: &Self) -> bool { self.look == o.look && self.disabled == o.disabled && self.tone == o.tone }
 }
 
 /// Things to show, their width and their height.
@@ -147,19 +151,17 @@ fn named(m: &Media) -> String { if m.artist.is_empty() { m.title.clone() } else 
 pub type Clock = Option<(String, String, bool)>;
 const WATCH: &str = "\u{E916}";
 
-/// The closed notch. `room` is the most width that the bar leaves for it, and `slim` says that there is no bar.
-pub fn closed(g: &Gfx, body: f32, s: &Status, files: usize, time: &Clock, room: f32, slim: bool) -> Page {
-    let whole = |w, h, label: String| Item { help: "Opens the notch", ..Item::new(Part::Open, [0., 0., w, h], Look::Area, label) };
-    let Some(m) = s.media.as_ref().filter(|_| !slim) else {
-        let [w, h] = if slim { SLIM } else { IDLE };
-        let w = if slim { w } else { w.min(room.max(60.)) };
-        let label = match files { 0 => "Notch".into(), 1 => "Notch, 1 file".into(), n => format!("Notch, {n} files") };
-        let label = match time { Some(t) => format!("{label}, {}", t.1), None => label };
-        let mut v = vec![whole(w, h, label)];
-        // Time doesn't wait, but files do.
-        let count = match time { Some((text, _, runs)) => Some((WATCH, text.clone(), if *runs { Ink::Strong } else { Ink::Quiet })), None => (files > 0).then(|| ("\u{E8B7}", files.to_string(), Ink::Strong)) };
-        if let Some((icon, text, ink)) = count.filter(|_| !slim) { v.insert(0, Item::plain([0., 0., w, h], Look::Count { icon, text, ink })) }
-        return (v, w, h);
+fn whole(w: f32, h: f32, label: String) -> Item { Item { help: "Opens the notch", ..Item::new(Part::Open, [0., 0., w, h], Look::Area, label) } }
+
+/// The hidden notch. Nothing can be seen, but the edge of the screen can still be pressed.
+pub fn away(files: usize) -> Page { (vec![whole(AWAY, HIGH, match files { 0 => "Notch".into(), 1 => "Notch, 1 file".into(), n => format!("Notch, {n} files") })], AWAY, HIGH) }
+
+/// The closed notch with what is playing, or else with the time that runs. `room` is the most width that the bar leaves for it.
+pub fn closed(g: &Gfx, body: f32, media: Option<&Media>, time: &Clock, room: f32) -> Page {
+    let Some(m) = media else {
+        let (text, said, runs) = time.clone().unwrap_or_default();
+        let w = AWAY.min(room.max(60.));
+        return (vec![Item::plain([0., 0., w, HIGH], Look::Count { icon: WATCH, text, ink: if runs { Ink::Strong } else { Ink::Quiet } }), whole(w, HIGH, format!("Notch, {said}"))], w, HIGH);
     };
     const LEFT: f32 = 8.;
     const RIGHT: f32 = 14.;
@@ -193,8 +195,8 @@ fn minutes(n: i64) -> String { format!("{n} minute{}", if n == 1 { "" } else { "
 /// Something that just happened. `shot` is the picture of a new screenshot.
 pub fn news(g: &Gfx, body: f32, n: &News, shot: Option<Arc<Thumb>>) -> Page {
     let (icon, ink, what, aside) = match n {
-        News::Charging(p) => ("\u{E945}", Ink::Accent, "Charging".to_string(), Look::Battery { percent: *p, plugged_in: true, ink: Ink::Accent }),
-        News::Low(p) => ("\u{E7BA}", Ink::Alert, "Battery low".into(), Look::Battery { percent: *p, plugged_in: false, ink: Ink::Alert }),
+        News::Charging(p) => ("\u{E945}", Ink::Accent, "Charging".to_string(), Look::Battery { percent: *p, ink: Ink::Accent }),
+        News::Low(p) => ("\u{E7BA}", Ink::Alert, "Battery low".into(), Look::Battery { percent: *p, ink: Ink::Alert }),
         News::Headphones(name) => ("\u{E7F6}", Ink::Accent, name.clone(), Look::Text { text: "Connected".into(), font: Font::Text, px: body, ink: Ink::Quiet, right: true }),
         News::Time(n) => (WATCH, Ink::Accent, "Time's up".into(), Look::Text { text: format!("{n} min"), font: Font::Text, px: body, ink: Ink::Quiet, right: true }),
         News::Copied => ("\u{E73E}", Ink::Accent, "Copied".into(), Look::Area),
@@ -213,92 +215,46 @@ pub fn news(g: &Gfx, body: f32, n: &News, shot: Option<Arc<Thumb>>) -> Page {
     (v, w, HIGH)
 }
 
-/// Everything the open notch depends on.
-pub struct Facts<'a> {
-    pub status: &'a Status,
-    /// Where in the track the user just went, in percent, until the player says so too.
-    pub held: Option<u8>,
-    /// Milliseconds since 1970.
-    pub now: i64,
-    /// The look of the other pieces.
-    pub dark: bool,
+/// What is playing: the card that the Control Center has, in the colours of the cover. `held` is where in the track the
+/// user just went, in percent, until the player says so too, and `now` milliseconds since 1970.
+pub fn music(m: Option<&Media>, held: Option<u8>, now: i64) -> Page {
+    let Some(m) = m else {
+        let (title, more) = ("Nothing is playing", "Play music or a video in any app, and it shows up here.");
+        return below_tabs(vec![Item::new(Part::Said(0), [PAD, PAD, BODY[0] - 2. * PAD, BODY[1] - 2. * PAD], Look::Drop { over: false, icon: "\u{E8D6}", title, more }, format!("{title}. {more}"))], BODY, Part::Music);
+    };
+    let mut said = 0;
+    let v = player::pieces(m, held, now).into_iter().map(|p| {
+        let part = match p.does {
+            Some(Does::Previous) => Part::Previous, Some(Does::Play) => Part::Play, Some(Does::Next) => Part::Next, Some(Does::Seek) => Part::Seek,
+            Some(Does::Shuffle) => Part::Shuffle, Some(Does::Sound) => Part::Sound, Some(Does::Repeat) => Part::Repeat,
+            None if p.label.is_empty() => Part::None,
+            None => { said += 1; Part::Said(said - 1) }
+        };
+        Item { state: p.state, disabled: p.disabled, ..Item::new(part, p.area, Look::Player(p.look), p.label) }
+    }).collect();
+    let (mut v, w, h) = below_tabs(v, player::SIZE, Part::Music);
+    let tone = player::tone(m.cover.as_deref());
+    for i in &mut v {
+        // The colour goes all the way up, behind the buttons for the pages.
+        if i.look == Look::Player(player::Look::Paper) { i.area = [0., 0., w, h] }
+        i.tone = tone;
+    }
+    // Under everything else.
+    if let Some(at) = v.iter().position(|i| i.look == Look::Player(player::Look::Paper)) { v[..=at].rotate_right(1) }
+    (v, w, h)
 }
 
-impl Facts<'_> {
-    /// Music at the left, and the battery and switches at the right.
-    pub fn home(&self) -> Page {
-        const X: f32 = 170.;
-        const WIDE: f32 = 214.;
-        const LINE: f32 = 405.;
-        let ([w, h], s) = ([HOME[0] - RAIL, HOME[1]], self.status);
-        let side = h - 2. * PAD;
-        let mut v = vec![];
-        let cover = [PAD, PAD, side, side];
-        match &s.media {
-            Some(m) => {
-                v.push(Item::plain(cover, Look::Cover(m.cover.clone())));
-                v.push(Item::new(Part::Said(0), [X, 18., WIDE, 24.], text(&m.title, Font::Title, 17., Ink::Strong), named(m)));
-                v.push(Item::plain([X, 42., WIDE, 20.], text(&m.artist, Font::Text, 13., Ink::Quiet)));
-                if let Some(t) = m.time {
-                    let part = self.held.map_or_else(|| t.part(m.playing, self.now), |h| h as f32 / 100.);
-                    let at = (t.length as f32 * part) as i64;
-                    let look = Look::Progress { part, past: clock(at), left: format!("-{}", clock((t.length / 1000 - at / 1000) * 1000)), handle: m.seek };
-                    let area = [X - HANDLE, 66., WIDE + 2. * HANDLE, 38.];
-                    let shown = format!("{} of {}", clock(at), clock(t.length));
-                    v.push(if m.seek { Item { state: State::Range { now: (part * 100.) as f64, min: 0., max: 100., step: 2., shown }, ..Item::new(Part::Seek, area, look, "Position") } } else { Item::new(Part::Said(1), area, look, shown) });
-                }
-                // Without a position there is more room.
-                let y = if m.time.is_some() { 112. } else { 92. };
-                let play = if m.playing { ("\u{F8AE}", "Pause") } else { ("\u{F5B0}", "Play") };
-                for (part, icon, name, x, can) in [(Part::Previous, "\u{E892}", "Previous track", 35., m.previous), (Part::Next, "\u{E893}", "Next track", WIDE - 35. - 36., m.next)] {
-                    v.push(Item { disabled: !can, ..Item::new(part, [X + x, y + 2., 36., 36.], Look::Icon(icon, 17., Ink::Strong), name) });
-                }
-                v.insert(v.len() - 1, Item::new(Part::Play, [X + WIDE / 2. - 20., y, 40., 40.], Look::Round(play.0), play.1));
-            }
-            None => {
-                v.push(Item::plain(cover, Look::Cover(None)));
-                v.push(Item::new(Part::Said(0), [X, 50., WIDE, 24.], text("Nothing is playing", Font::Title, 17., Ink::Strong), "Nothing is playing"));
-                let more = "Play music or a video in any app, and it shows up here.";
-                v.push(Item::new(Part::Said(1), [X, 78., WIDE, 40.], Look::Lines(more.into()), more));
-            }
-        }
-        v.push(Item::plain([LINE, PAD, 1., side], Look::Line));
-
-        let (x, wide) = (LINE + 20., w - PAD - LINE - 20.);
-        if let Some(b) = s.battery {
-            let ink = if b.plugged_in { Ink::Accent } else if b.percent <= 20 { Ink::Alert } else { Ink::Strong };
-            v.push(Item { help: "Opens Windows settings", ..Item::new(Part::Battery, [x - 8., 14., 108., 28.], Look::Battery { percent: b.percent, plugged_in: b.plugged_in, ink }, format!("Battery {}%{}", b.percent, if b.plugged_in { ", plugged in" } else { "" })) });
-        }
-        v.push(Item::new(Part::Settings, [x + wide - 28., 14., 32., 28.], Look::Icon("\u{E713}", 15., Ink::Quiet), "Settings"));
-
-        let mut tiles = vec![];
-        let radio = |part, icon, name, r: Radio| Item { state: State::On(r.on), disabled: r.locked, ..Item::new(part, [0.; 4], Look::Tile { icon, name, on: r.on }, format!("{name}{}", if r.changing { ", changing" } else if r.locked { ", unavailable" } else { "" })) };
-        if let Some(r) = s.wifi { tiles.push(radio(Part::Wifi, "\u{E701}", "Wi-Fi", r)) }
-        if let Some(r) = s.bluetooth { tiles.push(radio(Part::Bluetooth, "\u{E702}", "Bluetooth", r)) }
-        let mut switch = |part, icon, name, on| tiles.push(Item { state: State::On(on), ..Item::new(part, [0.; 4], Look::Tile { icon, name, on }, name) });
-        if let Some(v) = s.volume { switch(Part::Mute, if v.muted { "\u{E74F}" } else { "\u{E767}" }, "Mute", v.muted) }
-        switch(Part::Dark, "\u{E708}", "Dark look", self.dark);
-        const GAP: f32 = 8.;
-        let (n, top) = (tiles.len(), 48.);
-        let rows = n.div_ceil(2);
-        let tall = (h - PAD - top - GAP * (rows - 1) as f32) / rows as f32;
-        for (i, mut t) in tiles.into_iter().enumerate() {
-            // An odd one gets the whole row.
-            let one = if i + 1 == n && n % 2 == 1 { wide } else { (wide - GAP) / 2. };
-            t.area = [x + (i % 2) as f32 * (one + GAP), top + (i / 2) as f32 * (tall + GAP), one, tall];
-            v.push(t);
-        }
-        beside_rail(v, Part::Home)
+/// A page below the buttons for the pages. They are in the middle, so they stay under the pointer when a page is wider than the last.
+fn below_tabs(mut v: Vec<Item>, [w, h]: [f32; 2], on: Part) -> Page {
+    const TAB: [f32; 2] = [42., 28.];
+    const GAP: f32 = 4.;
+    for i in &mut v { i.area[1] += TOP }
+    let all = [(Part::Music, "\u{E8D6}", "Music"), (Part::Files, "\u{E8B7}", "Files"), (Part::Clips, "\u{E77F}", "Clipboard"), (Part::Timer, WATCH, "Timer")];
+    let left = (w - all.len() as f32 * (TAB[0] + GAP) + GAP) / 2.;
+    for (n, (part, icon, name)) in all.into_iter().enumerate() {
+        v.insert(n, Item { state: State::Chosen(part == on), ..Item::new(part, [left + n as f32 * (TAB[0] + GAP), 9., TAB[0], TAB[1]], Look::Tab { icon, on: part == on }, name) });
     }
-}
-
-/// The page at the right of the buttons for the pages.
-fn beside_rail(mut v: Vec<Item>, on: Part) -> Page {
-    for i in &mut v { i.area[0] += RAIL }
-    for (n, (part, icon, name)) in [(Part::Home, "\u{E80F}", "Home"), (Part::Files, "\u{E8B7}", "Files"), (Part::Clips, "\u{E77F}", "Clipboard"), (Part::Timer, WATCH, "Timer")].into_iter().enumerate() {
-        v.insert(n, Item { state: State::Chosen(part == on), ..Item::new(part, [14., 12. + n as f32 * 38., 34., 34.], Look::Tab { icon, on: part == on }, name) });
-    }
-    (v, HOME[0], HOME[1])
+    (v, w, h + TOP)
 }
 
 /// Files that wait to be dragged somewhere.
@@ -319,13 +275,13 @@ pub const FIT_MORE: usize = 5;
 
 impl Waiting<'_> {
     pub fn page(&self) -> Page {
-        const WIDE: f32 = HOME[0] - RAIL - 2. * PAD;
+        const WIDE: f32 = BODY[0] - 2. * PAD;
         const TILE: [f32; 2] = [86., 108.];
         const GAP: f32 = 8.;
         let n = self.shelf.len();
         if self.over || n == 0 {
             let (title, more) = if self.over { ("Let go to keep them here", "The files stay where they are on your PC.") } else { ("Drop files here", if self.shots { "They wait here until you drag them somewhere else. New screenshots show up by themselves." } else { "They wait here until you drag them somewhere else." }) };
-            return beside_rail(vec![Item { state: if self.over { State::Live } else { State::None }, ..Item::new(Part::Said(0), [PAD, PAD, WIDE, HOME[1] - 2. * PAD], Look::Drop { over: self.over, icon: "\u{E896}", title, more }, format!("{title}. {more}")) }], Part::Files);
+            return below_tabs(vec![Item { state: if self.over { State::Live } else { State::None }, ..Item::new(Part::Said(0), [PAD, PAD, WIDE, BODY[1] - 2. * PAD], Look::Drop { over: self.over, icon: "\u{E896}", title, more }, format!("{title}. {more}")) }], BODY, Part::Files);
         }
         let count = if n == 1 { "1 file".into() } else { format!("{n} files") };
         let mut v = vec![Item::new(Part::Said(0), [PAD, 14., 180., 26.], text(&count, Font::Title, 15., Ink::Strong), count.clone())];
@@ -341,7 +297,7 @@ impl Waiting<'_> {
             v.push(Item { help: "Opens it. Drag it to use it somewhere else", ..Item::new(Part::File(i as u8), [left + at as f32 * (TILE[0] + GAP), 48., TILE[0], TILE[1]], Look::File { thumb: self.thumbs.get(&e.path).cloned(), name: short(e.name()) }, e.name()) });
         }
         if n > FIT { v.push(Item { disabled: shown.end == n, ..Item::new(Part::Later, [right - 32., 80., 32., 32.], Look::Icon("\u{E76C}", 13., Ink::Strong), "Older files") }) }
-        beside_rail(v, Part::Files)
+        below_tabs(v, BODY, Part::Files)
     }
 }
 
@@ -369,21 +325,21 @@ pub const FIELD_WIDE: f32 = FIELD[2] - FIELD_TEXT[0] - FIELD_TEXT[1];
 
 impl Copied<'_> {
     pub fn page(&self) -> Page {
-        const WIDE: f32 = HOME[0] - RAIL - 2. * PAD;
+        const WIDE: f32 = BODY[0] - 2. * PAD;
         const GAP: f32 = 8.;
         const HIGH: f32 = 104.;
         let right = PAD + WIDE;
         if !self.on {
             let (title, more) = ("Keep what you copy", "The last texts you copied, to find and copy again. They stay in this PC's memory until you exit, and are never saved or sent. What apps mark as private, as most password managers do, is left out.");
-            return beside_rail(vec![
+            return below_tabs(vec![
                 Item::new(Part::Said(0), [PAD, 20., WIDE, 26.], text(title, Font::Title, 17., Ink::Strong), title),
                 Item::new(Part::Said(1), [PAD, 50., 470., 56.], Look::Lines(more.into()), more),
                 Item { help: "Keeps the texts you copy from now on", ..Item::new(Part::TurnOn, [PAD, 118., 92., 30.], Look::Chip("Turn on", true), "Turn on") },
-            ], Part::Clips);
+            ], BODY, Part::Clips);
         }
         if self.clips.is_empty() {
             let (title, more) = ("Copy some text", "The last 50 texts show up here, except those that apps mark as private.");
-            return beside_rail(vec![Item::new(Part::Said(0), [PAD, PAD, WIDE, HOME[1] - 2. * PAD], Look::Drop { over: false, icon: "\u{E77F}", title, more }, format!("{title}. {more}"))], Part::Clips);
+            return below_tabs(vec![Item::new(Part::Said(0), [PAD, PAD, WIDE, BODY[1] - 2. * PAD], Look::Drop { over: false, icon: "\u{E77F}", title, more }, format!("{title}. {more}"))], BODY, Part::Clips);
         }
         let n = self.found.len();
         let mut v = vec![Item { state: State::Text { line: self.line.clone(), hint: FIND.into() }, ..Item::new(Part::Search, FIELD, Look::Search { line: self.line.clone(), typing: self.typing }, FIND) }];
@@ -407,7 +363,7 @@ impl Copied<'_> {
             // The card shows it already.
             v.push(Item { state: State::On(c.pinned), help: "Pinned texts stay when others go", ..Item::new(Part::Pin(i as u16), [x + wide - 30., y + HIGH - 28., 26., 24.], Look::Area, "Pin") });
         }
-        beside_rail(v, Part::Clips)
+        below_tabs(v, BODY, Part::Clips)
     }
 }
 
@@ -436,7 +392,7 @@ impl Clocks<'_> {
         let at = v.iter().position(|i| i.part == Part::Said(2)).unwrap_or(v.len());
         let more: Vec<Item> = if f.started() && !f.over() {
             let part = f.part(self.now);
-            let look = Look::Progress { part, past: String::new(), left: format!("of {} min", f.length()), handle: false };
+            let look = Look::Progress { part, of: format!("of {} min", f.length()) };
             vec![Item::new(Part::Said(4), [X[0] - HANDLE, 112., WIDE + 2. * HANDLE, 38.], look, format!("{}% done", (part * 100.) as i32))]
         } else {
             let mut m = vec![Item::new(Part::Shorter, [X[0], 118., 30., 28.], Look::Icon("\u{E738}", 12., Ink::Strong), "Shorter")];
@@ -450,34 +406,30 @@ impl Clocks<'_> {
         v.splice(at..at, more);
         let hint = "Both keep going while the notch is closed.";
         v.push(Item::new(Part::Said(5), [X[1], 122., WIDE, 20.], text(hint, Font::Text, 12., Ink::Quiet), hint));
-        v.push(Item::plain([298., PAD, 1., HOME[1] - 2. * PAD], Look::Line));
-        beside_rail(v, Part::Timer)
+        v.push(Item::plain([298., PAD, 1., BODY[1] - 2. * PAD], Look::Line));
+        below_tabs(v, BODY, Part::Timer)
     }
 }
 
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use platform::status::{Battery, Volume};
+    use platform::status::{Battery, Repeat, Status};
     use shell_core::track::Time;
 
     pub fn laptop() -> Status {
-        let on = Radio { on: true, ..Default::default() };
-        let media = Media { title: "Low Water".into(), artist: "The Tidelines".into(), playing: true, previous: true, next: true, seek: true, time: Some(Time { at: 76_000, length: 214_000, seen: 0, rate: 1000 }), ..Default::default() };
-        Status { battery: Some(Battery { percent: 79, plugged_in: false }), volume: Some(Volume { percent: 38, muted: false }), wifi: Some(on), bluetooth: Some(Radio { on: false, ..on }), media: Some(media), ..Default::default() }
+        let media = Media { title: "Low Water".into(), artist: "The Tidelines".into(), playing: true, previous: true, next: true, seek: true, time: Some(Time { at: 76_000, length: 214_000, seen: 0, rate: 1000 }), shuffle: Some(true), repeat: Some(Repeat::Off), ..Default::default() };
+        Status { battery: Some(Battery { percent: 79, plugged_in: false }), media: Some(media), ..Default::default() }
     }
     fn overlap(a: [f32; 4], b: [f32; 4]) -> bool { a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3] }
 
     #[test]
     fn everything_fits_on_the_open_notch() {
-        let full = laptop();
-        let states = [
-            full.clone(), Status::default(), Status { media: None, ..full.clone() }, Status { wifi: None, ..full.clone() }, Status { wifi: None, bluetooth: None, volume: None, ..full.clone() },
-            Status { media: full.media.clone().map(|m| Media { time: None, seek: false, ..m }), battery: None, ..full.clone() },
-        ];
-        for s in &states {
-            fits(Facts { status: s, held: None, now: 0, dark: true }.home());
+        let full = laptop().media.unwrap();
+        for m in [None, Some(full.clone()), Some(Media { time: None, seek: false, shuffle: None, repeat: None, ..full.clone() }), Some(Media { seek: false, artist: String::new(), playing: false, ..full })] {
+            fits(music(m.as_ref(), None, 0));
         }
+        fits(away(2));
         for (n, first) in [(0, 0), (1, 0), (6, 0), (7, 0), (7, 9), (30, 12)] {
             let mut shelf = Shelf::default();
             shelf.add(&(0..n).map(|i| format!(r"C:\a\{i}.txt")).collect::<Vec<_>>());
@@ -502,6 +454,7 @@ pub mod tests {
     }
     fn fits((v, w, h): Page) {
         {
+            assert!(w <= MOST[0] && h <= MOST[1]);
             for (n, i) in v.iter().enumerate() {
                 let [x, y, iw, ih] = i.area;
                 assert!(x >= 0. && y >= 0. && x + iw <= w && y + ih <= h && iw > 0. && ih > 0., "{:?} {:?}", i.part, i.area);
@@ -519,21 +472,21 @@ pub mod tests {
     #[test]
     fn it_follows_the_keyboard_from_left_to_right() {
         let s = laptop();
-        let (v, ..) = Facts { status: &s, held: None, now: 0, dark: true }.home();
-        assert_eq!(v.iter().filter(|i| i.active()).map(|i| i.part).collect::<Vec<_>>(), [Part::Home, Part::Files, Part::Clips, Part::Timer, Part::Seek, Part::Previous, Part::Play, Part::Next, Part::Battery, Part::Settings, Part::Wifi, Part::Bluetooth, Part::Mute, Part::Dark]);
+        let (v, ..) = music(s.media.as_ref(), None, 0);
+        assert_eq!(v.iter().filter(|i| i.active()).map(|i| i.part).collect::<Vec<_>>(), [Part::Music, Part::Files, Part::Clips, Part::Timer, Part::Previous, Part::Play, Part::Next, Part::Seek, Part::Shuffle, Part::Sound, Part::Repeat]);
     }
     /// Part of a test that has graphics.
     pub fn the_closed_notch_keeps_to_its_room(g: &Gfx) {
         let mut s = laptop();
         s.media.as_mut().unwrap().title = "A Very Long Title That Goes On And On Until The End".into();
         for (room, time) in [1000., 300., 200., 120.].into_iter().flat_map(|r| [(r, None), (r, Some(("24 min".into(), "24 minutes left".into(), true)))]) {
-            let (v, w, h) = closed(g, 13., &s, 0, &time, room, false);
+            let (v, w, h) = closed(g, 13., s.media.as_ref(), &time, room);
             // The cover and the sign beside it are the least there can be.
             assert!(w <= room.max(86.) + 1. && h == HIGH, "{room}: {w}");
             assert!(v.iter().all(|i| i.area[0] >= 0. && i.area[0] + i.area[2] <= w + 0.01));
             assert_eq!(v.iter().filter(|i| i.active()).count(), 1);
         }
-        assert_eq!(closed(g, 13., &s, 3, &None, 1000., true).2, SLIM[1]);
-        assert_eq!(closed(g, 13., &Status::default(), 3, &None, 1000., false).2, IDLE[1]);
+        let time = Some(("24 min".into(), "24 minutes left".into(), true));
+        assert_eq!(closed(g, 13., None, &time, 1000.).0[1].label, "Notch, 24 minutes left");
     }
 }

@@ -1,12 +1,13 @@
-//! The black shape itself. It hangs from the top edge of the screen or floats just below it, and springs from one size to another.
+//! The shape itself, in the solid colour of the panels. It hangs from the top edge of the screen or floats just below it, and springs from one size to another.
 use platform::comp::*;
 use platform::gfx::Gfx;
 use platform::{Interface, Result, h};
 use shell_core::pixels::cover;
 use std::cell::Cell;
-use ui::glass::{around, rounded};
+use ui::glass::{around, around_low, rounded};
 use ui::motion::{follow, jump, spring, v2};
 use ui::Theme;
+use crate::content::HIGH;
 
 /// Width, height, corner radius and distance from the top edge, in physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -14,7 +15,7 @@ pub struct Form { pub w: f32, pub h: f32, pub r: f32, pub top: f32 }
 
 /// How far the shape flares out where it meets the edge of the screen, at 100% scaling.
 pub const EAR: f32 = 9.;
-/// The shadow comes in between these heights. A closed notch lies flat.
+/// Between these heights the flat shadow of the closed notch gives way to the one of a panel.
 const SHADOW: [f32; 2] = [56., 150.];
 
 pub struct Shape {
@@ -27,6 +28,10 @@ pub struct Shape {
     form: Cell<Option<Form>>,
     /// It has been animated, and may still be moving.
     moved: Cell<bool>,
+    /// The left and the right flare, if it has any, with their size.
+    ears: Vec<SpriteVisual>,
+    ear: u32,
+    colour: Cell<[f32; 4]>,
 }
 
 impl Shape {
@@ -40,7 +45,9 @@ impl Shape {
 
         // The same amount on both sides of the middle, and on whole pixels.
         let body = c.CreateContainerVisual()?;
-        follow(c, &body, "Offset", "Vector3(-Round(p.w / 2), Round(p.top), 0)", &o, &[])?;
+        // Hanging, it may go up behind the edge but never swing away from it.
+        let top = if floating { "Round(p.top)" } else { "Min(Round(p.top), 0)" };
+        follow(c, &body, "Offset", &format!("Vector3(-Round(p.w / 2), {top}, 0)"), &o, &[])?;
         follow(c, &body, "Size", "Vector2(2 * Round(p.w / 2), Max(Round(p.h), 0))", &o, &[])?;
         let clip = rounded(c, &body.cast()?, 0.)?;
         // Corners can't be larger than the shape is at this moment.
@@ -57,31 +64,44 @@ impl Shape {
         body.Children()?.InsertAtTop(&fill)?;
 
         // Hanging, the picture of the shadow begins above the screen, so there is none along the edge.
-        let (brush, m) = around(g, t, if t.contrast { CLOSED_ROUND } else { t.radius.panel } * s, s)?;
-        let shadow = c.CreateSpriteVisual()?;
-        shadow.SetBrush(&brush)?;
-        let up = if floating { 0. } else { (2. * t.radius.panel * s).round() };
-        follow(c, &shadow, "Offset", "Vector3(-Round(p.w / 2) - m, Round(p.top) - m - up, 0)", &o, &[("m", m), ("up", up)])?;
-        follow(c, &shadow, "Size", "Vector2(2 * Round(p.w / 2) + 2 * m, Max(Round(p.h), 0) + 2 * m + up)", &o, &[("m", m), ("up", up)])?;
-        // In high contrast this is the outline, which is always there.
-        if !t.contrast { follow(c, &shadow, "Opacity", "Clamp((p.h - lo) / (hi - lo), 0, 1)", &o, &[("lo", SHADOW[0] * s), ("hi", SHADOW[1] * s)])? }
-
         let all = root.Children()?;
-        all.InsertAtTop(&shadow)?;
+        let up = if floating { 0. } else { (2. * t.radius.panel * s).round() };
+        let mut frames = vec![];
+        for low in [true, false] {
+            // In high contrast there is only the outline, the same at every size.
+            if low && t.contrast { continue }
+            let (brush, m) = if low { around_low(g, t, if floating { HIGH / 2. } else { CLOSED_ROUND } * s, s)? } else { around(g, t, if t.contrast { CLOSED_ROUND } else { t.radius.panel } * s, s)? };
+            let v = c.CreateSpriteVisual()?;
+            v.SetBrush(&brush)?;
+            follow(c, &v, "Offset", &format!("Vector3(-Round(p.w / 2) - m, {top} - m - up, 0)"), &o, &[("m", m), ("up", up)])?;
+            follow(c, &v, "Size", "Vector2(2 * Round(p.w / 2) + 2 * m, Max(Round(p.h), 0) + 2 * m + up)", &o, &[("m", m), ("up", up)])?;
+            if !t.contrast { follow(c, &v, "Opacity", if low { "1 - Clamp((p.h - lo) / (hi - lo), 0, 1)" } else { "Clamp((p.h - lo) / (hi - lo), 0, 1)" }, &o, &[("lo", SHADOW[0] * s), ("hi", SHADOW[1] * s)])? }
+            all.InsertAtTop(&v)?;
+            frames.push(v);
+        }
+        let n = (EAR * s).round().max(1.);
+        let mut ears = vec![];
         if !floating && !t.contrast {
-            let n = (EAR * s).round().max(1.);
             for right in [false, true] {
                 let ear = c.CreateSpriteVisual()?;
                 ear.SetSize(v2(n, n))?;
                 ear.SetBrush(&g.image(n as u32, &flare(n as u32, right, t.solid))?)?;
-                follow(c, &ear, "Offset", if right { "Vector3(Round(p.w / 2), 0, 0)" } else { "Vector3(-Round(p.w / 2) - n, 0, 0)" }, &o, &[("n", n)])?;
+                follow(c, &ear, "Offset", &format!("Vector3({}, {top}, 0)", if right { "Round(p.w / 2)" } else { "-Round(p.w / 2) - n" }), &o, &[("n", n)])?;
                 all.InsertAtTop(&ear)?;
+                ears.push(ear);
             }
         }
         all.InsertAtTop(&body)?;
-        // The outline lies on the fill, and is empty inside.
-        if t.contrast { all.Remove(&shadow)?; all.InsertAtTop(&shadow)? }
-        Ok(Self { root, body, p, form: Cell::new(None), moved: Cell::new(false) })
+        // The thin border lies on the fill, and is empty inside. Where the notch hangs from the edge, it would cut off the flares.
+        if t.contrast || floating { for v in &frames { all.Remove(v)?; all.InsertAtTop(v)? } }
+        Ok(Self { root, body, p, form: Cell::new(None), moved: Cell::new(false), ears, ear: n as u32, colour: Cell::new(t.solid) })
+    }
+
+    /// The flares belong to what is on the shape, which may have the colours of a cover.
+    pub fn tint(&self, g: &Gfx, colour: [f32; 4]) -> Result<()> {
+        if self.colour.replace(colour) == colour { return Ok(()) }
+        for (ear, right) in self.ears.iter().zip([false, true]) { ear.SetBrush(&g.image(self.ear, &flare(self.ear, right, colour))?)? }
+        Ok(())
     }
 
     /// Puts something on the shape that is `wide` pixels wide. It stays in the middle while the shape moves.

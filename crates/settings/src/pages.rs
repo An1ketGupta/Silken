@@ -16,7 +16,7 @@ pub const STEPS: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
-    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchSound, NotchShots, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, TaskbarButton, Wallpaper, AllMonitors, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
+    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchSound, NotchShots, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, TaskbarButton, Wallpaper, AllMonitors, BarHides, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
     Files, Engine(Engine), Record, Forget, Startup, StartupApps, TaskbarPage, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
     CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens the source code. */ Source, /** Opens a page of the website. */ Site(&'static str),
 }
@@ -77,7 +77,7 @@ impl Facts<'_> {
         vec![
             switch("Dock", "Your apps, at an edge of the screen", self.set.dock.enabled, Act::Dock),
             switch("Top bar", "The app in front, what's playing, and status", self.set.bar.enabled, Act::Bar),
-            switch("Notch", "In the middle of the top edge: what's playing, a few switches, files at hand, copied texts and a timer", self.set.notch.enabled, Act::Notch),
+            switch("Notch", "In the middle of the top edge: what's playing, files at hand, copied texts and a timer. Hidden while there is nothing to show", self.set.notch.enabled, Act::Notch),
             switch("Start", if self.set.hide_taskbar { "All your apps. Open it with its button in the dock or with the Windows key" } else { "All your apps. Open it with its button in the dock" }, self.set.start.enabled, Act::StartPanel),
             switch("Launcher", "Search for apps and files, and calculate", self.set.launcher.enabled, Act::Launcher),
             switch("Control Center", "Wi-Fi, Bluetooth, sound, music and the calendar", self.set.control_center.enabled, Act::ControlCenter),
@@ -139,6 +139,7 @@ impl Facts<'_> {
             }
             Page::Bar => {
                 v.push(Item::Title("Top bar"));
+                v.push(switch("Hide it when it isn't used", "Apps get the whole screen. Rest the pointer at the top edge, and the bar slides in", s.bar.hide, Act::BarHides));
                 v.push(switch("Show what's playing", if !s.notch.enabled { "Click it for the music card" } else if s.bar.all_monitors { "On the main monitor the notch shows it" } else { "The notch shows it at the moment" }, s.bar.now_playing, Act::Playing));
                 v.push(switch("Show on all monitors", "Otherwise only on the main one", s.bar.all_monitors, Act::AllMonitors));
                 if s.control_center.enabled { v.push(switch("Show notifications", "On the bar and below the clock. Windows asks you first. They are never stored or sent", s.control_center.notifications, Act::Notifications)) }
@@ -148,7 +149,7 @@ impl Facts<'_> {
             Page::Notch => {
                 let n = &s.notch;
                 v.push(Item::Title("Notch"));
-                v.push(switch("Show the notch", "On the main monitor. While it is on, it shows what's playing instead of the top bar", n.enabled, Act::Notch));
+                v.push(switch("Show the notch", "On the main monitor, instead of what's playing on the top bar. It is hidden until something plays, a timer runs or there is news", n.enabled, Act::Notch));
                 if n.enabled {
                     v.push(choice("Shape", n.floating, vec![("Hanging from the edge", false, Act::NotchShape(false)), ("Floating", true, Act::NotchShape(true))]));
                     v.push(switch("Open under the pointer", "Otherwise it opens with a click", n.hover, Act::NotchHover));
@@ -158,7 +159,7 @@ impl Facts<'_> {
                     v.push(switch("Say when something changes", "For a few seconds: charging, a low battery, headphones that connect, and new screenshots", n.news, Act::NotchNews));
                     v.push(switch("Hide it when sharing the screen", "It also stays out of screenshots and recordings", n.private, Act::NotchPrivate));
                     v.push(Item::Text("Drop files on the notch to keep them at hand, and drag them out where you need them. The files themselves stay where they are. The list is gone when you exit.".into()));
-                    v.push(Item::Text(format!("Press Ctrl+Alt+N to use the notch from the keyboard. It goes away while an app is in full screen.{}", if s.bar.enabled { "" } else { " Without the top bar only a thin line stays, so it covers nothing." })));
+                    v.push(Item::Text("While it is hidden, click the middle of the top edge or press Ctrl+Alt+N to open it.".into()));
                 }
             }
             Page::Launcher => {
@@ -206,7 +207,7 @@ impl Facts<'_> {
 
     pub fn step(&self, n: usize) -> Vec<Item> {
         let mut v = match n {
-            0 => vec![Item::Title("Welcome"), Item::Text("The dock and the top bar are already on your screen. Try them now if you like.".into()), Item::Text("Five short questions follow. You can skip them, and change everything later in Settings.".into())],
+            0 => vec![Item::Title("Welcome"), Item::Text("The dock is already on your screen. The top bar slides in when you rest the pointer at the top edge. Try them now if you like.".into()), Item::Text("Five short questions follow. You can skip them, and change everything later in Settings.".into())],
             1 => vec![Item::Title("Choose your look"), Item::Text("You can change it at any time in Settings.".into()), self.look(), self.accent(), self.wallpaper()],
             2 => { let mut v = vec![Item::Title("What would you like to use?")]; v.extend(self.pieces()); v }
             3 => vec![
@@ -250,6 +251,7 @@ pub fn apply(s: &mut Settings, a: Act) -> bool {
         Act::TaskbarButton => s.dock.taskbar ^= true,
         Act::Wallpaper => s.wallpaper ^= true,
         Act::Previews => s.dock.previews ^= true,
+        Act::BarHides => s.bar.hide ^= true,
         Act::AllMonitors => s.bar.all_monitors ^= true,
         Act::Playing => s.bar.now_playing ^= true,
         Act::Mode(m) => s.mode = m,

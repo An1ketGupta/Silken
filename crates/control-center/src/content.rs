@@ -4,13 +4,14 @@ use crate::nearby::List;
 use platform::notes::{Note, Notes};
 use platform::radio::Radio;
 use platform::sound;
-use platform::status::{Cover, Network, Repeat, Status, Want};
+use platform::status::{Cover, Network, Status, Want};
 use shell_core::calendar::{Day, ago};
 use shell_core::edit::Line;
 use shell_core::nearby::Sort;
-use shell_core::track::clock;
 use std::collections::HashMap;
 use std::sync::Arc;
+pub use ui::player::HANDLE;
+use ui::player::{self, Does};
 
 pub const PAD: f32 = 12.;
 pub const GAP: f32 = 10.;
@@ -24,8 +25,6 @@ const HEADING: f32 = 28.;
 const MEDIA: f32 = 76.;
 /// Beside a slider: its number.
 pub const NUMBER: f32 = 34.;
-/// Half a slider's handle, which reaches past the ends of the track.
-pub const HANDLE: f32 = 8.;
 const MORE: f32 = 28.;
 const WEEK: f32 = 34.;
 /// A notification with two lines of text, and with one.
@@ -83,8 +82,6 @@ pub enum Kind { /** With its number beside it. */ Number, Plain, Small }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Look {
     Card,
-    /// The whole panel in the colour of the cover.
-    Paper,
     Title(String, f32),
     Heading(String),
     Strong(String),
@@ -93,19 +90,14 @@ pub enum Look {
     Tile(&'static str, bool),
     Under { text: &'static str, more: bool },
     Icon(&'static str),
-    /// An icon that says whether something is on.
-    Flag(&'static str, bool),
     /// The picture of what is playing.
     Cover(Option<Arc<Cover>>),
-    /// The same, running off the right edge.
-    Side(Option<Arc<Cover>>),
-    /// A filled round button, and a quiet one.
+    /// A filled round button.
     Round(&'static str),
-    Soft(&'static str),
+    /// Something on the card with what is playing.
+    Player(player::Look),
     Slider(u8, Kind),
-    Progress { part: f32, past: String, left: String },
     Track { title: String, artist: String },
-    Headline { title: String, artist: String },
     Link { icon: &'static str, text: String },
     Big(String),
     Row { pic: Pic, name: String, detail: String, aside: String, end: End, /** There is another row above. */ line: bool },
@@ -133,7 +125,7 @@ pub struct Item {
     pub state: State,
     pub disabled: bool,
     /// Paper and ink, on a card in the colour of a cover.
-    pub tone: Option<[[u8; 3]; 2]>,
+    pub tone: Option<player::Tone>,
 }
 
 impl Item {
@@ -144,7 +136,7 @@ impl Item {
     pub fn disabled(mut self, yes: bool) -> Self { self.disabled = yes; self }
     pub fn role(&self) -> Role {
         if matches!(self.part, Part::Said(_)) { return Role::Label }
-        match (&self.look, &self.state) { (_, State::On(_)) => Role::Switch, (Look::Slider(..) | Look::Progress { .. }, _) => Role::Slider, (Look::Field { secret, .. }, _) => if *secret { Role::PasswordInput } else { Role::TextInput }, _ => Role::Button }
+        match (&self.look, &self.state) { (_, State::On(_)) => Role::Switch, (Look::Slider(..) | Look::Player(player::Look::Progress { .. }), _) => Role::Slider, (Look::Field { secret, .. }, _) => if *secret { Role::PasswordInput } else { Role::TextInput }, _ => Role::Button }
     }
     /// Can be pressed, dragged or reached with the keyboard.
     pub fn active(&self) -> bool { !matches!(self.part, Part::None | Part::Said(_)) && !self.disabled }
@@ -344,7 +336,7 @@ impl Facts<'_> {
             let buttons = 34. + 40. + 34. + 8.;
             let label = if m.artist.is_empty() { m.title.clone() } else { format!("{}, {}", m.title, m.artist) };
             p.v.push(Item::new(Part::Track, [PAD + 74., y + 4., FULL - 74. - buttons - 4., MEDIA - 8.], Look::Track { title: m.title.clone(), artist: m.artist.clone() }, label).help("Opens the music card"));
-            for (i, (part, (icon, name), can)) in player(m).into_iter().enumerate() {
+            for (i, (part, (icon, name), can)) in controls(m).into_iter().enumerate() {
                 // The middle one is larger.
                 let (x, size) = [(0., 32.), (35., 38.), (76., 32.)][i];
                 p.v.push(Item::new(part, [PAD + FULL - buttons + x, y + (MEDIA - size) / 2., size, size], if i == 1 { Look::Round(icon) } else { Look::Icon(icon) }, name).disabled(!can));
@@ -420,31 +412,17 @@ impl Facts<'_> {
             return p.end();
         };
         let mut p = Page::new();
-        p.v.push(Item::plain([0., 0., 372., 452.], Look::Paper));
-        let label = if m.artist.is_empty() { m.title.clone() } else { format!("{}, {}", m.title, m.artist) };
-        p.say([24., 20., 324., 128.], Look::Headline { title: m.title.clone(), artist: m.artist.clone() }, label);
-        p.v.push(Item::plain([196., 158., 176., 176.], Look::Side(m.cover.clone())));
-        for (i, (part, (icon, name), can)) in player(m).into_iter().enumerate() {
-            let area = [[24., 280., 50., 50.], [24., 158., 106., 106.], [80., 280., 50., 50.]][i];
-            p.v.push(Item::new(part, area, if i == 1 { Look::Round(icon) } else { Look::Soft(icon) }, name).disabled(!can));
+        let tone = player::tone(m.cover.as_deref());
+        for i in player::pieces(m, self.held.filter(|h| h.0 == Part::Seek).map(|h| h.1), self.now) {
+            let part = match i.does {
+                Some(Does::Previous) => Part::Previous, Some(Does::Play) => Part::Play, Some(Does::Next) => Part::Next, Some(Does::Seek) => Part::Seek,
+                Some(Does::Shuffle) => Part::Shuffle, Some(Does::Sound) => Part::Sound, Some(Does::Repeat) => Part::Repeat, None => Part::None,
+            };
+            let from = p.v.len();
+            if part == Part::None && !i.label.is_empty() { p.say(i.area, Look::Player(i.look), i.label) } else { p.v.push(Item::new(part, i.area, Look::Player(i.look), i.label).state(i.state).disabled(i.disabled)) }
+            p.v[from].tone = tone;
         }
-        if let Some(t) = m.time {
-            let part = self.held.filter(|h| h.0 == Part::Seek).map_or_else(|| t.part(m.playing, self.now), |h| h.1 as f32 / 100.);
-            let at = (t.length as f32 * part) as i64;
-            let look = Look::Progress { part, past: clock(at), left: format!("-{}", clock((t.length / 1000 - at / 1000) * 1000)) };
-            let area = [24. - HANDLE, 346., 324. + 2. * HANDLE, 48.];
-            let now = (part * 100.) as f64;
-            if m.seek { p.v.push(Item::new(Part::Seek, area, look, "Position").state(State::Range { now, min: 0., max: 100., step: 2., shown: format!("{} of {}", clock(at), clock(t.length)) })) } else { p.say(area, look, format!("{} of {}", clock(at), clock(t.length))) }
-        }
-        if let Some(on) = m.shuffle { p.v.push(Item::new(Part::Shuffle, [16., 402., 38., 38.], Look::Flag("\u{E8B1}", on), "Shuffle").state(State::On(on))) }
-        p.v.push(Item::new(Part::Sound, [167., 402., 38., 38.], Look::Icon("\u{E767}"), "Sound, apps and speakers"));
-        if let Some(r) = m.repeat {
-            let (icon, label) = match r { Repeat::Off => ("\u{E8EE}", "Repeat, off"), Repeat::All => ("\u{E8EE}", "Repeat, all"), Repeat::One => ("\u{E8ED}", "Repeat, this track") };
-            p.v.push(Item::new(Part::Repeat, [318., 402., 38., 38.], Look::Flag(icon, r != Repeat::Off), label));
-        }
-        let tone = m.cover.as_ref().and_then(|c| shell_core::tint::main_colour(&c.pixels)).map(shell_core::tint::poster);
-        for i in &mut p.v { i.tone = tone }
-        (p.v, 452.)
+        (p.v, player::SIZE[1])
     }
 
     fn today(&self) -> (Vec<Item>, f32) {
@@ -519,7 +497,7 @@ fn shown(v: u8, muted: bool) -> String { if muted { format!("{v}%, muted") } els
 /// A switch, its name, and what the name opens.
 type Tile = (Item, &'static str, Option<(Part, &'static str)>);
 type Control = (Part, (&'static str, &'static str), bool);
-fn player(m: &platform::status::Media) -> [Control; 3] {
+fn controls(m: &platform::status::Media) -> [Control; 3] {
     let play = if m.playing { ("\u{F8AE}", "Pause") } else { ("\u{F5B0}", "Play") };
     [(Part::Previous, ("\u{E892}", "Previous track"), m.previous), (Part::Play, play, true), (Part::Next, ("\u{E893}", "Next track"), m.next)]
 }
@@ -531,7 +509,7 @@ pub(crate) mod tests {
     use platform::paired::Device;
     use platform::radio::Air;
     use shell_core::nearby::{Around, Found, Kind as Near, Lock, Near as One, Tie};
-    use platform::status::{Battery, Media, Volume};
+    use platform::status::{Battery, Media, Repeat, Volume};
     use shell_core::{apps::App, track::Time};
 
     const ON: Radio = Radio { on: true, changing: false, locked: false };
@@ -630,8 +608,8 @@ pub(crate) mod tests {
         assert_eq!(at(View::Panel, Some((Part::Volume, 90)), Part::Volume), Look::Slider(90, Kind::Number));
         assert_eq!(at(View::Panel, Some((Part::Volume, 90)), Part::Brightness), Look::Slider(67, Kind::Number));
         assert_eq!(at(View::Sound, Some((Part::App(1), 7)), Part::App(1)), Look::Slider(7, Kind::Small));
-        assert!(matches!(at(View::Music, Some((Part::Seek, 50)), Part::Seek), Look::Progress { past, left, .. } if past == "1:46" && left == "-1:47"));
-        assert!(matches!(at(View::Music, None, Part::Seek), Look::Progress { past, .. } if past == "1:16"));
+        assert!(matches!(at(View::Music, Some((Part::Seek, 50)), Part::Seek), Look::Player(player::Look::Progress { past, left, .. }) if past == "1:46" && left == "-1:47"));
+        assert!(matches!(at(View::Music, None, Part::Seek), Look::Player(player::Look::Progress { past, .. }) if past == "1:16"));
     }
     #[test]
     fn the_number_beside_a_slider_is_not_part_of_it() {

@@ -64,7 +64,11 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 
 Magnified icons need empty space above the dock, and that space must not swallow clicks meant for other apps. We use two windows: a larger **picture window** that ignores all input, and an invisible **input window** that covers only the dock and the icon under the pointer.
 
-The notch does the same. Its picture window always has the size of the open notch, so nothing has to be resized while the shape springs from one size to another, and its input window has the size of the shape. The bar's window reaches across the whole screen, so the notch comes to the front whenever the bar may have.
+The notch does the same. Its picture window always has the size of the largest page, so nothing has to be resized while the shape springs from one size to another, and its input window has the size of the shape. The bar's window reaches across the whole screen, so the notch comes to the front whenever the bar may have.
+
+While the bar or the notch is hidden, its input window is a strip of 2 px along the edge of the screen. That one feels the pointer, so nothing has to watch where it is. The hidden notch lies over the bar's strip and tells `app` when the pointer is on it, and `app` tells the bar to come.
+
+The music card is in `ui::player`, because the notch and the Control Center both show it and don't depend on each other.
 
 ### Dragging files out of the notch
 
@@ -206,7 +210,7 @@ Measured on a PC with 8 GB of memory and integrated graphics, using a release bu
 
 How we meet them:
 
-- React to events. The only regular timer is the clock, once a minute. While the music card is open and something plays, one more moves the time each second. The notch has the same for its first page, and one for its focus timer and stopwatch: it fires when a time that can be seen changes, and otherwise only at the end.
+- React to events. The only regular timer is the clock, once a minute. While the music card is open and something plays, one more moves the time each second. The notch has the same for its music page, and one for its focus timer and stopwatch: it fires when a time that can be seen changes, and otherwise only at the end.
 - Decode icons at the size shown, in a cache with a fixed limit.
 - Load Settings and other panels on demand, and free them after closing.
 - Stop all drawing while hidden or behind a fullscreen app. The clock stops while the screens are off, which also covers a locked PC.

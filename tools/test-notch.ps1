@@ -1,4 +1,4 @@
-# Drives the real notch: under the pointer, with a click and from the keyboard. Takes over the mouse, and mutes then unmutes the sound once.
+# Drives the real notch: under the pointer, with a click and from the keyboard. Takes over the mouse.
 # Plays a silent track. Changes no other setting of Windows. Saves one small picture in the Screenshots folder and deletes it again.
 # Copies three short texts and puts the text back that was on the clipboard, with its formatting. With anything but text there, it skips that part.
 # Its focus timer ends after a minute, with a sound.
@@ -10,36 +10,38 @@ function Check($n, $ok, $d = '') { if ($ok) { "PASS $n" } else { $script:fail++;
 function Wait-For([scriptblock]$t, [int]$ms = 4000) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.ElapsedMilliseconds -lt $ms) { try { if (& $t) { return $true } } catch { }; Start-Sleep -Milliseconds 60 }; $false }
 function Find($like, $win = 'Notch') { Get-Controls | Where-Object { $_.Name -like $like -and $_.Window -eq $win } | Select-Object -First 1 }
 function Notch { (Get-Controls | Where-Object Window -eq 'Notch').Name -join ' / ' }
-function Is-Open { [bool](Find 'Settings') }
+# Only an open one has buttons for its pages.
+function Is-Open { [bool](Find 'Clipboard') }
+# Hidden, it has nothing but the edge that opens it.
+function Is-Away { [bool](Find 'Notch') }
 $script:at = @(960, 500)
 function Go($x, $y) { [Desk]::Glide($at[0], $at[1], $x, $y, 12); $script:at = @($x, $y); Start-Sleep -Milliseconds 150 }
 function Click($like) { $c = Find $like; if ($c) { Go $c.X $c.Y; [Desk]::Click($false); Start-Sleep -Milliseconds 150 } else { "NOTE: no '$like' to click" } }
-function Shot($name) { Start-Sleep -Milliseconds 500; [Desk]::Shot(560, 0, 800, 260, "$Root\scratch\notch-$name.png") }
-$mid = [int]([Desk]::GetSystemMetrics(0) / 2); $low = @($mid, 600); $mine = @(); $kept = $null
+function Shot($name) { Start-Sleep -Milliseconds 500; [Desk]::Shot(560, 0, 800, 540, "$Root\scratch\notch-$name.png") }
+$mid = [int]([Desk]::GetSystemMetrics(0) / 2); $low = @($mid, 760); <# Below the music card at 150%, too. #> $mine = @(); $kept = $null
 Start-Shell $data
 try {
   Go @low
-  Check 'the closed notch is there' (Wait-For { (Find '*') -and -not (Is-Open) }) (Notch)
-  Shot 'closed'
-  Go $mid 4; Check 'opens under the pointer' (Wait-For { Is-Open } 1500) (Notch)
+  Check 'with nothing to show it is hidden' (Wait-For { Is-Away }) (Notch)
+  Shot 'away'
+  Go $mid 0; Start-Sleep -Milliseconds 900; Check 'and stays closed under the pointer' (-not (Is-Open)) (Notch)
+  [Desk]::Click($false); Check 'a click opens it' (Wait-For { Is-Open } 1500) (Notch)
   Shot 'open'
-  Go @low; Check 'closes after the pointer has left' (Wait-For { -not (Is-Open) } 1500) (Notch)
-  # Passing over it takes less time than opening does.
-  [Desk]::Glide($mid - 300, 4, $mid + 300, 4, 6); $script:at = @(($mid + 300), 4); Start-Sleep -Milliseconds 400
-  Check 'passing over it opens nothing' (-not (Is-Open)); Go @low
-
+  Go @low; Check 'closes after the pointer has left' (Wait-For { Is-Away } 1500) (Notch)
   $p = Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\media.ps1`" -Seconds 40" -PassThru; $mine += $p
   Check 'shows what is playing' (Wait-For { Find 'Playing Silent Test*' } 16000) (Notch)
   Check 'and the bar leaves it out' (-not (Find '*Silent Test*' 'Top bar'))
   Shot 'playing'
-  Go $mid 4; [void](Wait-For { Is-Open } 1500); Shot 'music'
+  # Passing over it takes less time than opening does.
+  [Desk]::Glide($mid - 300, 4, $mid + 300, 4, 6); $script:at = @(($mid + 300), 4); Start-Sleep -Milliseconds 400
+  Check 'passing over it opens nothing' (-not (Is-Open)); Go @low
+  Go $mid 12; Check 'opens under the pointer' (Wait-For { Is-Open } 1500) (Notch); Shot 'music'
   $c = Find 'Pause'; if ($c) { Go $c.X $c.Y; [Desk]::Click($false) }; Check 'a click pauses the track' (Wait-For { Find 'Play' }) (Notch)
-  $was = (Find 'Volume*' 'Top bar').Name; $c = Find 'Mute*'
-  if ($c) { Go $c.X $c.Y; [Desk]::Click($false); Check 'mute reaches Windows' (Wait-For { (Find 'Volume*' 'Top bar').Name -ne $was }); [Desk]::Click($false); Check 'and the sound is back' (Wait-For { (Find 'Volume*' 'Top bar').Name -eq $was }) "it was '$was'" } else { 'SKIPPED mute: this PC has no sound device' }
   Go @low; Check 'closes again' (Wait-For { -not (Is-Open) } 1500)
+  Check 'and goes away after a while' (Wait-For { Is-Away } 12000) (Notch)
 
   # The focus timer runs beside the other checks, and ends after them.
-  Go $mid 4; Click 'Timer'; Check 'has a page for the timer' (Wait-For { Find '25:00 left' }) (Notch)
+  Go $mid 0; [Desk]::Click($false); [void](Wait-For { Is-Open } 1500); Click 'Timer'; Check 'has a page for the timer' (Wait-For { Find '25:00 left' }) (Notch)
   Click 'Start stopwatch'; Check 'the stopwatch counts' (Wait-For { Find '0:01' } 2500) (Notch)
   Click 'Pause stopwatch'; Click 'Reset stopwatch'; Check 'and goes back to nothing' (Wait-For { Find '0:00' }) (Notch)
   1..5 | ForEach-Object { Click 'Shorter' }; Check 'minus makes it shorter' (Wait-For { Find '1:00 left' }) (Notch)
@@ -65,10 +67,12 @@ try {
   try { Go ($mid + 20) 660; Go $mid 10; Start-Sleep -Milliseconds 400; Shot 'over'; Go $mid 60; Start-Sleep -Milliseconds 200 } finally { [Desk]::Button($false) }
   Check 'a file can be dropped on it' (Wait-For { Find (Split-Path $PSCommandPath -Leaf) }) (Notch)
   Shot 'dropped'
-  Remove-Item $made; Go @low; [void](Wait-For { -not (Find 'Clear') } 2000); Go $mid 4
+  Remove-Item $made; Go @low; [void](Wait-For { -not (Find 'Clear') } 2000)
+  # The timer runs, so it opens on that page.
+  Go $mid 4; [void](Wait-For { Is-Open } 1500); Check 'opens on the page for what it shows' ([bool](Find 'Pause focus timer')) (Notch); Click 'Files'
   Check 'a deleted file goes away' (Wait-For { (Find 'Clear') -and -not (Find "Shell test $PID.png") }) (Notch)
   if ($c = Find 'Clear') { Go $c.X $c.Y; [Desk]::Click($false) }; Check 'Clear empties it' (Wait-For { Find 'Drop files here*' }) (Notch)
-  if ($c = Find 'Home') { Go $c.X $c.Y; [Desk]::Click($false) }
+  if ($c = Find 'Music') { Go $c.X $c.Y; [Desk]::Click($false) }
   Go @low; Stop-Process -Id $drop.Id; Start-Sleep -Milliseconds 400
 
   Add-Type -AssemblyName System.Windows.Forms; $clip = [Windows.Forms.Clipboard]
@@ -89,7 +93,7 @@ try {
     Go @low; Go $mid 4; [void](Wait-For { Find 'Shell test one,*' }); Click 'Pin'; Click 'Clear'
     Check 'Clear leaves the pinned one' (Wait-For { (Find 'Shell test one,*') -and -not (Find 'Shell test two,*') }) (Notch)
   }
-  Click 'Home'; Go @low; [void](Wait-For { -not (Is-Open) } 1500)
+  Click 'Music'; Go @low; [void](Wait-For { -not (Is-Open) } 1500)
 
   $front = [Desk]::GetForegroundWindow()
   [Desk]::Keys(0x11, 0x12, 0x4E); Check 'opens from the keyboard (Ctrl+Alt+N)' (Wait-For { Is-Open } 1500)

@@ -53,6 +53,9 @@ impl Glass {
 /// The high shadow and the border of a panel for something that isn't glass, and how far the picture reaches past it.
 pub fn around(g: &Gfx, t: &Theme, radius: f32, scale: f32) -> Result<(CompositionNineGridBrush, f32)> { frame_brush(g, t, radius, scale, ROOM, &HIGH_CASTS) }
 
+/// The same with the flat shadow of a [`Glass::low`] panel.
+pub fn around_low(g: &Gfx, t: &Theme, radius: f32, scale: f32) -> Result<(CompositionNineGridBrush, f32)> { frame_brush(g, t, radius, scale, LOW, &LOW_CASTS) }
+
 /// Shadow and border: one small picture whose middle is stretched, and which is empty there.
 fn frame_brush(g: &Gfx, t: &Theme, radius: f32, scale: f32, room: f32, casts: &[Cast]) -> Result<(CompositionNineGridBrush, f32)> {
     let m = (room * scale).ceil();

@@ -76,6 +76,14 @@ pub fn fullscreen_on(monitor: Rect) -> bool {
     }
 }
 
+/// Whether the first app window on `monitor`, counted from the front, is maximised. Its buttons are then in the corner of the screen.
+pub fn maximized_on(monitor: Rect) -> bool {
+    windows().into_iter().find(|h| unsafe {
+        let mut r = RECT::default();
+        is_app_window(*h) && !IsIconic(*h).as_bool() && GetWindowRect(*h, &mut r).is_ok() && monitor.contains((r.left + r.right) / 2, (r.top + r.bottom) / 2)
+    }).is_some_and(|h| unsafe { IsZoomed(h).as_bool() })
+}
+
 /// Whether a window that isn't minimised reaches into this area.
 pub fn covered(area: Rect) -> bool {
     windows().into_iter().any(|h| unsafe {

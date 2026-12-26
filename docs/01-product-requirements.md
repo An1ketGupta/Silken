@@ -63,7 +63,7 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 |---|---|---|
 | B1 | Show the active app's name, and the clock and date | Must |
 | B2 | Show battery, network and volume status | Must |
-| B3 | Reserve its own space so maximised windows don't cover it | Must |
+| B3 | Hide while nobody uses it, so apps get the whole screen, and come when the pointer touches the top edge. As a choice, stay and reserve its own space | Must |
 | B4 | Clicking a status item opens our Control Center, the clock our calendar, and what's playing our music card. With the Control Center turned off, the matching Windows control opens instead | Must |
 | B5 | Menu with Settings, Lock, Sleep, Restart, Shut down and Exit | Must |
 | B6 | Show on the main monitor or on all monitors | Must |
@@ -74,7 +74,7 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 
 | ID | Requirement | Priority |
 |---|---|---|
-| N1 | A notch in the middle of the top edge that shows what is playing and opens for the track, the battery and a few switches | Should |
+| N1 | A notch in the middle of the top edge that shows what is playing, opens for the track, and is hidden while it has nothing to show | Should |
 | N2 | Say for a moment when the PC charges, the battery is low, or headphones connect | Should |
 | N3 | Take files, show new screenshots, and hand both out again by dragging or copying | Should |
 | N4 | Clipboard history with search and pins, off until the user turns it on, and a focus timer with a stopwatch | Should |

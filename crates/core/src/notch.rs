@@ -2,6 +2,10 @@
 
 /// Resting on the notch this long opens it. Passing over it on the way to a window's title bar doesn't.
 pub const OPEN_AFTER: u32 = 140;
+/// The same where the notch is hidden and only the edge of the screen feels the pointer, which also goes there for other things.
+pub const OPEN_HIDDEN: u32 = 500;
+/// A paused track stays in sight this long.
+pub const LINGER: u32 = 10_000;
 /// It stays this long after the pointer has left, so missing its edge isn't punished.
 pub const CLOSE_AFTER: u32 = 320;
 /// How long news stays.

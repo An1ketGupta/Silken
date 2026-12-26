@@ -4,7 +4,7 @@ use platform::comp::CompositionBrush;
 use platform::gfx::{Align, Canvas, Font, Gfx};
 use platform::{Interface, Result};
 use shell_core::edit::Line;
-use ui::{Theme, paint::{cover, faint, outline, slider, soft}, theme::blend};
+use ui::{Theme, paint::{cover, faint, outline, slider, soft}, player::{self, toned}};
 
 /// Corners of the square switches.
 pub const TILE_ROUND: f32 = 20.;
@@ -14,18 +14,11 @@ pub const INSET: f32 = 12.;
 /// How far long text in a field moves to the left, so its cursor can be seen.
 pub fn shift(g: &Gfx, t: &Theme, l: &Line, wide: f32, s: f32) -> f32 { (g.text_at(l.text(), Font::Text, t.size.body * s, l.cursor()) - (wide - 2. * INSET) * s).max(0.) }
 
-/// The theme with the colours of a cover. High contrast keeps its own.
-pub fn toned(t: &Theme, tone: Option<[[u8; 3]; 2]>) -> Option<Theme> {
-    let [paper, ink] = tone.filter(|_| !t.contrast)?.map(|c| { let [r, g, b] = c.map(|v| v as f32 / 255.); [r, g, b, 1.] });
-    Some(Theme { text: ink, text2: blend(ink, 0.75, paper), accent: ink, on_accent: paper, solid: paper, card: paper, fill: faint(ink, 0.13), press: faint(ink, 0.22), line: faint(ink, 0.2), ..t.clone() })
-}
-
-
 pub fn item(g: &Gfx, theme: &Theme, i: &Item, s: f32) -> Result<CompositionBrush> {
     let own = toned(theme, i.tone);
     let t = own.as_ref().unwrap_or(theme);
     // One colour needs no picture of its own.
-    if i.look == Look::Paper { return g.solid(if own.is_some() { t.solid } else { [0.; 4] })?.cast() }
+    if i.look == Look::Player(player::Look::Paper) { return g.solid(if own.is_some() { t.solid } else { [0.; 4] })?.cast() }
     let [w, h] = [i.area[2], i.area[3]].map(|n| (n * s).round());
     g.draw(w, h, |c| paint(g, t, i, s, c))?.cast()
 }
@@ -45,7 +38,6 @@ fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
     };
     let icon = |c: &Canvas, what: &str, px: f32, area: [f32; 4], ink| c.text(what, Font::Icon, px * s, area, Align::Center, ink);
     match &i.look {
-        Look::Paper => Ok(()),
         Look::Card => {
             soft(c, t, all, t.radius.card * s, t.card, s)?;
             // White on nearly white needs an edge.
@@ -68,23 +60,9 @@ fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
             Ok(())
         }
         Look::Icon(what) => icon(c, what, if *what == "\u{E711}" || *what == "\u{E76C}" && wide < 30. { 10. } else { 16. }, all, if wide < 31. { ink2 } else { ink }),
-        Look::Flag(what, on) => {
-            icon(c, what, 16., all, if *on { ink } else { ink2 })?;
-            // Not only the shade says that it is on.
-            if *on { let d = 4. * s; c.fill([(w - d) / 2., h - d - 2. * s, d, d], d / 2., t.accent)? }
-            Ok(())
-        }
         Look::Cover(p) => cover(c, t, p, all, t.radius.small * s, s),
-        Look::Side(p) => {
-            // Its right corners lie past the edge of the panel, which cuts it off.
-            let (r, more) = (24. * s, 24. * s);
-            match p {
-                Some(p) => c.part(&p.pixels, p.size, [0., -more / 2., h + more], [0., 0., w + more, h], r),
-                None => { c.fill([0., 0., w + more, h], r, t.fill)?; icon(c, "\u{E8D6}", 48., all, ink2) }
-            }
-        }
-        Look::Round(what) => { c.fill(all, h / 2., ink)?; icon(c, what, if high > 60. { 38. } else { 16. }, all, t.solid) }
-        Look::Soft(what) => { soft(c, t, all, h / 2., t.fill, s)?; icon(c, what, 16., all, ink) }
+        Look::Round(what) => { c.fill(all, h / 2., ink)?; icon(c, what, 16., all, t.solid) }
+        Look::Player(look) => player::paint(g, t, look, i.disabled, (w, h), s, c),
         Look::Slider(v, kind) => {
             let end = if *kind == Kind::Number { NUMBER } else { 0. };
             let (thick, d, ink) = if *kind == Kind::Small { (4., 11., t.text2) } else { (6., 16., ink) };
@@ -92,22 +70,7 @@ fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
             if end > 0. { c.text(&v.to_string(), Font::Bold, t.size.body * s, [w - end * s, 0., end * s, h], Align::Right, ink)? }
             Ok(())
         }
-        Look::Progress { part, past, left } => {
-            let inner = w - 2. * HANDLE * s;
-            slider(c, t, [HANDLE * s, 0., inner, 26. * s], *part, (7., if i.active() { 13. } else { 7. }), ink, s)?;
-            let row = [HANDLE * s, 26. * s, inner, 18. * s];
-            c.text(past, Font::Bold, t.size.small * s, row, Align::Left, ink)?;
-            c.text(left, Font::Bold, t.size.small * s, row, Align::Right, ink)
-        }
         Look::Track { title, artist } => lines(c, 4., wide - 8., title, artist),
-        Look::Headline { title, artist } => {
-            // A long title gets two smaller lines.
-            let fits = |px: f32| g.text_width(title, Font::Title, px * s) <= w;
-            let (px, rows) = if fits(40.) { (40., 1.) } else if fits(30.) { (30., 1.) } else { (26., 2.) };
-            let tall = px * 1.36 * rows;
-            c.paragraph(title, Font::Title, px * s, [0., 0., w, tall * s], ink)?;
-            line(c, artist, Font::Bold, 16., [0., tall + 2., wide, 24.], ink2)
-        }
         Look::Link { icon: what, text } => {
             let (px, gap) = (t.size.small * s, if what.is_empty() { 0. } else { 22. * s });
             let long = g.text_width(text, Font::Text, px);
@@ -205,19 +168,6 @@ mod tests {
     use platform::status::Cover;
     use platform::theme::System;
     use shell_core::settings::Settings;
-    use ui::theme::contrast;
-
-    #[test]
-    fn a_card_in_the_colour_of_a_cover_is_readable() {
-        let sys = System { dark: true, accent: [0, 120, 212], transparency: true, animations: true, energy_saver: false, contrast: None, wall: None };
-        let t = Theme::new(&sys, &Settings::default());
-        for c in [[214, 46, 46], [240, 170, 30], [40, 160, 60], [30, 90, 200], [150, 60, 190]] {
-            let own = toned(&t, Some(shell_core::tint::poster(c))).unwrap();
-            for (ink, back) in [(own.text, own.solid), (own.text2, own.solid), (own.on_accent, own.accent), (own.text, blend(own.fill, own.fill[3], own.solid))] { assert!(contrast(ink, back) >= 4.5, "{c:?}: {}", contrast(ink, back)) }
-        }
-        let high = Theme::new(&System { contrast: Some([[0; 3], [255; 3], [26, 235, 255], [0; 3]]), ..sys }, &Settings::default());
-        assert!(toned(&high, Some([[200; 3], [0; 3]])).is_none());
-    }
 
     /// Draws every panel into `target/pictures`, without a window: cargo test -p control-center pictures -- --ignored
     #[test]
@@ -255,7 +205,7 @@ mod tests {
                             let own = toned(&t, i.tone);
                             let t = own.as_ref().unwrap_or(&t);
                             let [x, y, iw, ih] = i.area.map(|n| (n * s).round());
-                            if i.look == Look::Paper { if own.is_some() { c.fill([x, y, iw, ih], 0., t.solid)? } continue }
+                            if i.look == Look::Player(player::Look::Paper) { if own.is_some() { c.fill([x, y, iw, ih], 0., t.solid)? } continue }
                             c.at([x, y], |c| paint(&g, t, i, s, c))?;
                         }
                         Ok(())

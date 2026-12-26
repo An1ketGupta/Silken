@@ -205,7 +205,7 @@ impl Shell<'_> {
             (_, false) => self.bar = None,
         }
         // After the bar, because it lies on it.
-        let looks = notch::Looks { theme: Theme::black(&self.system, &self.set), set: self.set.notch.clone(), dark: theme.dark, bar: self.set.bar.enabled, monitor: main };
+        let looks = notch::Looks { theme: theme.clone(), set: self.set.notch.clone(), bar: self.set.bar.enabled, monitor: main };
         match (&mut self.notch, self.set.notch.enabled) {
             (Some(n), true) => n.update(looks)?,
             (None, true) => self.notch = Some(Notch::new(self.g.clone(), self.worker.clone(), self.finder.clone(), self.watch.clone(), self.control, looks)?),
@@ -587,15 +587,15 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             }
             s.check("bar", done);
         }
+        let mut sound = None;
         if let Some(n) = &mut s.notch {
             let done = n.handle(&e);
             // The keyboard brought the bar to the front.
             if matches!(e, Event::Hotkey(bar::HOTKEY)) { n.raise() }
             for r in n.requests() {
                 match r {
-                    notch::Request::OpenSettings => show = true,
                     notch::Request::KeepCopies => { let mut n = s.set.clone(); n.notch.clips = true; wanted = Some(n) }
-                    notch::Request::Dark(on) => { let mut n = s.set.clone(); n.mode = mode(on, s.system.dark); wanted = Some(n) }
+                    notch::Request::Sound(keyboard, back) => sound = Some((keyboard, back)),
                 }
             }
             s.check("notch", done);
@@ -622,6 +622,9 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 }
             }
             s.check("dock", done);
+        }
+        if let (Some((keyboard, back)), Some(m)) = (sound, s.screens.first().copied()) {
+            if s.panel.is_some() { s.toggle_panel(View::Sound, m, keyboard, back, Some((m.free.left + m.free.right) / 2)) } else { s.worker.send(Job::Open("ms-settings:sound".into())) }
         }
         if let Some((view, monitor, keyboard, back, from)) = panel { s.toggle_panel(view, monitor, keyboard, back, Some(from)) }
         if let Some(keyboard) = all {
@@ -711,7 +714,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             n.welcomed |= s.set.welcomed;
             if n.hide_taskbar != s.set.hide_taskbar { taskbar.borrow_mut().hide(n.hide_taskbar && !s.safe) }
             // A dock at the side starts below the bar, so both have to ask for space again, in order.
-            if n.bar.enabled != s.set.bar.enabled { platform::shell::ask_again() }
+            if (n.bar.enabled, n.bar.hide) != (s.set.bar.enabled, s.set.bar.hide) { platform::shell::ask_again() }
             let old = std::mem::replace(&mut s.set, n);
             if (old.launcher.enabled, &old.launcher.shortcut) != (s.set.launcher.enabled, &s.set.launcher.shortcut) { s.take_shortcut(Some(&old.launcher.shortcut)) }
             if old.overview.enabled != s.set.overview.enabled && !s.safe { s.fixed_shortcuts(); }
@@ -729,6 +732,9 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             // Whoever turns reports off doesn't want the old one kept either.
             if old.crash_reports && !s.set.crash_reports { for f in [CRASHED, LAST_CRASH] { let _ = std::fs::remove_file(dir.join(f)); } }
         }
+        // A bar that hides itself stays while a card is open below it, and comes when the pointer is at the hidden notch, which lies over its edge.
+        let needed = s.panel.as_ref().and_then(|p| p.open_on()).or_else(|| s.screens.first().map(|m| m.rect).filter(|_| s.notch.as_ref().is_some_and(|n| n.touched())));
+        if let Some(b) = &mut s.bar { b.keep(needed) }
         if rebuild { step("rebuilding"); let r = s.build(); s.check("rebuild", r); step("rebuilt") }
         if rebuild || matches!(e, Event::Foreground | Event::Fullscreen { .. } | Event::WindowList(_) | Event::Timer(TIMER_RESERVE | TIMER_REBUILD)) { s.guard(); s.take_windows_key() }
         if matches!(e, Event::Foreground | Event::WindowList(_) | Event::Timer(TIMER_EDGE)) { s.guard.raise() }

@@ -247,6 +247,8 @@ impl Surface {
     }
     /// Like [`Self::place`], but what lies in front of it stays there.
     pub fn resize(&self, r: Rect) { unsafe { let _ = SetWindowPos(self.h, None, r.left, r.top, r.width(), r.height(), SWP_NOZORDER | SWP_NOACTIVATE); } }
+    /// Where it is on the screen.
+    pub fn area(&self) -> Rect { let mut r = RECT::default(); unsafe { let _ = GetWindowRect(self.h, &mut r); } Rect::new(r.left, r.top, r.right, r.bottom) }
     /// Whether this window lies in front of another one of ours.
     pub fn in_front_of(&self, o: &Self) -> bool {
         let mut h = self.h;

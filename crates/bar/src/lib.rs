@@ -12,16 +12,22 @@ use platform::status::{Status, Watch};
 use platform::system::{Power, clock, power};
 use platform::window::{Kind, Surface, cancel_timer, timer};
 use platform::worker::{Job, Worker};
-use platform::{Event, Key, Rect, Result, WinId, apps};
+use platform::{Event, Interface, Key, Rect, Result, WinId, apps};
 use shell_core::apps::{Handle, Window};
 use shell_core::notch::room;
 use shell_core::settings::Settings;
 use std::rc::Rc;
 use ui::menu::From;
-use ui::motion::{v2, v3};
+use ui::motion::{slide, v2, v3};
 use ui::{Glass, Menu, Outcome, Row, Sheet, Theme, glass::LOW, paint};
 
 pub const TIMER_CLOCK: usize = 20;
+/// The pointer has rested at the top edge.
+const TIMER_COME: usize = 21;
+/// Nobody uses the bar any more.
+const TIMER_GO: usize = 22;
+/// It has slid out of sight.
+const TIMER_GONE: usize = 23;
 pub const HOTKEY: i32 = 2;
 const HEIGHT: f32 = 38.;
 /// Room between the end of a group and what is on it.
@@ -32,6 +38,16 @@ const COVER: f32 = 26.;
 /// Icons of apps with notifications, and how far apart they are.
 const FACE: f32 = 20.;
 const OVER: f32 = 13.;
+
+/// How much of a hidden bar still feels the pointer, in physical pixels at any scaling.
+const FEELER: i32 = 2;
+/// How long the pointer rests at the edge before the bar comes, in milliseconds. Passing by on the way to a tab isn't enough.
+const COME_AFTER: u32 = 180;
+/// How long the bar stays after the pointer left it, and when it has just started.
+const GO_AFTER: u32 = 400;
+const FIRST: u32 = 2500;
+/// The buttons of a maximised window lie in the corner. There the bar stays away, so that throwing the pointer there still closes the window.
+const CORNER: f32 = 140.;
 
 /// What opens below the bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +69,7 @@ pub enum Request {
 pub const BELOW: f32 = 2. * MARGIN + HEIGHT;
 
 #[derive(Clone)]
-enum Act { Search, Overview, Settings, Dock, AllMonitors, NowPlaying, WindowsSettings, Taskbar, Ask(Power), Do(Power), Exit, Nothing }
+enum Act { Search, Overview, Settings, Dock, Hide, AllMonitors, NowPlaying, WindowsSettings, Taskbar, Ask(Power), Do(Power), Exit, Nothing }
 
 struct Button { part: Part, label: String, left: f32, right: f32, /** Only text. */ quiet: bool }
 
@@ -73,7 +89,16 @@ struct Strip {
     lit: Option<usize>,
     pressed: Option<usize>,
     hidden: bool,
+    away: Away,
+    /// The pointer is on it.
+    inside: bool,
+    /// The corner is left to a maximised window.
+    corner: bool,
 }
+
+/// Whether the bar is out of sight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Away { No, /** On its way out, in a window that still has its full size. */ Leaving, Yes }
 
 pub struct Bar {
     g: Rc<Gfx>,
@@ -98,6 +123,8 @@ pub struct Bar {
     menu_on: usize,
     /// Strip that has keyboard focus.
     focus: Option<usize>,
+    /// The monitor where something else needs the bar, such as a card that is open below it.
+    kept: Option<Rect>,
     out: Vec<Request>,
 }
 
@@ -106,7 +133,7 @@ impl Bar {
         watch.show_media(set.bar.now_playing);
         watch.resend();
         worker.send(Job::ListWindows);
-        let mut b = Self { g, worker, watch, control, awake: true, theme, set, strips: vec![], status: Status::default(), notes: Notes::Off, clock: String::new(), windows: vec![], front: 0, name: "Desktop".into(), desktop: true, menu: None, menu_on: 0, focus: None, out: vec![] };
+        let mut b = Self { g, worker, watch, control, awake: true, theme, set, strips: vec![], status: Status::default(), notes: Notes::Off, clock: String::new(), windows: vec![], front: 0, name: "Desktop".into(), desktop: true, menu: None, menu_on: 0, focus: None, kept: None, out: vec![] };
         b.look_ahead();
         b.build(monitors)?;
         Ok(b)
@@ -122,10 +149,17 @@ impl Bar {
     }
 
     fn build(&mut self, monitors: &[Monitor]) -> Result<()> {
+        // One that is out of sight stays there, so changing the look doesn't make it flash.
+        let away: Vec<Rect> = self.strips.iter().filter(|s| s.away != Away::No).map(|s| s.monitor.rect).collect();
+        let first = self.strips.is_empty();
         self.strips.clear();
         let n = if self.set.bar.all_monitors { monitors.len() } else { 1 };
         for m in monitors.iter().take(n) { self.strips.push(Strip::new(&self.g, &self.theme, *m)?) }
-        for s in &self.strips { s.place() }
+        for s in &mut self.strips {
+            if self.set.bar.hide && away.contains(&s.monitor.rect) { s.away = Away::Yes; s.scene.root.SetIsVisible(false)? }
+            s.place()
+        }
+        if self.set.bar.hide { timer(self.control, TIMER_GO, if first { FIRST } else { GO_AFTER }) }
         self.tick();
         self.draw()?;
         self.refresh_fullscreen();
@@ -133,7 +167,7 @@ impl Bar {
     }
 
     /// Call after building, and after Explorer restarts, when Windows forgets reserved space.
-    pub fn reserve(&mut self) { for s in &mut self.strips { s.reserve() } }
+    pub fn reserve(&mut self) { for s in &mut self.strips { s.reserve(self.set.bar.hide) } }
 
     fn tick(&mut self) {
         let (text, wait) = clock();
@@ -171,8 +205,38 @@ impl Bar {
     fn refresh_fullscreen(&mut self) {
         for s in &mut self.strips {
             s.hidden = apps::fullscreen_on(s.monitor.rect);
+            if s.hidden { s.inside = false }
             s.surface.show(!s.hidden);
         }
+    }
+
+    /// Whether the bar has to stay on this monitor.
+    fn used(&self, i: usize) -> bool {
+        let s = &self.strips[i];
+        s.inside || s.pressed.is_some() || self.focus == Some(i) || self.menu.is_some() && self.menu_on == i || self.kept == Some(s.monitor.rect)
+    }
+    /// Brings a hidden bar back.
+    fn come(&mut self, i: usize) -> Result<()> { let t = self.theme.time.travel; self.strips[i].come(&self.g, t, self.theme.animate) }
+    /// Hides what isn't used in a moment, unless it is by then.
+    fn plan_to_go(&self) { if self.set.bar.hide { timer(self.control, TIMER_GO, GO_AFTER) } }
+    fn go(&mut self) -> Result<()> {
+        if !self.set.bar.hide { return Ok(()) }
+        let mut going = false;
+        for i in 0..self.strips.len() {
+            if self.strips[i].away != Away::No || self.used(i) { continue }
+            self.strips[i].go(&self.g, self.theme.time.travel, self.theme.animate)?;
+            going = true;
+        }
+        if going { timer(self.control, TIMER_GONE, if self.theme.animate { self.theme.time.travel + 20 } else { 1 }) }
+        Ok(())
+    }
+    /// Something else needs the bar on this monitor: a card below it, or the hidden notch that lies over its edge.
+    pub fn keep(&mut self, monitor: Option<Rect>) {
+        if monitor == self.kept { return }
+        self.kept = monitor;
+        let away = self.strips.iter().any(|s| Some(s.monitor.rect) == monitor && s.away != Away::No);
+        if away { timer(self.control, TIMER_COME, COME_AFTER) }
+        self.plan_to_go();
     }
 
     pub fn handle(&mut self, e: &Event) -> Result<()> {
@@ -190,7 +254,7 @@ impl Bar {
         }
         match e {
             // A new window comes to the front before it is visible, so look again now.
-            Event::WindowList(w) => { self.windows = w.clone(); self.look_ahead(); return self.draw() }
+            Event::WindowList(w) => { self.windows = w.clone(); self.look_ahead(); self.corners(); return self.draw() }
             Event::Status(s) => { self.status = s.clone(); return self.draw() }
             Event::Notes(n) => { self.notes = n.clone(); return self.draw() }
             Event::Screens(on) if *on == self.awake => return Ok(()),
@@ -204,9 +268,18 @@ impl Bar {
             Event::Foreground => {
                 self.look_ahead();
                 self.refresh_fullscreen();
+                self.corners();
                 return self.draw();
             }
-            Event::Hotkey(HOTKEY) => if let Some(s) = self.strips.first_mut() {
+            Event::Timer(TIMER_COME) => {
+                for i in 0..self.strips.len() { if self.strips[i].away != Away::No && self.used(i) { self.come(i)? } }
+                return Ok(());
+            }
+            Event::Timer(TIMER_GO) => return self.go(),
+            Event::Timer(TIMER_GONE) => { for s in &mut self.strips { s.gone()? } return Ok(()) }
+            Event::Hotkey(HOTKEY) if !self.strips.is_empty() => {
+                self.come(0)?;
+                let s = &mut self.strips[0];
                 s.surface.activate();
                 self.focus = Some(0);
                 return s.light(&self.g, &self.theme, Some(0), true);
@@ -215,13 +288,28 @@ impl Bar {
         }
         let Some(i) = self.strips.iter().position(|s| s.surface.id() == win) else { return Ok(()) };
         let s = &mut self.strips[i];
+        // What is on a bar that nobody can see can't be meant.
+        if s.away != Away::No {
+            match *e {
+                Event::Move { x, .. } if s.away == Away::Yes => {
+                    if s.in_corner(x) && apps::maximized_on(s.monitor.rect) { s.leave_corner(true); s.inside = false; return Ok(()) }
+                    if !std::mem::replace(&mut s.inside, true) { timer(self.control, TIMER_COME, COME_AFTER) }
+                    return Ok(());
+                }
+                Event::Down { .. } => { s.inside = true; return self.come(i) }
+                Event::Move { .. } | Event::Access { .. } => { s.inside |= matches!(e, Event::Move { .. }); self.come(i)?; self.plan_to_go() }
+                Event::Leave { .. } => { s.inside = false; cancel_timer(self.control, TIMER_COME); return Ok(()) }
+                _ => {}
+            }
+        }
+        let s = &mut self.strips[i];
         match *e {
-            Event::Move { x, y, .. } => { let at = s.at(x, y); s.light(&self.g, &self.theme, at, false)? }
-            Event::Leave { .. } => { s.pressed = None; s.light(&self.g, &self.theme, None, false)? }
+            Event::Move { x, y, .. } => { s.inside = true; let at = s.at(x, y); s.light(&self.g, &self.theme, at, false)? }
+            Event::Leave { .. } => { (s.pressed, s.inside) = (None, false); s.light(&self.g, &self.theme, None, false)?; self.plan_to_go() }
             Event::Down { x, y, .. } => { s.pressed = s.at(x, y); s.lit = s.pressed; s.shine(&self.g, &self.theme, false)? }
             Event::Up { x, y, .. } => { let (at, was) = (s.at(x, y), s.pressed.take()); s.shine(&self.g, &self.theme, false)?; if let Some(b) = at.filter(|_| at == was) { self.press(i, b, false)? } }
             Event::Fullscreen { .. } => self.refresh_fullscreen(),
-            Event::Deactivated { .. } => { self.focus = None; s.light(&self.g, &self.theme, None, false)? }
+            Event::Deactivated { .. } => { self.focus = None; s.light(&self.g, &self.theme, None, false)?; self.plan_to_go() }
             Event::Access { id, focus, .. } if id > 0 && (id as usize) <= s.buttons.len() => {
                 if focus { s.light(&self.g, &self.theme, Some(id as usize - 1), true)? } else { self.press(i, id as usize - 1, true)? }
             }
@@ -267,7 +355,7 @@ impl Bar {
         let mut rows = vec![Row::new("Settings", Act::Settings), Row::Line];
         if self.set.overview.enabled { rows.insert(0, Row::new("Window overview", Act::Overview)) }
         if self.set.launcher.enabled { rows.insert(0, Row::new("Search", Act::Search)) }
-        rows.extend([Row::check("Show dock", self.set.dock.enabled, Act::Dock), Row::check("Show what's playing", b.now_playing, Act::NowPlaying), Row::check("Show bar on all monitors", b.all_monitors, Act::AllMonitors)]);
+        rows.extend([Row::check("Show dock", self.set.dock.enabled, Act::Dock), Row::check("Hide bar automatically", b.hide, Act::Hide), Row::check("Show what's playing", b.now_playing, Act::NowPlaying), Row::check("Show bar on all monitors", b.all_monitors, Act::AllMonitors)]);
         rows.extend([
             Row::Line, Row::new("Windows Settings", Act::WindowsSettings),
         ]);
@@ -289,8 +377,12 @@ impl Bar {
     }
     fn close_menu(&mut self, give_back: bool) {
         self.menu = None;
+        self.plan_to_go();
         if give_back && self.front != 0 && !self.windows.iter().any(|w| w.handle == self.front && w.minimized) { apps::focus(self.front) }
     }
+
+    /// A maximised window may have come or gone.
+    fn corners(&mut self) { for s in &mut self.strips { if s.away == Away::Yes { s.leave_corner(apps::maximized_on(s.monitor.rect)) } } }
 
     fn act(&mut self, a: Act) -> Result<()> {
         let mut s = self.set.clone();
@@ -299,6 +391,7 @@ impl Bar {
             Act::Overview => { self.out.push(Request::OpenOverview); return Ok(()) }
             Act::Settings => { self.out.push(Request::OpenSettings); return Ok(()) }
             Act::Dock => s.dock.enabled ^= true,
+            Act::Hide => s.bar.hide ^= true,
             Act::AllMonitors => s.bar.all_monitors ^= true,
             Act::NowPlaying => s.bar.now_playing ^= true,
             Act::Taskbar => { self.out.push(Request::ShowTaskbar); return Ok(()) }
@@ -336,20 +429,47 @@ impl Strip {
         }
         scene.root.Children()?.InsertAtTop(&glow)?;
         let bar = AppBar::new(&surface);
-        Ok(Self { bar, surface, scene, access, monitor, groups, buttons: vec![], glow, lit: None, pressed: None, hidden: false })
+        Ok(Self { bar, surface, scene, access, monitor, groups, buttons: vec![], glow, lit: None, pressed: None, hidden: false, away: Away::No, inside: false, corner: false })
     }
 
-    fn reserve(&mut self) {
+    /// One that hides itself takes no space, so apps get the whole screen.
+    fn reserve(&mut self, hides: bool) {
         let (r, s) = (self.monitor.free, self.monitor.scale);
-        self.bar.reserve(None, r, ((MARGIN + HEIGHT + LOW) * s).ceil() as i32);
+        if hides { self.bar.listen() } else { self.bar.reserve(None, r, ((MARGIN + HEIGHT + LOW) * s).ceil() as i32) }
         // This comes a moment after starting, when the notch already lies in front of the bar. It has to stay there.
         self.surface.resize(self.area());
     }
     fn place(&self) { self.surface.place(self.area()) }
     fn area(&self) -> Rect {
         let (r, s) = (self.monitor.free, self.monitor.scale);
-        Rect::new(r.left, r.top, r.right, r.top + ((MARGIN + HEIGHT + LOW) * s).ceil() as i32)
+        if self.away == Away::Yes { return Rect::new(r.left, r.top, r.right - if self.corner { (CORNER * s) as i32 } else { 0 }, r.top + FEELER) }
+        Rect::new(r.left, r.top, r.right, r.top + self.high())
     }
+    fn high(&self) -> i32 { ((MARGIN + HEIGHT + LOW) * self.monitor.scale).ceil() as i32 }
+
+    fn go(&mut self, g: &Gfx, time: u32, animate: bool) -> Result<()> {
+        self.away = Away::Leaving;
+        slide(&g.comp, &self.scene.root.cast()?, v3(0., -self.high() as f32), time, animate)
+    }
+    /// Out of sight, so only the edge keeps feeling the pointer. Nothing to do if the bar came back meanwhile.
+    fn gone(&mut self) -> Result<()> {
+        if self.away != Away::Leaving { return Ok(()) }
+        self.away = Away::Yes;
+        self.corner = apps::maximized_on(self.monitor.rect);
+        self.surface.resize(self.area());
+        self.scene.root.SetIsVisible(false)
+    }
+    fn come(&mut self, g: &Gfx, time: u32, animate: bool) -> Result<()> {
+        if self.away == Away::No { return Ok(()) }
+        // Built out of sight, it hasn't slid there yet.
+        if self.away == Away::Yes { slide(&g.comp, &self.scene.root.cast()?, v3(0., -self.high() as f32), 0, false)? }
+        self.away = Away::No;
+        self.surface.resize(self.area());
+        self.scene.root.SetIsVisible(true)?;
+        slide(&g.comp, &self.scene.root.cast()?, v3(0., 0.), time, animate)
+    }
+    fn in_corner(&self, x: i32) -> bool { x >= self.monitor.free.width() - (CORNER * self.monitor.scale) as i32 }
+    fn leave_corner(&mut self, on: bool) { if std::mem::replace(&mut self.corner, on) != on { self.surface.resize(self.area()) } }
 
     fn at(&self, x: i32, y: i32) -> Option<usize> {
         let (x, y, s) = (x as f32, y as f32, self.monitor.scale);
@@ -487,6 +607,37 @@ mod tests {
     use platform::status::{Battery, Cover, Media, Network, Volume};
     use platform::theme::System;
     use std::sync::Arc;
+
+    #[test]
+    fn it_hides_and_comes_back() {
+        let Some(session) = platform::window::start().unwrap() else { println!("skipped: another copy is running"); return };
+        let t = Theme::new(&System { dark: true, accent: [0, 120, 212], transparency: false, animations: false, energy_saver: false, contrast: None, wall: None }, &Settings::default());
+        let dir = std::env::temp_dir().join(format!("bar-test-{}", std::process::id()));
+        let screen = platform::shell::monitors()[0];
+        let mut b = Bar::new(Rc::new(Gfx::new().unwrap()), Worker::start(&dir), Watch::start(), session.id(), t, Settings::default(), &[screen]).unwrap();
+        let win = b.strips[0].surface.id();
+        let high = |b: &Bar| b.strips[0].surface.area().height();
+        let does = |b: &mut Bar, all: &[Event]| { for e in all { b.handle(e).unwrap() } b.strips[0].away };
+        let (rests, leaves) = (|| Event::Move { win, x: 300, y: 0 }, || Event::Leave { win });
+        let gone = [Event::Timer(TIMER_GO), Event::Timer(TIMER_GONE)];
+        assert_eq!((b.strips[0].away, high(&b) > 30), (Away::No, true), "it shows itself after starting");
+        assert_eq!((does(&mut b, &gone), high(&b)), (Away::Yes, FEELER));
+        assert_eq!(does(&mut b, &[rests()]), Away::Yes, "not at once");
+        assert_eq!(does(&mut b, &[leaves(), Event::Timer(TIMER_COME)]), Away::Yes, "the pointer only passed by");
+        assert_eq!(does(&mut b, &[rests(), Event::Timer(TIMER_COME)]), Away::No);
+        assert!(high(&b) > 30);
+        assert_eq!(does(&mut b, &gone), Away::No, "the pointer is on it");
+        assert_eq!(does(&mut b, &[leaves(), Event::Timer(TIMER_GO)]), Away::Leaving);
+        assert_eq!(does(&mut b, &[rests(), Event::Timer(TIMER_GONE)]), Away::No, "it turns round on its way out");
+        does(&mut b, &[leaves()]);
+        assert_eq!(does(&mut b, &gone), Away::Yes);
+        // A card is open below it.
+        b.keep(Some(screen.rect));
+        assert_eq!(does(&mut b, &[Event::Timer(TIMER_COME)]), Away::No);
+        assert_eq!(does(&mut b, &gone), Away::No);
+        b.keep(None);
+        assert_eq!(does(&mut b, &gone), Away::Yes);
+    }
 
     /// Draws the bar into `target/pictures`, without a window: cargo test -p bar pictures -- --ignored
     #[test]

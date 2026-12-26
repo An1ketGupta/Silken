@@ -146,7 +146,7 @@ Questions 2 and 4 were about selling and are gone.
 | 2026-12-26 | Leave the lock screen, the volume pop-up, Alt+Tab and Windows' own notifications as they are | We know of no supported way to replace them | Proposed |
 | 2026-12-26 | A notch in the middle of the top edge, in five stages | You asked for it and approved the stages | Agreed, look waiting for approval |
 | 2026-12-26 | On the main monitor the notch takes the place of what's playing on the bar | Both would show the same, in the same place | Agreed |
-| 2026-12-26 | Without the top bar, only a thin line of the closed notch stays | Nothing reserves space then, and it would lie on browser tabs and title bars | Proposed |
+| 2026-12-26 | Without the top bar, only a thin line of the closed notch stays | Nothing reserves space then, and it would lie on browser tabs and title bars | Replaced: it is hidden while it has nothing to show |
 | 2026-12-26 | The bars beside the track don't move | You saw them move in the video. While anything moves, Windows draws the whole screen 60 times a second, for hours of music | Agreed |
 | 2026-12-26 | No processor and memory meters, song lyrics or volume pop-up in the notch | Meters need polling, lyrics need an internet service, and Windows' own volume pop-up can't be replaced in a supported way | Agreed |
 | 2026-12-26 | `Ctrl+Alt+N` opens the notch | Like our other fixed shortcuts. It blocks "ń" on a Polish keyboard, which adds to the open question about changeable shortcuts | Proposed |
@@ -158,5 +158,12 @@ Questions 2 and 4 were about selling and are gone.
 | 2026-12-26 | Choosing a copied text puts it on the clipboard, and the user pastes it | Pasting for them means sending keys to another app, which may be the wrong one by then | Proposed |
 | 2026-12-26 | A timer for the focus timer and the stopwatch, once a minute on the closed notch and once a second on their page and in the last minute | The time would stand still otherwise. It runs only while one of them does | Proposed |
 | 2026-12-26 | "Clear all" removes the listed notifications one by one, not with `ClearNotifications` | Clicking it left them there, while dismissing one worked. It also spares one that came in unseen | Confirmed with three test notifications |
+| 2026-12-26 | The top bar hides while nobody uses it, and comes at the top edge. As a choice it stays | You want apps to have the whole screen. It then reserves no space | Agreed |
+| 2026-12-26 | The hidden bar leaves the last 140 px of the edge to a maximised window | Throwing the pointer into the corner to close a window is a habit, and the bar would get in the way | Proposed |
+| 2026-12-26 | The notch is hidden while it has nothing to show | You asked for it. Files or copied texts that wait don't count, or it would hardly ever hide | Agreed, what counts is proposed |
+| 2026-12-26 | A paused track stays in the notch for ten seconds | Long enough to go on with it, and a player left open doesn't keep the notch there for hours | Proposed |
+| 2026-12-26 | The notch is light or dark like everything else | You asked for it. It was black in both | Agreed |
+| 2026-12-26 | The notch has the vertical music card, shared with the Control Center in `ui` | You found it better than the wide page. One piece of code draws both | Agreed |
+| 2026-12-26 | No Wi-Fi, Bluetooth, mute, look, battery or settings in the notch | You asked for it. The Control Center has them. Short news about the battery and headphones stay, and can be turned off | Agreed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

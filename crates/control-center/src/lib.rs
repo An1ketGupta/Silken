@@ -15,7 +15,7 @@ use platform::nearby::Nearby;
 use platform::notes::{Listener, Notes};
 use platform::radio::Air;
 use platform::shell::Monitor;
-use platform::status::{Cover, Repeat, Status, Want, Watch, Who};
+use platform::status::{Cover, Status, Want, Watch};
 use platform::window::{Keys, Kind, Surface, cancel_timer, timer};
 use platform::worker::{Job, Worker};
 use platform::{Event, Interface, Key, Rect, Result, Value, WinId, With, apps, clipboard, system};
@@ -25,7 +25,7 @@ use shell_core::panel::{step, value_at};
 use shell_core::pointer::Pointer;
 use std::{collections::HashMap, rc::Rc, sync::Arc};
 use ui::motion::{fade, v2, v3};
-use ui::{Glass, Sheet, Theme, glass::ROOM as SHADE, paint, text::edit};
+use ui::{Glass, Sheet, Theme, glass::ROOM as SHADE, paint, player, text::edit};
 
 const TIMER_SETTLE: usize = 40;
 const TIMER_GONE: usize = 41;
@@ -129,6 +129,9 @@ impl ControlCenter {
         Ok(())
     }
 
+    /// The monitor a panel is open on.
+    pub fn open_on(&self) -> Option<Rect> { self.panel.as_ref().map(|p| p.place.monitor.rect) }
+
     /// Opens a panel, or closes it if it is open.
     pub fn toggle(&mut self, mut place: Place) -> Result<()> {
         if let Some(p) = &self.panel {
@@ -139,7 +142,7 @@ impl ControlCenter {
             place.back = p.place.back;
             self.close(false)?;
         }
-        self.watch.controls(Who::Panel, true);
+        self.watch.controls(true);
         self.watch.open(place.view.want());
         if place.view == View::Today { self.listener.look() }
         (self.closing, self.month, self.before) = (None, 0, View::Panel);
@@ -305,7 +308,7 @@ impl ControlCenter {
             }
             Event::ClockChanged | Event::Timer(TIMER_SECOND) => return self.refresh(),
             Event::Timer(TIMER_COPIED) => { self.copied = false; return self.refresh() }
-            Event::Timer(TIMER_WARM) => { self.watch.controls(Who::Panel, true); return Ok(()) }
+            Event::Timer(TIMER_WARM) => { self.watch.controls(true); return Ok(()) }
             Event::Timer(TIMER_GONE) => { self.closing = None; return Ok(()) }
             Event::Timer(TIMER_SETTLE) => {
                 if self.panel.as_ref().is_some_and(|p| p.drag.is_some()) { return Ok(()) }
@@ -431,7 +434,7 @@ impl ControlCenter {
             Part::Previous | Part::Next => { self.watch.skip(part == Part::Next); return Ok(()) }
             Part::Shuffle => { if let Some(on) = self.status.media.as_ref().and_then(|m| m.shuffle) { self.watch.shuffle(!on) } return Ok(()) }
             Part::Repeat => {
-                if let Some(r) = self.status.media.as_ref().and_then(|m| m.repeat) { self.watch.repeat(match r { Repeat::Off => Repeat::All, Repeat::All => Repeat::One, Repeat::One => Repeat::Off }) }
+                if let Some(r) = self.status.media.as_ref().and_then(|m| m.repeat) { self.watch.repeat(player::after(r)) }
                 return Ok(());
             }
             Part::Dark => { self.out.push(Request::Dark(!self.theme.dark)); return Ok(()) }
@@ -485,7 +488,7 @@ impl ControlCenter {
 fn radio(s: &Status, air: Air) -> Option<bool> { match air { Air::Wifi => s.wifi, Air::Bluetooth => s.bluetooth }.map(|r| r.on) }
 /// The most height for a panel.
 fn room(p: &Place) -> f32 { p.monitor.free.height() as f32 / p.monitor.scale - p.top - 2. * MARGIN }
-impl Drop for ControlCenter { fn drop(&mut self) { self.watch.open(Want::Nothing); self.watch.controls(Who::Panel, false) } }
+impl Drop for ControlCenter { fn drop(&mut self) { self.watch.open(Want::Nothing); self.watch.controls(false) } }
 
 impl Panel {
     fn new(g: &Gfx, t: &Theme, place: Place) -> Result<Self> {
@@ -608,15 +611,16 @@ impl Panel {
         if let Some(i) = item {
             let s = self.place.monitor.scale;
             // On the play button, which has the colour of the ring, it couldn't be seen.
-            let out = if keyboard && matches!(i.look, Look::Round(_)) { paint::AROUND } else { 0. };
+            let out = if keyboard && matches!(i.look, Look::Round(_) | Look::Player(player::Look::Main(_))) { paint::AROUND } else { 0. };
             let [x, y, w, h] = i.area;
             let [l, top, w, h] = [x - out, y - out, w + 2. * out, h + 2. * out].map(|n| (n * s).round());
             let r = match i.look {
-                Look::Round(_) | Look::Soft(_) | Look::Icon(_) | Look::Flag(..) | Look::Link { .. } | Look::Under { .. } | Look::Button(..) => w.min(h) / 2.,
+                Look::Player(player::Look::Progress { .. }) => t.radius.card * s,
+                Look::Round(_) | Look::Player(_) | Look::Icon(_) | Look::Link { .. } | Look::Under { .. } | Look::Button(..) => w.min(h) / 2.,
                 Look::Tile(..) => draw::TILE_ROUND * s,
                 _ => t.radius.card * s,
             };
-            let own = draw::toned(t, i.tone);
+            let own = player::toned(t, i.tone);
             let t = own.as_ref().unwrap_or(t);
             self.glow.SetOffset(v3(l, top))?;
             self.glow.SetSize(v2(w, h))?;
