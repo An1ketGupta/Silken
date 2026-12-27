@@ -41,6 +41,8 @@ pub enum Event {
     /// A titled window moved to a screen with different scaling.
     Rescaled { win: WinId, scale: f32 },
     Deactivated { win: WinId },
+    /// The last open window went away, and Windows gave the keyboard to [`crate::shell::Guard`] instead of its taskbar.
+    NobodyLeft,
     /// Files are being dragged over a window that accepts them.
     DragOver { win: WinId, x: i32, y: i32 },
     DragLeave { win: WinId },

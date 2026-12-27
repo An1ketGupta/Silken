@@ -157,7 +157,9 @@ extern "system" fn surface(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             WM_LBUTTONDOWN => { SetCapture(h); post(Event::Down { win, x, y }) }
             WM_LBUTTONUP => { let _ = ReleaseCapture(); post(Event::Up { win, x, y }) }
             WM_RBUTTONUP => post(Event::RightUp { win, x, y }),
-            WM_MOUSEACTIVATE if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0 != 0 => return LRESULT(MA_NOACTIVATE as _),
+            WM_MOUSEACTIVATE if keys(h) == Keys::Passing || GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0 != 0 => return LRESULT(MA_NOACTIVATE as _),
+            WM_ACTIVATE if keys(h) == Keys::Passing => if w.0 as u32 & 0xFFFF != WA_INACTIVE { post(Event::NobodyLeft) },
+            WM_KEYDOWN | WM_SYSKEYDOWN | WM_KEYUP | WM_SYSKEYUP if keys(h) == Keys::Passing => return DefWindowProcW(h, m, w, l),
             WM_ACTIVATE if w.0 as u32 & 0xFFFF == WA_INACTIVE => post(Event::Deactivated { win }),
             WM_KEYDOWN | WM_SYSKEYDOWN if keys(h) == Keys::Recording => {
                 let k = VIRTUAL_KEY(w.0 as u16);
@@ -225,6 +227,8 @@ pub enum Kind {
     Picture,
     /// Invisible, and takes clicks without becoming active.
     Input,
+    /// Like Input, but Windows may give it the keyboard once no app is left to have it. It passes that on, see [`Event::NobodyLeft`].
+    Edge,
     /// Shows pixels and takes clicks without becoming active.
     Panel,
     /// Like Panel, but becomes active, so it can take keys and close when it loses focus.
@@ -235,8 +239,8 @@ pub enum Kind {
 
 /// What a window does with the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Keys { Moving = 0, Typing = 1, Recording = 2 }
-fn keys(h: HWND) -> Keys { match unsafe { GetWindowLongPtrW(h, GWLP_USERDATA) } { 1 => Keys::Typing, 2 => Keys::Recording, _ => Keys::Moving } }
+pub enum Keys { Moving = 0, Typing = 1, Recording = 2, /** Wants none, and says so when it gets the keyboard. */ Passing = 3 }
+fn keys(h: HWND) -> Keys { match unsafe { GetWindowLongPtrW(h, GWLP_USERDATA) } { 1 => Keys::Typing, 2 => Keys::Recording, 3 => Keys::Passing, _ => Keys::Moving } }
 /// Whether Alt is down at this moment, whoever has the keyboard.
 pub fn alt_down() -> bool { unsafe { GetAsyncKeyState(VK_MENU.0 as i32) < 0 } }
 /// The key above Tab in the user's keyboard layout, and the character on it. None if it has a special meaning, as in Japanese.
@@ -255,13 +259,14 @@ impl Surface {
         unsafe {
             let titled = kind == Kind::Window;
             let mut ex = WS_EX_NOREDIRECTIONBITMAP | if titled { WS_EX_APPWINDOW } else { WS_EX_TOPMOST | WS_EX_TOOLWINDOW };
-            if !titled && kind != Kind::Popup { ex |= WS_EX_NOACTIVATE }
+            if !titled && !matches!(kind, Kind::Popup | Kind::Edge) { ex |= WS_EX_NOACTIVATE }
             if kind == Kind::Picture { ex |= WS_EX_LAYERED | WS_EX_TRANSPARENT }
             let h = CreateWindowExW(ex, CLASS, &HSTRING::from(title), if titled { WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX } else { WS_POPUP }, 0, 0, 0, 0, None, None, Some(GetModuleHandleW(None)?.into()), None)?;
             if kind == Kind::Picture { SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA)? }
             let on = TRUE;
             let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
             if titled { return Ok(Self { h }) }
+            if kind == Kind::Edge { SetWindowLongPtrW(h, GWLP_USERDATA, Keys::Passing as isize); }
             // Keep our own surfaces out of Aero Peek and the like.
             let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
             Ok(Self { h })
@@ -499,6 +504,25 @@ mod tests {
             assert_eq!(n, told);
         }
         println!("above Tab: {:?}", above_tab());
+    }
+
+    #[test]
+    fn the_strip_passes_the_keyboard_on_and_reports_nothing_else() {
+        let _turn = alone();
+        attach();
+        unsafe { RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(surface), hInstance: GetModuleHandleW(None).unwrap().into(), lpszClassName: CLASS, ..Default::default() }); }
+        // The test before may have closed a titled window, which reports that.
+        while take().is_some() {}
+        let win = Surface::new(Kind::Edge, "Edge test").unwrap();
+        // Windows only gives the keyboard to windows without this, once no app is left.
+        assert_eq!(unsafe { GetWindowLongPtrW(win.h, GWL_EXSTYLE) } as u32 & WS_EX_NOACTIVATE.0, 0);
+        unsafe {
+            assert_eq!(SendMessageW(win.h, WM_MOUSEACTIVATE, None, None).0, MA_NOACTIVATE as isize, "a click must not take the keyboard from an app");
+            // Gets the keyboard, a key arrives before it is passed on, and it is gone again.
+            for (m, w) in [(WM_ACTIVATE, WA_ACTIVE), (WM_KEYDOWN, VK_RETURN.0 as u32), (WM_KEYUP, VK_RETURN.0 as u32), (WM_ACTIVATE, WA_INACTIVE)] { SendMessageW(win.h, m, Some(WPARAM(w as _)), None); }
+        }
+        let seen: Vec<Event> = std::iter::from_fn(take).collect();
+        assert!(matches!(seen[..], [Event::NobodyLeft]), "{seen:?}");
     }
 
     /// Shows a small window for a moment, without the focus. cargo test -p platform flashing -- --ignored

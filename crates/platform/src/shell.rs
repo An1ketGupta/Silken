@@ -161,6 +161,9 @@ pub mod taskbar {
 
 /// Invisible strips over the screen edge where a hidden taskbar waits for the pointer, so it doesn't slide in.
 /// The taskbar itself isn't touched, and is as before once these are dropped.
+///
+/// When the last open window goes away, Windows gives the keyboard to the first window in front that takes it. That was the
+/// taskbar, which then slides in for a second, even if it loses the keyboard at once. The strips lie in front of it, so they get it instead.
 #[derive(Default)]
 pub struct Guard(Vec<(Surface, Rect)>);
 impl Guard {
@@ -172,7 +175,7 @@ impl Guard {
         if self.0.iter().map(|s| s.1).eq(areas.iter().copied()) { return Ok(()) }
         self.0.truncate(areas.len());
         for (i, a) in areas.into_iter().enumerate() {
-            if i == self.0.len() { self.0.push((Surface::new(Kind::Input, "Screen edge")?, a)) }
+            if i == self.0.len() { self.0.push((Surface::new(Kind::Edge, "Screen edge")?, a)) }
             self.0[i].1 = a;
             self.0[i].0.show(true);
         }

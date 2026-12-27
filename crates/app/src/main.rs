@@ -571,6 +571,8 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             }
             Event::Hotkey(control_center::HOTKEY) => if let Some(m) = s.screens.first().copied() { s.toggle_panel(View::Panel, m, true, platform::apps::front().map_or(0, |f| f.0), None) },
             Event::Notes(n) => s.notes = n.clone(),
+            // The desktop has it when nothing is open.
+            Event::NobodyLeft => give_to(0, session.id()),
             Event::Timer(TIMER_TASKBAR) => if s.reveal_again() { step("the taskbar didn't come, asked again") },
             Event::Timer(bar::TIMER_CLOCK) => s.listener.minute(),
             _ => {}

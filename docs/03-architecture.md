@@ -156,6 +156,10 @@ An auto-hidden taskbar appears when the pointer touches its screen edge, so it c
 - The taskbar can also end up in front of the dock. The strip then notices the pointer first and brings the dock forward, but not while the taskbar is open.
 - The strip is away while a fullscreen app is in front, and while the taskbar is at another edge.
 
+**When the last open window is minimised or closed,** Windows gives the keyboard to the first window from the front that takes it, and that was the taskbar. Measured on build 26300: we gave it to the desktop 16 ms later, but the taskbar slid in all the same and stayed for 1.1 seconds. After minimising from the dock, it often stayed for good, even once other windows were open. No supported call brought it down then: not `ABM_SETSTATE`, `ABM_ACTIVATE` or `ABM_WINDOWPOSCHANGED`.
+
+So Windows must not choose the taskbar at all. The strip lies just in front of it and takes the keyboard instead (`Kind::Edge`), says `Event::NobodyLeft`, and the desktop gets it about 15 ms later. As the strip has the keyboard at that moment, Windows doesn't refuse that. A click on the strip still doesn't take the keyboard from an app. Without the strip, so after closing a fullscreen app that was the last one, the taskbar can still come.
+
 ### Our Start instead of Windows' own
 
 Only while the user lets us hide the taskbar. We don't use keyboard hooks.
@@ -181,7 +185,7 @@ Only while the user lets us hide the taskbar. We don't use keyboard hooks.
 
 ### Taskbar while an app flashes
 
-Windows brings a hidden taskbar up while an app wants attention, over a dock at the bottom, and keeps it there. Only the user can stop this, with "Show flashing on taskbar apps" on the Windows taskbar page. There is no supported way to change it for them, so we only link to the page. We read where Windows keeps the choice (`TaskbarFlashing`) to know whether to show the link, and change nothing there.
+Windows brings a hidden taskbar up while an app wants attention, over a dock at the bottom, and keeps it there. Only the user can stop this, with "Show flashing on taskbar apps" on the Windows taskbar page. There is no supported way to change it for them, so we only link to the page. With the choice off, a flashing window left the taskbar down in a test on build 26300. We read where Windows keeps the choice (`TaskbarFlashing`) to know whether to show the link, and change nothing there.
 
 For everyone else, the dock makes way. Windows really moves the taskbar's window, in about 8 steps over 0.2 s to show it and 13 over 0.4 s to hide it, and announces each step (`EVENT_OBJECT_LOCATIONCHANGE`, from the taskbar's thread only). `Slides` passes these on, and `layout::lift` turns the first step in each direction into one movement of the dock. While the taskbar stands still, nothing is sent. The names of the taskbar's windows aren't documented; if they change, the dock just stays where it is.
 
