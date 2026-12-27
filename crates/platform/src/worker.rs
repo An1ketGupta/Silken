@@ -26,7 +26,7 @@ impl Worker {
                 match job {
                     Job::ListWindows => post(Event::WindowList(known.list())),
                     Job::ListBackground => post(Event::Background(background::list())),
-                    Job::Icon(app, size) => if let Some(pixels) = apps::icon(&app, size) { post(Event::Icon { app, size, pixels, dressed: false }) },
+                    Job::Icon(app, size) => if let Some(pixels) = apps::icon(&app, size) { post(Event::Icon { app, size, pixels, dressed: None }) },
                     Job::Dressed(..) => {} // See `send`.
                     Job::Covered(r) => post(Event::Covered(apps::covered(r))),
                     Job::Wallpaper(None) => post(Event::Wallpaper(wallpaper::look())),

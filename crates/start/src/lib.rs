@@ -312,7 +312,7 @@ impl Start {
             }
             Event::Recent(files) => { if self.set.start.files && *files != self.files { self.files = files.clone(); return self.fill() } return Ok(()) }
             Event::Person(name) => { self.person = name.clone(); return self.fill() }
-            Event::Icon { app, size, pixels, dressed: true } => return self.picture(&app.key, *size, pixels),
+            Event::Icon { app, size, pixels, dressed: Some(how) } if *how == self.theme.dress(self.set.dock.tiles) => return self.picture(&app.key, *size, pixels),
             Event::Picture { key, size, pixels } => return self.picture(key, *size, pixels),
             _ => {}
         }

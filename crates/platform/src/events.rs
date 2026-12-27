@@ -1,4 +1,4 @@
-use shell_core::{apps::{App, Background, Handle, Window}, search::Found, shortcut::Shortcut};
+use shell_core::{apps::{App, Background, Handle, Window}, pixels::Dress, search::Found, shortcut::Shortcut};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::sync::{Mutex, atomic::{AtomicIsize, AtomicU32, Ordering}};
@@ -95,7 +95,8 @@ pub enum Event {
     WorkAreaChanged { win: WinId },
     Timer(usize),
     Hotkey(i32),
-    Icon { app: App, size: u32, pixels: Vec<u8>, dressed: bool },
+    /// `dressed` is what was put around it, if anything. An answer can come after the look has changed, so whoever asked must compare it.
+    Icon { app: App, size: u32, pixels: Vec<u8>, dressed: Option<Dress> },
     Status(crate::status::Status),
     /// The notifications in Windows' list changed.
     Notes(crate::notes::Notes),

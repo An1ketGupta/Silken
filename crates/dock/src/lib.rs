@@ -506,8 +506,8 @@ impl Dock {
             }
             Event::Attention(w) => if self.waiting.ask(w, apps::front().map_or(0, |f| f.0)) { self.notice(w)? },
             Event::Fullscreen { win, .. } if win == me => if self.refresh_fullscreen() { self.show() },
-            Event::Icon { ref app, size, ref pixels, dressed: true } if size == self.icon_px() => self.v.set_icon(&self.g, &app.key, size, pixels)?,
-            Event::Icon { ref app, size, ref pixels, dressed: true } if size == self.small_px() && self.background.iter().any(|b| b.app.key == app.key) => {
+            Event::Icon { ref app, size, ref pixels, dressed: Some(how) } if size == self.icon_px() && how == self.theme.dress(self.set.dock.tiles) => self.v.set_icon(&self.g, &app.key, size, pixels)?,
+            Event::Icon { ref app, size, ref pixels, dressed: Some(how) } if how == BARE && size == self.small_px() && self.background.iter().any(|b| b.app.key == app.key) => {
                 let p: Picture = Rc::new((size, pixels.clone()));
                 if let Some(m) = &mut self.menu { m.set_picture(&self.g, &p, |a| matches!(a, Act::Behind(b) if b.app.key == app.key))? }
                 self.small.insert(app.key.clone(), p);
@@ -582,8 +582,8 @@ impl Dock {
         if self.stayed.is_empty() && std::mem::take(&mut self.unseen) { self.marks()? }
         self.background = all;
         if self.look == Look::Asked { self.look = Look::Done }
-        let (size, how) = (self.small_px(), Dress { tile: None, shadow: 0. });
-        for b in &self.background { if !self.small.contains_key(&b.app.key) { self.worker.send(Job::Dressed(b.app.clone(), size, how)) } }
+        let size = self.small_px();
+        for b in &self.background { if !self.small.contains_key(&b.app.key) { self.worker.send(Job::Dressed(b.app.clone(), size, BARE)) } }
         // The dock may have changed since the click, or the user has gone on to something else.
         let still = |a: &(usize, bool, Instant)| self.menu.is_none() && a.2.elapsed() < Duration::from_secs(2) && self.of_slot.get(a.0) == Some(&Some(BACKGROUND));
         match self.awaited.take().filter(still) { Some((slot, keyboard, _)) => self.background_menu(self.rest.centers[slot], keyboard), None => Ok(()) }
@@ -892,6 +892,8 @@ impl Dock {
     }
 }
 
+/// Icons in the list of background apps: the same size, with nothing around them.
+const BARE: Dress = Dress { tile: None, shadow: 0. };
 /// Width of the drawing below, before it gets the size and tile of the other icons.
 const SKETCH: u32 = 128;
 /// The Start button's own sign: four shapes, one of them round.

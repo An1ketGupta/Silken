@@ -23,6 +23,13 @@ fn choosing_pinning_and_leaving() {
     s.panel = Some(Panel::new(&g, &s.theme, place(true), Shape { search: true, files: true, phone: false }).unwrap());
     s.fill().unwrap();
     println!("opening takes {:.1} ms", began.elapsed().as_secs_f32() * 1000.);
+    // An icon with the tile of an earlier theme came late, and stayed in the dock.
+    let (pin, large) = (s.pins[0].clone(), s.panel.as_ref().unwrap().sizes()[0]);
+    let now = s.theme.dress(true);
+    for (how, taken) in [(shell_core::pixels::Dress { tile: Some([[1, 2, 3]; 2]), ..now }, false), (now, true)] {
+        s.handle(&Event::Icon { app: pin.clone(), size: large, pixels: vec![0; (large * large * 4) as usize], dressed: Some(how) }).unwrap();
+        assert_eq!(s.pictures[&(pin.key.clone(), large)].is_some(), taken);
+    }
     s.go(Some(Spot::Pin(0))).unwrap();
     let win = s.panel.as_ref().unwrap().id();
     let key = |s: &mut Start, key| s.handle(&Event::Key { win, key, with: With::default() }).unwrap();

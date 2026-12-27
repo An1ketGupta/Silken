@@ -43,7 +43,7 @@ pub fn start(dir: &Path) -> Sender<Wanted> {
     let ((tx, rx), icons) = (channel::<Wanted>(), Icons::new(dir));
     std::thread::Builder::new().name("icons".into()).spawn(move || {
         unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); }
-        let tell = |w: Wanted, pixels| post(Event::Icon { app: w.0, size: w.1, pixels, dressed: true });
+        let tell = |w: Wanted, pixels| post(Event::Icon { app: w.0, size: w.1, pixels, dressed: Some(w.2) });
         // Those from the disk are compared with Windows' own once things are quiet, as an app may have a new one.
         let mut check = VecDeque::new();
         loop {

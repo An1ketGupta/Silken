@@ -302,7 +302,7 @@ impl ControlCenter {
                 return self.follow(step);
             }
             Event::Notes(ref n) => { self.notes = n.clone(); return self.refresh() }
-            Event::Icon { ref app, size, ref pixels, dressed: false } if self.asked.contains(&app.key) => {
+            Event::Icon { ref app, size, ref pixels, dressed: None } if self.asked.contains(&app.key) => {
                 self.icons.insert(app.key.clone(), Arc::new(Cover { size, pixels: pixels.clone() }));
                 return self.refresh();
             }

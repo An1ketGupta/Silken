@@ -196,7 +196,7 @@ impl Overview {
                 if o.fill(&self.g, &self.theme, &all, &self.icons)? { let o = self.open.as_ref().unwrap(); self.ask_for_icons(o) }
                 return Ok(());
             }
-            Event::Icon { app, size, pixels, dressed: false } => {
+            Event::Icon { app, size, pixels, dressed: None } => {
                 let Some(o) = &self.open else { return Ok(()) };
                 let wanted = |t: &Tile| t.app.key == app.key && o.screens[t.screen].icons(t.at).any(|i| i == *size);
                 if !o.tiles.iter().any(wanted) { return Ok(()) }
