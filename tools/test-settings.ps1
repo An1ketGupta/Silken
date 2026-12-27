@@ -21,7 +21,8 @@ $script:Shell = Start-Process $Exe "--data `"$data`"" -PassThru
 try {
   Check 'the first run asks its questions' (Wait-For { Find 'Welcome' } 8000); [void][Desk]::Calm(8000); Photo 'setup-1'
   Check 'over a dock that already works' ([Desk]::IsWindowVisible([Desk]::FindWindowW('ShellLayer.Surface', 'Dock picture')))
-  Press 0x0D; Check 'Enter moves on to the look' (Wait-For { Find 'Choose your look' }); Photo 'setup-look'
+  Press 0x0D; Check 'Enter moves on to the themes' (Wait-For { Find 'Choose a theme' }); Photo 'setup-theme'
+  Press 0x0D; Check 'then to light and dark' (Wait-For { Find 'Choose your look' }); Photo 'setup-look'
   Press 0x0D; Check 'asks what to use' (Wait-For { Find 'What would you like to use?' }); Photo 'setup-2'
   Press 0x0D; Check 'asks about the taskbar' (Wait-For { Find 'Hide the Windows taskbar?' }); Photo 'setup-3'
   Press 0x0D; Check 'asks for a shortcut' (Wait-For { Find 'Open the launcher with a shortcut' }); Photo 'setup-4'
@@ -57,7 +58,9 @@ try {
   Click-On 'Start with Windows' 'Button'
   Click-On 'Launcher' 'Button'; Check 'a piece turned off is gone' (Wait-For { [Desk]::FindWindowW('ShellLayer.Surface', 'Launcher') -eq 0 })
   Click-On 'Top bar' 'Button'; Click-On 'Dock' 'Button'; Check 'the last piece stays on' (Wait-For { Get-Controls | Where-Object { $_.Window -eq 'Dock' } } 5000); [void][Desk]::Calm(8000)
-  Click-On 'Appearance' 'TabItem'; Click-On 'Light' 'RadioButton'; Check 'light colours apply at once' (Wait-For { Setting 'mode = "light"' }); [void][Desk]::Calm(8000); Photo 'settings-light'
+  Click-On 'Appearance' 'TabItem'; Click-On 'Nord' 'RadioButton'; Check 'a theme applies at once' (Wait-For { Setting 'theme = "nord"' }); [void][Desk]::Calm(8000); Photo 'settings-theme'
+  Press 0x28; Check 'Down goes to the one below' (Wait-For { Setting 'theme = "one"' }); [void][Desk]::Calm(8000)
+  Click-On 'Tide' 'RadioButton'; [void][Desk]::Calm(8000); Click-On 'Light' 'RadioButton'; Check 'light colours apply at once' (Wait-For { Setting 'mode = "light"' }); [void][Desk]::Calm(8000); Photo 'settings-light'
   Click-On 'Teal' 'RadioButton'; Check 'an accent applies at once' (Wait-For { Setting 'accent = "#0B7A75"' }); [void][Desk]::Calm(8000)
   Press @(0x12, 0x73); Check 'Alt+F4 closes only the window' ((Wait-For { [Desk]::FindWindowW('ShellLayer.Surface', $title) -eq 0 }) -and -not $Shell.HasExited)
   Check 'and leaves the dock' (Wait-For { -not (Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -like "$Product*" }) } 4000)

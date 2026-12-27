@@ -1,4 +1,4 @@
-# Writes the licences of all crates in the program to crates\app\licences.txt, which is part of the app.
+# Writes the licences of all crates in the program, and of the palettes behind some themes, to crates\app\licences.txt, which is part of the app.
 # Run it after changing dependencies. -Check only says whether the file is up to date.
 param([switch]$Check)
 $ErrorActionPreference = 'Stop'
@@ -26,6 +26,8 @@ foreach ($n in $names) {
 }
 if ($missing) { throw "No licence file found for: $($missing -join ', ')" }
 $out = "This program contains the following parts, used under these licences.`n`nThe Rust standard library (MIT OR Apache-2.0), copyright The Rust Project Contributors. https://www.rust-lang.org/policies/licenses`nIts MIT licence has the same terms as the MIT licences below.`n"
+# The palettes that some themes are based on aren't crates.
+$out += "`n" + ([IO.File]::ReadAllText("$PSScriptRoot\licences\themes.txt") -replace "`r", '').Trim() + "`n"
 foreach ($t in $texts.Keys) { $out += "`n$('-' * 78)`n$($texts[$t] -join "`n")`n`n$t`n" }
 if ($Check) { if ([IO.File]::ReadAllText($file) -replace "`r", '' -ne $out) { 'licences.txt is out of date. Run tools\make-licences.ps1'; exit 1 }; 'licences.txt is up to date'; exit 0 }
 [IO.File]::WriteAllText($file, $out)

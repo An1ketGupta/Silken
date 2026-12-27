@@ -1,4 +1,5 @@
-use crate::look::{Look, Mix, Radius, Shade, Size, Springs, TIDE, Time};
+use crate::look::{Look, Mix, Radius, Shade, Size, Springs, Time};
+use crate::themes::find;
 use platform::gfx::Rgba;
 use platform::theme::{Rgb, System};
 use shell_core::pixels::Dress;
@@ -97,7 +98,7 @@ impl Theme {
         let c = |v: Rgba| [0, 1, 2].map(|i| (v[i] * 255.).round() as u8);
         Dress { tile: (tiles && !self.contrast).then(|| self.tile.map(c)), shadow: if self.contrast { 0. } else { 0.3 } }
     }
-    pub fn new(sys: &System, set: &Settings) -> Self { Self::of(&TIDE, sys, set) }
+    pub fn new(sys: &System, set: &Settings) -> Self { Self::of(find(&set.theme), sys, set) }
     pub fn of(look: &Look, sys: &System, set: &Settings) -> Self {
         let dark = match set.mode { Mode::Auto => sys.dark, Mode::Light => false, Mode::Dark => true };
         let shade: &Shade = if dark { &look.dark } else { &look.light };
@@ -140,33 +141,35 @@ impl Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::themes::LOOKS;
     fn sys(dark: bool, accent: Rgb) -> System { System { dark, accent, transparency: true, animations: true, energy_saver: false, contrast: None, wall: None } }
-    /// The theme's own look, and with the main colour of all kinds of wallpapers.
-    fn looks(dark: bool) -> Vec<Theme> {
-        let of = |wall| Theme::new(&System { wall, ..sys(dark, [0, 120, 212]) }, &Settings { accent: wall.map(|_| WALL_ACCENT.into()), ..Default::default() });
+    /// Every theme's own look, and with the main colour of all kinds of wallpapers.
+    fn looks(dark: bool) -> Vec<(&'static str, Theme)> {
+        let of = |look: &'static Look, wall| (look.id, Theme::of(look, &System { wall, ..sys(dark, [0, 120, 212]) }, &Settings { accent: wall.map(|_| WALL_ACCENT.into()), ..Default::default() }));
         let hues = [[214, 46, 46], [214, 130, 46], [214, 214, 46], [46, 214, 46], [46, 214, 214], [46, 46, 214], [214, 46, 214], [214, 46, 130]];
-        std::iter::once(None).chain(hues.map(Some)).map(of).collect()
+        LOOKS.iter().flat_map(|l| std::iter::once(None).chain(hues.map(Some)).map(move |w| of(l, w))).collect()
     }
 
     #[test]
     fn text_is_readable_over_any_wallpaper() {
-        for (dark, t) in [false, true].into_iter().flat_map(|d| looks(d).into_iter().map(move |t| (d, t))) {
+        for (dark, (id, t)) in [false, true].into_iter().flat_map(|d| looks(d).into_iter().map(move |t| (d, t))) {
             for (back, panel) in corners().flat_map(|b| [(b, t.mix.over(b)), (b, t.veil.over(b)), (b, t.card)]) {
                 let (a, b) = (contrast(t.text, panel), contrast(t.text2, panel));
-                assert!(a >= 4.5 && b >= 4.5, "dark={dark} back={back:?}: {a} {b}");
+                assert!(a >= 4.5 && b >= 4.5, "{id} dark={dark} back={back:?}: {a} {b}");
                 // Rows that are selected, under the pointer or pressed have a colour of their own.
-                for c in [t.pick, t.fill] { for ink in [t.on_pick, t.on_pick2] { let c = contrast(ink, blend(c, c[3], panel)); assert!(c >= 4.5, "dark={dark} back={back:?}: {c}") } }
-                assert!(contrast(t.accent, panel) >= 3., "dark={dark} back={back:?}: the accent disappears");
-                assert!(contrast(t.alert, panel) >= 3., "dark={dark} back={back:?}: the alert disappears");
+                for c in [t.pick, t.fill] { for ink in [t.on_pick, t.on_pick2] { let c = contrast(ink, blend(c, c[3], panel)); assert!(c >= 4.5, "{id} dark={dark} back={back:?}: {c}") } }
+                assert!(contrast(t.accent, panel) >= 3., "{id} dark={dark} back={back:?}: the accent disappears");
+                assert!(contrast(t.alert, panel) >= 3., "{id} dark={dark} back={back:?}: the alert disappears");
             }
         }
     }
     /// The notch is never glass, as it changes its size all the time.
     #[test]
     fn everything_is_readable_on_a_solid_panel() {
-        for accent in [None, Some(WINDOWS_ACCENT), Some("#7C3AED"), Some("#64748B")] {
+        for (look, accent) in LOOKS.iter().flat_map(|l| [None, Some(WINDOWS_ACCENT), Some("#7C3AED"), Some("#64748B")].map(|a| (l, a))) {
             for dark in [false, true] {
-                let t = Theme::new(&sys(dark, [0, 120, 212]), &Settings { accent: accent.map(Into::into), ..Default::default() });
+                let t = Theme::of(look, &sys(dark, [0, 120, 212]), &Settings { accent: accent.map(Into::into), ..Default::default() });
+                let accent = (look.id, accent);
                 for c in [t.solid, t.card] { for ink in [t.text, t.text2] { assert!(contrast(ink, c) >= 4.5, "{accent:?}: {ink:?} on {c:?}") } }
                 // Signs and large letters.
                 for c in [t.solid, t.card] { for ink in [t.accent, t.alert] { assert!(contrast(ink, c) >= 3., "{accent:?} dark={dark}: {ink:?} on {c:?}") } }
@@ -176,8 +179,8 @@ mod tests {
     #[test]
     fn light_stays_light_and_dark_stays_dark() {
         for back in corners() {
-            for t in looks(false) { assert!(luminance(t.mix.over(back)) > 0.55, "{back:?}") }
-            for t in looks(true) { assert!(luminance(t.mix.over(back)) < 0.08, "{back:?}") }
+            for (id, t) in looks(false) { assert!(luminance(t.mix.over(back)) > 0.55, "{id} {back:?}") }
+            for (id, t) in looks(true) { assert!(luminance(t.mix.over(back)) < 0.08, "{id} {back:?}") }
         }
     }
     #[test]
@@ -195,10 +198,10 @@ mod tests {
     }
     #[test]
     fn any_accent_is_readable_and_stands_out() {
-        for dark in [false, true] {
+        for (look, dark) in LOOKS.iter().flat_map(|l| [(l, false), (l, true)]) {
             for a in [[0, 120, 212], [255, 185, 0], [16, 124, 16], [255, 255, 255], [0, 0, 0], [118, 118, 118]] {
                 let s = Settings { accent: Some(WINDOWS_ACCENT.into()), ..Default::default() };
-                let t = Theme::new(&sys(dark, a), &s);
+                let t = Theme::of(look, &sys(dark, a), &s);
                 assert!(contrast(t.accent, t.on_accent) >= 4.5 && contrast(t.accent, t.solid) >= STAND_OUT, "{a:?} dark={dark}");
                 for back in corners() { assert!(contrast(t.accent, t.mix.over(back)) >= STAND_OUT_ON_GLASS, "{a:?} dark={dark} back={back:?}") }
             }
@@ -206,10 +209,10 @@ mod tests {
     }
     #[test]
     fn an_app_that_wants_attention_never_looks_like_the_active_one() {
-        for dark in [false, true] {
+        for (look, dark) in LOOKS.iter().flat_map(|l| [(l, false), (l, true)]) {
             for a in [None, Some("#EA580C"), Some("#DC2626"), Some("#2563EB")] {
-                let t = Theme::new(&sys(dark, [0; 3]), &Settings { accent: a.map(Into::into), ..Default::default() });
-                assert!(!alike([t.alert[0], t.alert[1], t.alert[2]], [t.accent[0], t.accent[1], t.accent[2]]), "{a:?} dark={dark}");
+                let t = Theme::of(look, &sys(dark, [0; 3]), &Settings { accent: a.map(Into::into), ..Default::default() });
+                assert!(!alike([t.alert[0], t.alert[1], t.alert[2]], [t.accent[0], t.accent[1], t.accent[2]]), "{} {a:?} dark={dark}", look.id);
             }
         }
     }
@@ -218,7 +221,7 @@ mod tests {
         let s = Settings { mode: Mode::Dark, accent: Some("#FF0000".into()), ..Default::default() };
         let t = Theme::new(&sys(false, [0, 0, 0]), &s);
         assert!(t.dark && t.text[0] > 0.9 && t.accent[0] > 0.9 && t.accent[1] < 0.5);
-        assert_eq!(Theme::new(&sys(false, [0, 0, 0]), &Settings::default()).accent, rgba(TIDE.light.accent, 1.));
+        for l in &LOOKS { assert_eq!(Theme::new(&sys(false, [0, 0, 0]), &Settings { theme: l.id.into(), ..Default::default() }).accent, rgba(l.light.accent, 1.)) }
     }
     #[test]
     fn glass_turns_off_when_windows_says_so() {

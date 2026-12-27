@@ -293,7 +293,7 @@ impl Shell<'_> {
     /// What the wallpaper should be: ours in the current look, or the user's own.
     fn wallpaper(&self) -> Ask {
         let on = self.set.wallpaper && !self.safe;
-        Ask { dir: self.dir.clone(), files: ui::look::TIDE.wall, dark: on.then(|| Theme::new(&self.system, &self.set).dark) }
+        ui::themes::wallpaper(ui::themes::find(&self.set.theme), &self.dir, on.then(|| Theme::new(&self.system, &self.set).dark))
     }
     /// Finds the wallpaper's main colour, but only while the accent is taken from it.
     fn ask_colour(&self) { if self.set.accent.as_deref() == Some(WALL_ACCENT) && !self.safe { self.worker.send(Job::WallColour) } }
@@ -321,7 +321,7 @@ impl Shell<'_> {
         // Look again, because the space for the dock and bar has changed since starting.
         let screens = monitors();
         let Some(m) = screens.iter().find(|m| m.rect.contains(x, y)).or(screens.first()).copied() else { return Ok(()) };
-        self.window = Some(settings::Window::open(self.g.clone(), self.control, Theme::new(&self.system, &self.set), self.set.clone(), m, start, self.known())?);
+        self.window = Some(settings::Window::open(self.g.clone(), self.worker.clone(), self.control, Theme::new(&self.system, &self.set), self.set.clone(), m, start, self.known())?);
         self.worker.send(Job::Startup(None, testing()));
         if !self.set.wallpaper { self.worker.send(Job::Wallpaper(None)) }
         Ok(())
@@ -764,7 +764,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 _ => {}
             }
             if old.accent != s.set.accent { s.ask_colour() }
-            if (old.wallpaper, old.mode) != (s.set.wallpaper, s.set.mode) && (old.wallpaper || s.set.wallpaper) { s.worker.send(Job::Wallpaper(Some(s.wallpaper()))) }
+            if (old.wallpaper, old.mode, &old.theme) != (s.set.wallpaper, s.set.mode, &s.set.theme) && (old.wallpaper || s.set.wallpaper) { s.worker.send(Job::Wallpaper(Some(s.wallpaper()))) }
             REPORTS.store(s.set.crash_reports, Ordering::Relaxed);
             // Whoever turns reports off doesn't want the old one kept either.
             if old.crash_reports && !s.set.crash_reports { for f in [CRASHED, LAST_CRASH] { let _ = std::fs::remove_file(dir.join(f)); } }
@@ -785,8 +785,8 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     });
     notice::hide(s.control);
     // The desktop goes back to how it was. Whoever chose another wallpaper meanwhile keeps that next time, too.
-    let mine = Ask { dark: None, ..s.wallpaper() };
-    if s.set.wallpaper && wallpaper::show(&mine).is_ok_and(|w| w == Wall::Theirs) { s.set.wallpaper = false; s.save("settings.toml", &s.set) }
+    let theirs = wallpaper::leave(&s.wallpaper()).is_ok_and(|w| w == Wall::Theirs);
+    if s.set.wallpaper && theirs { s.set.wallpaper = false; s.save("settings.toml", &s.set) }
     drop(s);
     taskbar.borrow_mut().restore();
     ended_well();

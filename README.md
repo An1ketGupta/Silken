@@ -22,6 +22,8 @@ A calm, polished desktop for Windows 11: a dock, a top bar, a notch, Start, a la
 | **Control Center** | Wi-Fi, Bluetooth, brightness, the volume of each app, music, and a calendar with your notifications |
 | **Overview** | `Ctrl+Alt+W`: every open window at once, as live pictures |
 
+**16 themes**, each light and dark: Tide, Catppuccin, Tokyo Night, Dracula, Nord, Gruvbox, Rosé Pine, Solarized, One, Graphite, Eclipse, Phosphor, Neon, Blossom, Dune and Fern. Each has a wallpaper to go with it, if you want it.
+
 Use all of them, or only the ones you like. Everything works from the keyboard, and follows your Windows settings for dark mode, contrast, transparency and animations.
 
 ## Installing

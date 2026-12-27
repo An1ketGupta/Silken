@@ -47,6 +47,8 @@ pub struct Settings {
     pub welcomed: bool,
     /// Set the Windows taskbar to auto-hide while we run. Off until the user agrees.
     pub hide_taskbar: bool,
+    /// The `id` of a theme. One that this version doesn't know counts as the first.
+    pub theme: String,
     pub mode: Mode,
     /// "#RRGGBB", "windows" to follow the Windows accent colour, or "wallpaper". Nothing means the theme's own.
     pub accent: Option<String>,
@@ -99,7 +101,7 @@ pub const WINDOWS_ACCENT: &str = "windows";
 pub const WALL_ACCENT: &str = "wallpaper";
 
 impl Default for Settings {
-    fn default() -> Self { Self { version: VERSION, welcomed: false, hide_taskbar: false, mode: Mode::Auto, accent: None, wallpaper: false, crash_reports: false, dock: Dock::default(), bar: Bar::default(), launcher: Launcher::default(), control_center: ControlCenter::default(), overview: Overview::default(), start: Start::default(), notch: Notch::default() } }
+    fn default() -> Self { Self { version: VERSION, welcomed: false, hide_taskbar: false, theme: "tide".into(), mode: Mode::Auto, accent: None, wallpaper: false, crash_reports: false, dock: Dock::default(), bar: Bar::default(), launcher: Launcher::default(), control_center: ControlCenter::default(), overview: Overview::default(), start: Start::default(), notch: Notch::default() } }
 }
 impl Default for Dock { fn default() -> Self { Self { enabled: true, edge: Edge::Bottom, size: 48., magnify: true, hide: Hide::Never, previews: true, tiles: true, background: true } } }
 impl Default for Bar { fn default() -> Self { Self { enabled: true, all_monitors: true, now_playing: true, hide: true } } }

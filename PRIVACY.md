@@ -11,6 +11,7 @@ This policy covers the Silken app. An1ket Gupta publishes it. Questions go to th
 | | |
 |---|---|
 | Your settings | What you chose in Settings and the apps in your dock. |
+| Your wallpaper | Only if you use ours: where your own is, and a copy of it if needed, to put it back. |
 | One colour | The main colour of your wallpaper, only if you take the accent colour from it. Silken reads the picture for this and doesn't copy it. |
 | Launcher history | The apps, settings pages and paths of the files you opened from the launcher and from Start, and when, so the launcher can list them and put favourites first. Never what you typed. You can clear it in Settings, under Launcher. |
 | Apps you pinned | To the dock and to Start. |

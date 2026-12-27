@@ -44,7 +44,7 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 ## How it runs
 
 - **UI thread:** owns all windows and the message loop. It never waits on disk or network.
-- **Worker threads:** load icons and search files, then post results back.
+- **Worker threads:** load icons, search files and draw themes' wallpapers, then post results back. While someone looks through the themes, only the last wallpaper asked for is drawn.
 - **Animation:** runs in the Windows compositor, so it stays smooth even if our UI thread is briefly busy.
 - **Updates:** Windows events change the state in `core`, and only the parts that changed are redrawn.
 
@@ -199,7 +199,7 @@ For everyone else, the dock makes way. Windows really moves the taskbar's window
 | `history.toml` | What was opened from the launcher and Start, and when, for ranking and for the list of what was opened lately: app names, settings pages and file paths, never searches. Can be cleared in Settings |
 | `apps.toml` | The last list of installed apps, because Windows can take 1 to 11 seconds to make one |
 | `runs.toml` | Starts that have not ended properly yet, for safe mode |
-| `wallpaper.toml`, `wallpaper-*.jpg` | The user's own wallpaper, to put it back, and ours. Only if ours was turned on |
+| `wallpaper.toml`, `wallpaper-*.jpg` | The user's own wallpaper, to put it back, and the current theme's. Only if ours was turned on. Each theme's files have names of their own, because Windows wouldn't notice a new picture under the old name. Those of the theme before are deleted |
 | `wallpaper-colour.toml` | The main colour of the wallpaper, so starting doesn't show another accent first. Only if the accent is taken from it |
 | `crash.txt`, `last-crash.txt` | The latest crash report, only if the user turned them on |
 | `logs/` | Up to 5 MB, with no file names, window titles or searches |

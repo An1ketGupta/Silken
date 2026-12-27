@@ -10,6 +10,7 @@ pub mod player;
 pub mod sheet;
 pub mod text;
 pub mod theme;
+pub mod themes;
 pub use glass::Glass;
 pub use menu::{Menu, Outcome, Row};
 pub use sheet::Sheet;
