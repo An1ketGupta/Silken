@@ -6,8 +6,15 @@ function Check($n, $ok, $d = '') { if ($ok) { "PASS $n" } else { $script:fail++;
 function Wait-For([scriptblock]$t, [int]$ms = 3000) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.ElapsedMilliseconds -lt $ms) { if (& $t) { return $true }; Start-Sleep -Milliseconds 50 }; $false }
 function Find($like, $type = '*') { Get-Controls | Where-Object { $_.Name -like $like -and $_.Window -in $title, "Set up $Product" -and $_.Type -like $type } | Select-Object -First 1 }
 $script:at = @(960, 900)
+function Inside($c) { $r = [System.Windows.Automation.AutomationElement]::FromHandle([Desk]::FindWindowW('ShellLayer.Surface', $c.Window)).Current.BoundingRectangle; $c.Y -gt $r.Top -and $c.Y -lt $r.Bottom - 8 -and $c.X -gt $r.Left -and $c.X -lt $r.Right }
 # Waits for its target, because a busy PC can take a moment to show a page.
 function Click-On($like, $type) { $script:c = $null; if (-not (Wait-For { $script:c = Find $like $type; $script:c })) { throw "NOT FOUND: $type '$like'. Only this test ends" }
+  # A long page has controls outside the window, where a click would hit someone else's. Giving one the focus scrolls to it.
+  if (-not (Inside $c)) {
+    $w = [System.Windows.Automation.AutomationElement]::FromHandle([Desk]::FindWindowW('ShellLayer.Surface', $c.Window))
+    foreach ($e in $w.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $c.Name)))) { if ($e.Current.ControlType.ProgrammaticName -eq "ControlType.$($c.Type)") { $e.SetFocus(); break } }
+    if (-not (Wait-For { $script:c = Find $like $type; $c -and (Inside $c) })) { throw "STOPPED: $type '$like' is outside the window" }
+  }
   [Desk]::Glide($at[0], $at[1], $c.X, $c.Y, 8); $script:at = @($c.X, $c.Y); [Desk]::Click($false); Start-Sleep -Milliseconds 200 }
 # Keys only go out while one of our own windows is in front.
 function Press([byte[]]$k) { if ([Desk]::FrontPid() -ne $Shell.Id) { throw "STOPPED: '$([Desk]::Front())' has the keyboard" }; [Desk]::Keys($k) }
@@ -61,7 +68,7 @@ try {
   Click-On 'Appearance' 'TabItem'; Click-On 'Nord' 'RadioButton'; Check 'a theme applies at once' (Wait-For { Setting 'theme = "nord"' }); [void][Desk]::Calm(8000); Photo 'settings-theme'
   Press 0x28; Check 'Down goes to the one below' (Wait-For { Setting 'theme = "one"' }); [void][Desk]::Calm(8000)
   Click-On 'Tide' 'RadioButton'; [void][Desk]::Calm(8000); Click-On 'Light' 'RadioButton'; Check 'light colours apply at once' (Wait-For { Setting 'mode = "light"' }); [void][Desk]::Calm(8000); Photo 'settings-light'
-  Click-On 'Teal' 'RadioButton'; Check 'an accent applies at once' (Wait-For { Setting 'accent = "#0B7A75"' }); [void][Desk]::Calm(8000)
+  Click-On 'Teal' 'RadioButton'; Check 'an accent applies at once' (Wait-For { Setting 'accent = "#0B7A75"' }); [void][Desk]::Calm(8000); Photo 'settings-accent'
   Press @(0x12, 0x73); Check 'Alt+F4 closes only the window' ((Wait-For { [Desk]::FindWindowW('ShellLayer.Surface', $title) -eq 0 }) -and -not $Shell.HasExited)
   Check 'and leaves the dock' (Wait-For { -not (Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -like "$Product*" }) } 4000)
   # By now everything has been used once, so from here only a leak can make memory grow. One reading can be off by a megabyte or so.

@@ -199,7 +199,7 @@ Built on 27 December 2026 on the branch `release-setup`, after you decided again
 
 - **The hidden taskbar came up after the last window was minimised or closed,** and after minimising from the dock it often stayed. Fixed on the branch `last-window`. The new `test-last` fails on the version before. The same now holds for a fullscreen app as the last window. On the release build, `test-last` 16, `test-edge` 58 and `test-dock` 28 pass, and `test-startmenu` 23 passed before the fullscreen part. One run of `test-edge` stopped early, as the app had to ask for the taskbar twice (see the architecture). A taskbar that was already stuck before the app starts isn't brought down; using it once, for example with Ctrl+Esc, does that.
 
-- The first run's step about the taskbar also says how to turn off "Show flashing on taskbar apps". Seen in pictures (`setup-taskbar.bmp`); `test-settings`, which walks through these steps, hasn't run since.
+- The first run's step about the taskbar also says how to turn off "Show flashing on taskbar apps". Seen in pictures (`setup-taskbar.bmp`), and `test-settings` walks through the step. The button to the page in Windows hasn't been pressed in a test.
 
 **Open:** that long run. Whether "Show Windows taskbar" needs its second request more often than before. The 24-hour test hasn't run on this version. GitHub's builds haven't run, because nothing is public yet. Nobody has installed it on a clean PC.
 
@@ -213,7 +213,9 @@ Built on 27 December 2026 on the branch `themes`: 15 more themes, a page of pict
 
 - `test-wallpaper` passes, 10 of 10, on the branch before it was merged with the taskbar changes.
 
-**Open:** choosing a theme has only been seen in pictures, as `test-settings` was interrupted before it got there. `test-looks` hasn't run with the themes, no desktop test has run since the merge, and the time that switching takes on screen hasn't been measured.
+- On the release build of the merged version, `test-settings` 42 and `test-looks` 6 pass. `test-settings` now scrolls to what it clicks, as the accents are below the visible part since the page has 16 pictures.
+
+**Open:** the other desktop tests haven't run since the merge, and the time that switching takes on screen hasn't been measured.
 
 ### Earlier results
 
