@@ -4,28 +4,27 @@
 
 | # | Question | Recommendation | Needed by |
 |---|---|---|---|
-| 1 | How should people get the program? | **The Microsoft Store first.** It signs the app for free and shows no warning. A signed download on GitHub can follow | Before the first release |
-| 3 | Which final name? | **Skerry**, used for now, if the checks are clear. Tidebar turned out to be in use | Now: the Store listing needs it |
-| 5 | Which open-source licence? | **MIT**, already in the repository. GPL-3.0 if closed copies by others would bother you. See [the comparison](06-open-source.md#the-licence) | Before the code is public |
-| 6 | May the whole history of the code become public, with the email address in your commits? | Yes, if you don't mind that address being seen. Otherwise start the public repository from one fresh commit | Before the code is public |
+| 3 | Which final name? | See the [names that are taken](06-open-source.md#name) | Now: the setup, the pages and the repository need it |
+| 7 | Which logo? | One of the six shown on 27 December | Before the first release |
 
-Questions 2 and 4 were about selling and are gone.
+Questions 2 and 4 were about selling and are gone. 1, 5 and 6 were decided on 27 December: GitHub, GPL-3.0, and a public repository without the earlier history.
 
 ## Main risks
 
 | Risk | Likelihood | Impact | What we do |
 |---|---|---|---|
 | **Few people notice it beside similar free projects** | High | Medium | Offer the complete set, compare honestly, and show short clips |
-| **The Store rejects the app** for changing the Windows experience | Medium | High | Use only supported APIs, ask for consent, and submit an early build. Backup: a signed download on GitHub |
+| **Windows warns about the download, and people give up** | High | High | Explain it in the README, list the SHA-256, let GitHub build it, and apply for free signing after the release |
+| **Uninstalling leaves the desktop changed** | Low | High | The uninstaller runs our own `--uninstall` first. Two tests check it, also after a crash |
 | **A Windows update breaks something** | High | Medium | Avoid undocumented APIs, test Windows preview builds, keep fallbacks |
-| **Someone publishes a changed or harmful copy under our name** | Low | High | One official place for downloads, named in the README and on the website. Signed releases with a tag. Ask copies to use another name |
+| **Someone publishes a changed or harmful copy under our name** | Low | High | One official place for downloads, named in the README and on the website. Releases built by GitHub from a tag, with their SHA-256. Ask copies to use another name |
 | **A contribution brings in code we may not use** | Low | High | [CONTRIBUTING.md](../CONTRIBUTING.md) forbids it. Ask where larger pieces come from |
 | **Hidden taskbar slides over the bottom dock** | Low | Medium | Solved in M0 by extending the input window to the screen edge |
 | **Blur turns solid when inactive** | Low | Medium | Solved in M0; the solid look remains as a fallback |
 | **Custom drawing takes longer than expected** | Medium | High | Build only the controls we need, and prove accessibility in M0 |
 | **Problems on hardware we don't have** | High | Medium | Varied beta testers and optional crash reports |
 | **Legal complaint about similarity to macOS** | Low | High | Our own icons, look and name; no Apple assets or wording |
-| **Antivirus false alarms** | Low | Medium | No code injection or keyboard hooks, and Store signing |
+| **Antivirus false alarms** | Low | Medium | No code injection or keyboard hooks, and signing later |
 | **Issues and pull requests take too much time** | Medium | Medium | Clear help page and contribution rules. No promise to answer, and written reasons for what we don't build |
 
 ## Decision log
@@ -47,7 +46,7 @@ Questions 2 and 4 were about selling and are gone.
 | 2026-12-24 | No app menus, traffic-light buttons or AI | You asked for our recommendation. They add fragility or running costs | Agreed |
 | 2026-12-24 | Native Rust, without a browser engine | Lowest memory use, and Claude writes the code | Proposed |
 | 2026-12-24 | Windows.UI.Composition with Direct2D | Smooth animation and blur with less custom code | Confirmed in [M0](../prototypes/m0/README.md) |
-| 2026-12-24 | Deliver as MSIX through the Store | Free signing and no SmartScreen warnings | Proposed, see question 1 |
+| 2026-12-24 | Deliver as MSIX through the Store | Free signing and no SmartScreen warnings | Replaced on 27 December: only from GitHub |
 | 2026-12-24 | Dodo Payments, with Polar as backup | Lowest fees found, with licence keys included | Replaced on 26 December: the app is free |
 | 2026-12-24 | Visual design approved from the [mockup](../mockup/index.html) | You said you were happy with the look | Agreed |
 | 2026-12-24 | Glass uses the host backdrop brush | Desktop Acrylic turned solid while inactive | Confirmed in M0 |
@@ -185,5 +184,17 @@ Questions 2 and 4 were about selling and are gone.
 | 2026-12-27 | The notch says "Copied" when something is copied, but only while the clipboard page is on | You asked for it. While that page is off, we promise not to look at the clipboard. "Say when something changes" turns it off | Agreed, the condition is proposed |
 | 2026-12-27 | The top bar takes clicks only on its groups, with a click-through picture and an input window like the dock | You couldn't click a browser's tabs between the groups while the bar was out, because its window reached across the whole screen | Agreed |
 | 2026-12-27 | The bar leaves 0.8 seconds after the pointer left its groups, instead of 0.4 | Between the groups the pointer is no longer on the bar, and it takes a moment to go from the middle of the edge to a group | Proposed |
+| 2026-12-27 | Only on GitHub, as a setup program. No Store | Your choice | Agreed. The price is a Windows warning with every version until it is signed |
+| 2026-12-27 | No website for now. Help and privacy are HELP.md and PRIVACY.md in the repository | Your choice. The app's buttons open them there | Agreed |
+| 2026-12-27 | GPL-3.0-only instead of MIT | You don't want closed copies | Agreed |
+| 2026-12-27 | The public repository starts with one new commit and GitHub's no-reply address. This one stays private | You don't want your email address to be public, and it is in every earlier commit | Agreed |
+| 2026-12-27 | Inno Setup makes the setup program | It is proven at updating and uninstalling, needs no administrator rights here, and one version of it is fixed by its hash | Proposed |
+| 2026-12-27 | Uninstalling deletes the settings, too, and only files that we know | You want everything back to normal. Updating keeps them | Agreed |
+| 2026-12-27 | Uninstalling stops if the running copy can't be closed | It would hide the taskbar again afterwards | Proposed |
+| 2026-12-27 | Microsoft's C runtime is part of the program | A new Windows has no `VCRUNTIME140.dll`, so the program wouldn't start | Confirmed: the program no longer asks for it |
+| 2026-12-27 | A choice in Task Manager against starting with Windows is respected and shown | Windows keeps it apart from the `Run` key, so our switch said "on" while nothing started. We only read that note, and delete it when uninstalling | Proposed |
+| 2026-12-27 | The 24-hour test counts only hours awake, and compares the lowest memory of the first and last quarter | Sleep counted as running, and using the app near the end could fail it without a leak | Proposed |
+| 2026-12-27 | Search results and the apps in Start offer "Run as administrator" and more, in a menu: "…" on the chosen result, a right-click, the Menu key or the right arrow. `Ctrl+Shift+Enter` runs as administrator at once | You asked for what Windows Search offers. A menu keeps the launcher one calm column, instead of a second pane beside it | Proposed |
+| 2026-12-27 | The menu leaves out what apps add to their own taskbar menu, such as VS Code's "Agents Window" | Only an undocumented file holds these. New windows and recent files come from documented calls | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

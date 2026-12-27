@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 mod panel;
 
-use panel::Panel;
+use panel::{MORE_ID, Panel, has_more};
 use platform::finder::Finder;
 use platform::gfx::Gfx;
 use platform::shell::{Monitor, here};
@@ -11,13 +11,16 @@ use platform::window::timer;
 use platform::{Event, Key, Result, Value, WinId, With, apps, clipboard, system};
 use shell_core::apps::{App, Handle};
 use shell_core::edit::Line;
+use shell_core::options::{self, Offer, Options, Verb, is_program};
 use shell_core::pointer::Pointer;
 use shell_core::search::{Found, History, Hit, Open, encode, instant, with_files};
 use shell_core::settings::Settings;
 use shell_core::winkey::Left;
 use std::rc::Rc;
-use ui::Theme;
+use ui::menu::From;
+use ui::options::offers;
 use ui::text::edit;
+use ui::{Menu, Outcome, Row, Theme};
 
 pub const HOTKEY: i32 = 3;
 const TIMER_FIT: usize = 60;
@@ -31,7 +34,15 @@ pub enum Request {
     /// Store these. They changed.
     Apps(Vec<App>),
     History(History),
+    /// Pin this to Start.
+    Pin(App),
 }
+
+#[derive(Clone)]
+enum Act { Open(Hit), Show(Hit), Take(Offer, Open), Pin(App), Dock(App), Uninstall }
+
+/// The menu of an app waits for Windows to say what the app offers.
+struct Waiting { key: String, at: Option<(i32, i32)>, keyboard: bool }
 
 pub struct Launcher {
     g: Rc<Gfx>,
@@ -61,6 +72,8 @@ pub struct Launcher {
     moved: bool,
     pointer: Pointer,
     dragging: bool,
+    asked: Option<Waiting>,
+    menu: Option<Menu<Act>>,
     left: Left,
     out: Vec<Request>,
 }
@@ -70,7 +83,7 @@ impl Launcher {
     pub fn new(g: Rc<Gfx>, worker: Worker, finder: Finder, control: WinId, theme: Theme, set: Settings, screens: &[Monitor], apps: Vec<App>, history: History) -> Result<Self> {
         let mut l = Self {
             g, worker, control, finder, theme, set, screens: screens.to_vec(), apps, listed: None, history, panel: None, open: false, back: 0, line: Line::default(), hits: vec![], files: vec![],
-            waiting: false, eager: false, chosen: None, moved: false, pointer: Pointer::default(), dragging: false, left: Left::default(), out: vec![],
+            waiting: false, eager: false, chosen: None, moved: false, pointer: Pointer::default(), dragging: false, asked: None, menu: None, left: Left::default(), out: vec![],
         };
         l.refresh_apps();
         // Built now, so the first use is as quick as the rest.
@@ -134,6 +147,7 @@ impl Launcher {
     fn look_back(&mut self) { if let Some((f, _)) = apps::front() { self.back = f } }
     fn close(&mut self, give_back: bool) -> Result<()> {
         if !std::mem::take(&mut self.open) { return Ok(()) }
+        (self.asked, self.menu) = (None, None);
         if let Some(p) = &mut self.panel { p.hide()? }
         self.line.clear();
         (self.hits, self.files) = (vec![], vec![]);
@@ -144,7 +158,7 @@ impl Launcher {
     /// Call when the text changed.
     fn typed(&mut self) -> Result<()> {
         let q = self.line.text().trim().to_string();
-        (self.moved, self.eager) = (false, false);
+        (self.moved, self.eager, self.asked) = (false, false, None);
         self.waiting = self.set.launcher.files && q.chars().filter(|c| c.is_alphanumeric()).count() > 1;
         if self.waiting { self.finder.files(&q) } else { self.files.clear() }
         self.list(&q);
@@ -192,6 +206,10 @@ impl Launcher {
 
     fn enter(&mut self, folder: bool) -> Result<()> {
         let Some(h) = self.chosen.and_then(|i| self.hits.get(i)).cloned() else { self.eager = self.waiting; return Ok(()) };
+        self.go(h, folder)
+    }
+    /// Opens a result, or the folder it is in.
+    fn go(&mut self, h: Hit, folder: bool) -> Result<()> {
         if matches!(h.open, Open::App(_) | Open::Page(_) | Open::File { .. }) { self.opened(&h.open) }
         let back = matches!(h.open, Open::Copy(_));
         match h.open {
@@ -205,8 +223,92 @@ impl Launcher {
         self.close(back)
     }
 
+    /// Shows what else can be done with the chosen result, at a point on the screen or at its button.
+    fn more(&mut self, at: Option<(i32, i32)>, keyboard: bool) -> Result<()> {
+        let Some(h) = self.chosen.and_then(|i| self.hits.get(i)).filter(|h| has_more(h)).cloned() else { return Ok(()) };
+        // Files that turn up now mustn't choose another one.
+        self.moved = true;
+        match &h.open {
+            Open::App(a) => {
+                self.asked = Some(Waiting { key: a.key.clone(), at, keyboard });
+                self.finder.options(a.clone(), if self.set.launcher.recent { options::RECENT } else { 0 });
+                Ok(())
+            }
+            Open::File { path, .. } => {
+                let mut rows = vec![Row::new("Open", Act::Open(h.clone()))];
+                if is_program(path) { rows.push(Row::new(Verb::Admin.label(), Act::Take(Offer::Do(App::new("", None, Some(path)), Verb::Admin), h.open.clone()))) }
+                rows.push(Row::new("Show in its folder", Act::Show(h.clone())));
+                self.open_menu(&h.name, at, rows, keyboard)
+            }
+            _ => Ok(()),
+        }
+    }
+    /// Windows said what an app offers.
+    fn offered(&mut self, o: &Options) -> Result<()> {
+        let Some(Waiting { at, keyboard, .. }) = self.asked.take_if(|a| a.key == o.key) else { return Ok(()) };
+        let Some((i, h, a)) = self.hits.iter().enumerate().find_map(|(i, h)| match &h.open { Open::App(a) if a.key == o.key => Some((i, h.clone(), a.clone())), _ => None }) else { return Ok(()) };
+        // The pointer may have moved on.
+        if self.chosen != Some(i) { self.chosen = Some(i); self.draw()? }
+        let mut rows = vec![Row::new("Open", Act::Open(h.clone()))];
+        rows.extend(offers(&a, o, |x| Act::Take(x, h.open.clone())));
+        rows.push(Row::Line);
+        if self.set.start.enabled { rows.push(Row::new("Pin to Start", Act::Pin(a.clone()))) }
+        if self.set.dock.enabled { rows.push(Row::new("Pin to dock", Act::Dock(a))) }
+        rows.push(Row::new("Uninstall or change...", Act::Uninstall));
+        self.open_menu(&h.name, at, rows, keyboard)
+    }
+    fn open_menu(&mut self, title: &str, at: Option<(i32, i32)>, rows: Vec<Row<Act>>, keyboard: bool) -> Result<()> {
+        self.asked = None;
+        let Some(p) = &self.panel else { return Ok(()) };
+        self.menu = Some(Menu::open(&self.g, &self.theme, p.monitor.scale, title, at.unwrap_or_else(|| p.below_more()), From::Below, p.monitor.free, rows, keyboard)?);
+        Ok(())
+    }
+    fn act(&mut self, a: Act) -> Result<()> {
+        match a {
+            Act::Open(h) => self.go(h, false),
+            Act::Show(h) => self.go(h, true),
+            Act::Take(o, what) => self.take_up(o, &what),
+            Act::Pin(a) => { self.out.push(Request::Pin(a)); self.resume(); Ok(()) }
+            Act::Dock(a) => { self.worker.send(Job::PinToDock(a)); self.resume(); Ok(()) }
+            Act::Uninstall => { self.worker.send(Job::Open("ms-settings:appsfeatures".into())); self.close(false) }
+        }
+    }
+    /// After a menu, the keyboard belongs to the search line again.
+    fn resume(&self) { if let Some(p) = &self.panel { p.activate() } }
+    fn take_up(&mut self, o: Offer, what: &Open) -> Result<()> {
+        if o.starts() { self.opened(what) }
+        self.resume();
+        let asks = o.asks();
+        self.finder.take_up(self.panel.as_ref().map_or(0, |p| p.id()), o);
+        // Windows asks in front of this window. It closes with the answer.
+        if asks { Ok(()) } else { self.close(false) }
+    }
+    /// Runs the chosen result as administrator, if it is something that can run.
+    fn as_admin(&mut self) -> Result<()> {
+        let Some(open) = self.chosen.and_then(|i| self.hits.get(i)).map(|h| h.open.clone()) else { return Ok(()) };
+        let app = match &open { Open::App(a) => a.clone(), Open::File { path, .. } if is_program(path) => App::new("", None, Some(path)), _ => return Ok(()) };
+        self.take_up(Offer::Do(app, Verb::Admin), &open)
+    }
+
     pub fn handle(&mut self, e: &Event) -> Result<()> {
+        if let Some(m) = &mut self.menu {
+            let to_menu = match e { Event::Move { win, .. } | Event::Leave { win } | Event::Down { win, .. } | Event::Up { win, .. } | Event::RightUp { win, .. } | Event::Key { win, .. } | Event::Deactivated { win } | Event::Access { win, .. } => *win == m.id(), _ => false };
+            if to_menu {
+                match m.handle(&self.g, e)? {
+                    Outcome::Open => return Ok(()),
+                    Outcome::Closed => {
+                        self.menu = None;
+                        if !matches!(e, Event::Deactivated { .. }) { self.resume(); return Ok(()) }
+                        // The user clicked on the launcher, or somewhere else.
+                        return if self.panel.as_ref().is_some_and(|p| p.id() == apps::foreground()) { Ok(()) } else { self.leave() };
+                    }
+                    Outcome::Picked(a) => { self.menu = None; return self.act(a) }
+                }
+            }
+        }
         match e {
+            Event::Options(o) if self.open => return self.offered(o),
+            Event::Elevated(true) if self.open => return self.close(false),
             Event::Hotkey(HOTKEY) => return self.toggle(),
             Event::Timer(TIMER_FIT) => { if let Some(p) = &mut self.panel { p.settle() } return Ok(()) }
             Event::Foreground if !self.open => { self.look_back(); return Ok(()) }
@@ -246,6 +348,8 @@ impl Launcher {
         }
         let Some(p) = self.panel.as_ref().filter(|_| self.open) else { return Ok(()) };
         let me = p.id();
+        // The menu belongs to the chosen row, so the pointer passes over the others on its way there.
+        if self.menu.is_some() && matches!(e, Event::Move { win, .. } | Event::Deactivated { win } if *win == me) { return Ok(()) }
         match *e {
             Event::Typed { win, ref text } if win == me => { self.line.insert(text); self.typed() }
             Event::Key { win, key, with } if win == me => self.key(key, with),
@@ -267,11 +371,19 @@ impl Launcher {
             }
             Event::Up { win, x, y } if win == me => {
                 if std::mem::take(&mut self.dragging) { return Ok(()) }
-                let row = p.row(x, y);
+                let (row, more) = (p.row(x, y), p.on_more(x, y));
+                if more { return self.more(None, false) }
                 if row.is_some() { self.chosen = row; self.enter(false) } else if p.outside(x, y) { self.close(true) } else { Ok(()) }
+            }
+            Event::RightUp { win, x, y } if win == me => {
+                let (Some(row), at) = (p.row(x, y), p.on_screen(x, y)) else { return Ok(()) };
+                (self.chosen, self.moved) = (Some(row), true);
+                self.draw()?;
+                self.more(Some(at), false)
             }
             Event::Deactivated { win } if win == me => self.leave(),
             Event::Close { win } if win == me => self.close(true),
+            Event::Access { win, id: MORE_ID, focus } if win == me => if focus { Ok(()) } else { self.more(None, true) },
             Event::Access { win, id, focus } if win == me => {
                 let Some(i) = Panel::row_of(id).filter(|i| *i < self.hits.len()) else { return Ok(()) };
                 (self.chosen, self.moved) = (Some(i), true);
@@ -296,6 +408,10 @@ impl Launcher {
                 self.chosen = (!self.hits.is_empty()).then(|| i.min(self.hits.len() - 1));
                 return self.draw();
             }
+            Key::Menu => return self.more(None, true),
+            // At the end of the text, where it has nothing else to do.
+            Key::Right if with == With::default() && self.line.selection() == (self.line.text().len(), self.line.text().len()) => return self.more(None, true),
+            Key::Enter if with.ctrl && with.shift => return self.as_admin(),
             Key::Enter => return self.enter(with.ctrl),
             Key::Escape if self.line.is_empty() => return self.close(true),
             Key::Escape => { self.line.clear(); true }
@@ -304,3 +420,6 @@ impl Launcher {
         if changed { self.typed() } else { self.draw() }
     }
 }
+
+#[cfg(test)]
+mod tests;

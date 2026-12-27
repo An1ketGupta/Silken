@@ -1,0 +1,19 @@
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint, unit tests and release build
+        shell: powershell
+        run: tools\check.ps1
+      - name: Licence list is up to date
+        shell: powershell
+        run: tools\make-licences.ps1 -Check

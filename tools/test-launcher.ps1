@@ -1,6 +1,8 @@
 # Opening the launcher, searching, choosing and closing it. Types on the keyboard and moves the mouse.
 . "$PSScriptRoot\desk.ps1"
 $data = "$Root\scratch\test-launcher"; Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $data | Out-Null
+# Its menu is needed below, and the bar would hide.
+"[bar]`nhide = false" | Set-Content "$data\settings.toml" -Encoding ascii
 # Starts with a list of apps, as on every run but the very first. Making one can take Windows ten seconds.
 "[[apps]]`nkey = 'charmap'`nname = 'Character Map'`nexe = '$env:SystemRoot\System32\charmap.exe'" | Set-Content "$data\apps.toml" -Encoding ascii
 $script:fail = 0
@@ -39,6 +41,15 @@ try {
   Check 'finds an app despite a typo' (Wait-For { (Results)[0].Name -eq 'Character Map, App' }) ((Results)[0].Name)
   Check 'web search comes last' ((Results)[-1].Name -like 'Search the web for*Default browser')
   Check 'the first result is chosen' ((Chosen) -eq 'Character Map, App') (Chosen)
+  # Never chooses 'Run as administrator', because Windows would then wait for an answer.
+  function Offers($n) { Get-Controls | Where-Object { $_.Name -eq $n -and $_.Type -eq 'MenuItem' } | Select-Object -First 1 }
+  [Desk]::Keys(0x27); Check 'the right arrow shows what else it offers' (Wait-For { (Offers 'Run as administrator') -and (Offers 'Pin to dock') } 5000)
+  Start-Sleep -Milliseconds 300; [Desk]::Shot(560, 180, 1100, 600, "$Root\scratch\launcher-options.png")
+  [Desk]::Keys(0x1B); Check 'Escape closes only the menu' ((Wait-For { -not (Offers 'Run as administrator') }) -and (Wait-For { (Is-Open) -and [Desk]::Front() -eq 'Launcher' }))
+  $o = Get-Controls | Where-Object { $_.Window -eq 'Launcher' -and $_.Name -eq 'Options' } | Select-Object -First 1
+  if ($o) { [Desk]::Glide(960, 700, $o.X, $o.Y, 10); [Desk]::Click($false) }
+  Check 'so does its button' ($o -and (Wait-For { Offers 'Run as administrator' } 5000)); [Desk]::Keys(0x1B)
+  [void](Wait-For { [Desk]::Front() -eq 'Launcher' }); Check 'and nothing was opened' (-not (Get-Process charmap -ErrorAction SilentlyContinue | Where-Object Id -notin $mine))
   $all = (Results).Name
   [Desk]::Keys(0x28); Check 'Down moves on' (Wait-For { (Chosen) -eq $all[1] }) (Chosen)
   [Desk]::Keys(0x26); Check 'Up moves back' (Wait-For { (Chosen) -eq $all[0] }) (Chosen)

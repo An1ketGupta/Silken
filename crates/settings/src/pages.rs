@@ -19,7 +19,7 @@ pub const STEPS: usize = 6;
 pub enum Act {
     Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchAgents, NotchSound, NotchShots, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, BackgroundButton, Wallpaper, AllMonitors, BarHides, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
     Files, Engine(Engine), Record, Forget, Startup, StartupApps, TaskbarPage, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
-    CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens the source code. */ Source, /** Opens a page of the website. */ Site(&'static str),
+    CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens the source code. */ Source, /** Opens a page about the app. */ Read(&'static str), /** Opens the page with new versions. */ Releases,
 }
 
 pub enum Item {
@@ -198,17 +198,17 @@ impl Facts<'_> {
                     if product::support().is_some() { b.insert(0, ("Send by email", Act::EmailReport)) }
                     v.push(Item::Buttons(b));
                 }
-                if product::page("").is_some() { v.push(Item::Buttons(vec![("Privacy policy", Act::Site("privacy.html"))])) }
+                v.push(Item::Buttons(vec![("Privacy policy", Act::Read("PRIVACY.md"))]));
             }
             Page::About => {
                 v.push(Item::Title("About"));
                 v.push(Item::Text(format!("{NAME} {}", product::VERSION)));
-                v.push(Item::Text("Free and open source, under the MIT licence. Anyone may read, change and share it.".into()));
+                v.push(Item::Text("Free and open source, under the GNU General Public License, version 3. It comes without any warranty.".into()));
                 v.push(Item::Text("Runs on top of Windows and replaces none of its files. Exiting removes everything from the screen and restores the taskbar.".into()));
+                v.push(Item::Text("It never looks for new versions by itself.".into()));
+                v.push(Item::Buttons(vec![("See the latest version", Act::Releases), ("Help", Act::Read("HELP.md"))]));
                 v.push(Item::Buttons(vec![("Run setup again", Act::Setup), ("Exit", Act::Exit)]));
-                let mut more = vec![("Source code", Act::Source), ("Licences of its parts", Act::Licences)];
-                if product::page("").is_some() { more.insert(0, ("Help", Act::Site("help.html"))) }
-                v.push(Item::Buttons(more));
+                v.push(Item::Buttons(vec![("Source code", Act::Source), ("Licence", Act::Read("LICENSE")), ("Licences of its parts", Act::Licences)]));
             }
         }
         v

@@ -11,19 +11,13 @@ Since 26 December 2026 the app is **free and open source**, instead of a paid ap
 
 ## The licence
 
-The code is under the **[MIT licence](../LICENSE)**. This was our pick, because you hadn't named one. It is easy to change until the code is public.
+The code is under the **[GPL-3.0](../LICENSE)** (`GPL-3.0-only`) since 27 December 2026. You chose it because you don't want others to make closed copies. Before, it was MIT, but no version was ever public under it.
 
-| | MIT (chosen) | GPL-3.0 |
-|---|---|---|
-| Others may use, change and share it | Yes | Yes |
-| Others may put it in a closed or paid product | Yes, if they keep our notice | No. Changed copies they pass on must stay open |
-| We could use code from Smooth (GPL-3.0) | No | Yes |
-| We could use code from Muelle (MIT) | Yes, with its notice | Yes, with its notice |
-| Can be read in a minute | Yes | No |
-
-- **Choose GPL-3.0 instead** if it would bother you that a company sells a closed copy.
-- Once a version is out under MIT, that version stays under MIT. Later ones could change, but only if everyone who contributed code agrees.
-- The licence covers the code, not the name. Whoever publishes a changed copy should give it another name, so that nobody mistakes it for ours.
+- Others may use, study, change and share it. Whoever passes on a changed version must do so under the same licence, with its source code.
+- **It doesn't forbid copies.** No open-source licence does. It only keeps them open.
+- We may use code under MIT, Apache-2.0, BSD and similar licences, and under the GPL-3.0, such as Smooth's, with its notice. Code under the AGPL-3.0, such as Seelen UI's, would put its extra terms on the whole program, so we leave it.
+- Changing the licence later needs the agreement of everyone who contributed code.
+- The licence covers the code, not the name. The README asks changed versions to use another one.
 - The parts others wrote keep their own licences. The app lists them under Settings, About, and `tools\check-release.ps1` checks that each one fits.
 
 ## Similar projects
@@ -34,18 +28,18 @@ Checked on 24 December 2026. Check them again before the first release.
 |---|---|---|---|
 | **[Muelle](https://github.com/crafter-station/Muelle)** | Free, open source (MIT) | Native Rust dock, top bar, search, window previews, genie effect. Claims 3.1 MB idle memory and over 124,000 downloads | **The closest to ours.** It covers our dock, top bar and launcher, and we may learn from its code or reuse it, with its notice |
 | **[Seelen UI](https://github.com/eythaann/Seelen-UI)** | Free, open source (AGPL-3.0) | Dock, toolbar, launcher, tiling and themes, in 70+ languages. Needs WebView2 | Very flexible, but aimed at people who enjoy configuring |
-| **[Smooth](https://github.com/fursonek/smooth)** | Free, open source (GPL-3.0; three of its crates MIT or Apache-2.0) | Native Rust replacement for the taskbar, Start, Alt+Tab and quick settings: a bar of glass islands, and a pill for media, timers, notifications and the clipboard. Version 0.4, called early by its author | The strongest on motion and look. We must not copy code from the GPL parts. It replaces more of Windows than we do, which is also its risk |
+| **[Smooth](https://github.com/fursonek/smooth)** | Free, open source (GPL-3.0; three of its crates MIT or Apache-2.0) | Native Rust replacement for the taskbar, Start, Alt+Tab and quick settings: a bar of glass islands, and a pill for media, timers, notifications and the clipboard. Version 0.4, called early by its author | The strongest on motion and look. It replaces more of Windows than we do, which is also its risk |
 | **[MyDockFinder](https://store.steampowered.com/app/1787090/MyDockFinder/)** | About $4.99 on Steam, closed | Dock, top bar, system panel, animations. 84% positive from 964 English reviews | Shows how many people want this. Its page acknowledges occasional crashes |
 
 ### Why choose ours?
 
 Free is no longer the difference, so these are:
 
-1. **The complete set:** Control Center, window overview and file preview, designed together with the dock, bar and launcher.
+1. **The complete set:** Control Center, notch and window overview, designed together with the dock, bar and launcher.
 2. **Reliability:** limits that are measured, and a desktop that always goes back to how it was.
 3. **Accessibility:** full keyboard and Narrator support.
 4. **Its own look,** rather than a macOS copy.
-5. **Easy, trusted installation** from the Store.
+5. **Leaves no trace:** uninstalling puts everything back.
 
 ## Costs
 
@@ -53,12 +47,9 @@ Free is no longer the difference, so these are:
 |---|---|---|
 | Rust, Build Tools and other tools | Free | Yes, already installed |
 | GitHub for the code, issues and downloads | Free for public projects | Yes |
-| Microsoft Store individual account | [Free](https://blogs.windows.com/windowsdeveloper/2025/09/10/free-developer-registration-for-individual-developers-on-microsoft-store/) in most markets | For the Store |
-| Code signing | Free through the Store, or from the [SignPath Foundation](https://signpath.org/terms) if it accepts the project | For a download without warnings |
-| Website hosting | Free tier | Yes |
-| Domain name | Roughly $10-15 a year (estimate) | No. A free address works too |
+| Code signing | Free from the [SignPath Foundation](https://signpath.org/terms), if it accepts the project | Not for the first release |
 
-**Total: nothing, or about $15 with your own web address.** Because no money comes in, we don't add anything that costs money for every user, such as a server.
+**Total: nothing.** Because no money comes in, we don't add anything that costs money for every user, such as a server.
 
 ## How others take part
 
@@ -68,20 +59,18 @@ Free is no longer the difference, so these are:
 
 ## Name
 
-The name must not contain "Windows", "Mac" or an Apple product name. These are ideas, not legally cleared names:
+The name must not contain "Windows", "Mac" or an Apple product name.
 
-| Name | Idea |
+| Name | Result |
 |---|---|
-| ~~Tidebar~~ | **Already used** by [a free macOS menu bar app](https://apps.apple.com/us/app/tidebar/id6532619378) |
-| **Quayside** | Where things dock |
-| **Skerry** (used for now) | A small rocky island, like the floating pieces |
-| **Halden** | Neutral and easy to turn into a brand |
+| ~~Tidebar~~ | **Taken** by [a free macOS menu bar app](https://apps.apple.com/us/app/tidebar/id6532619378) |
+| ~~Skerry~~ (used for now) | **Taken** by [Skerry Island](https://github.com/ahmad-maqsood/skerry-island), a notch for Windows that is on GitHub and in the Microsoft Store. Found on 27 December 2026 |
+| ~~Quayside~~ | **Taken** by [several container apps](https://github.com/IEvangelist/quayside) |
 
-One web search each on 25 December found no conflicting software named Quayside, Skerry or Halden. Before choosing, check trademark databases, the Store, Steam, GitHub and domain names. A free app can infringe a trademark just as a paid one can. The repository is still called `Floww-Shell_Layer`; rename it together with the app.
+New ideas are with you. Before the choice is final, look in the trademark databases of the USA, the EU and your own country. A free app can infringe a trademark just as a paid one can. The repository gets the name, too.
 
 ## Launch plan
 
-1. **Make the repository public,** after the check in the [launch guide](08-launch-guide.md#2-make-the-code-public).
-2. **Beta** with 10 to 20 people.
-3. **Launch:** a 30-second video, the website, the Store listing, and posts in Windows customisation and Rust communities that allow them.
-4. **After:** each feature update is a new reason to post.
+1. **Test** with 5 to 10 people, with a pre-release.
+2. **Launch:** a 30-second video, the release on GitHub, and posts in Windows customisation and Rust communities that allow them.
+3. **After:** apply for signing. Each feature update is a new reason to post.

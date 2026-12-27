@@ -4,7 +4,7 @@ Temporary name: **Skerry**. The final one is chosen before release. The project 
 
 ## The product
 
-A light, polished desktop layer for Windows 11: a dock, top bar, launcher, control center, window overview and file preview that look and behave like one product. It runs on top of Windows and replaces no system files. It is free and [open source](06-open-source.md).
+A light, polished desktop layer for Windows 11: a dock, top bar, launcher, control center and window overview that look and behave like one product. It runs on top of Windows and replaces no system files. It is free and [open source](06-open-source.md).
 
 **Promise to the user:** your PC looks and feels better one minute after installing, and doesn't get slower.
 
@@ -95,6 +95,7 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | L6 | Rank frequently used results higher, storing history only on the PC | Must |
 | L7 | Work fully from the keyboard | Must |
 | L8 | Find Windows settings pages | Should |
+| L9 | Offer what else Windows can do with an app: run it as administrator, open a new window, show where it is, open what was used in it lately, pin and uninstall. Start offers the same | Should |
 
 ### Settings
 
@@ -140,7 +141,7 @@ All of these are "Must" for the release shown.
 | Excluded | Why |
 |---|---|
 | **App menus in the top bar** | Most Windows apps don't expose their menus in a common way, so it would work for a few apps and look broken for the rest |
-| **Traffic-light buttons on other apps** | Needs code injected into other programs. That can crash them, alarm antivirus or anti-cheat software, and break Store rules |
+| **Traffic-light buttons on other apps** | Needs code injected into other programs. That can crash them, alarm antivirus or anti-cheat software |
 | **AI in the launcher** | Has a running cost for every user, and a free app has no income to pay it |
 | **Plugins, and themes that contain code** | Large security and support burden. Themes made only of colours and other values are planned for 1.1 |
 | **Windows 10** | Different visuals and double the testing |
@@ -154,9 +155,8 @@ These are targets, not forecasts.
 
 | Measure | Target |
 |---|---|
-| Installs in the first year, from the Store and GitHub | 5,000 |
+| Downloads in the first year, from GitHub | 5,000 |
 | People other than us whose code went in, in the first year | 5 |
 | Reported crashes still open after a month | None |
-| Average Store rating | 4.3 or higher |
 
-We don't collect usage analytics. These numbers come from the Store dashboard and GitHub.
+We don't collect usage analytics. These numbers come from GitHub.

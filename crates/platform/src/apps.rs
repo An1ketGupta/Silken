@@ -3,6 +3,7 @@ use crate::shell::from;
 use crate::{text, wide};
 use shell_core::apps::{App, Handle, Window};
 use shell_core::fullscreen::{Rect, is_fullscreen};
+use shell_core::options::{Offer, Recent, Verb, is_program};
 use std::collections::HashMap;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
@@ -282,6 +283,55 @@ pub(crate) fn whole(mut a: App) -> App {
     a
 }
 
+/// What Windows' own menu for an app offers, among the things that we show.
+pub(crate) fn verbs(a: &App) -> Vec<Verb> {
+    // For a file, this would load the menus of every program that adds to it.
+    if a.aumid.is_none() { return a.exe.iter().filter(|e| is_program(e)).map(|_| Verb::Admin).collect() }
+    let Some((_, i)) = shell_item(a) else { return vec![] };
+    unsafe {
+        let (Ok(menu), Ok(h)) = (i.BindToHandler::<_, IContextMenu>(None, &BHID_SFUIObject), CreatePopupMenu()) else { return vec![] };
+        let mut all = vec![];
+        if menu.QueryContextMenu(h, 0, 1, 0x7FFF, CMF_NORMAL).is_ok() {
+            for n in 0..GetMenuItemCount(Some(h)) {
+                // Lines have the id 0, and submenus the highest number.
+                let id = GetMenuItemID(h, n);
+                let mut b = [0u16; 128];
+                if (1..=0x7FFF).contains(&id) && menu.GetCommandString(id as usize - 1, GCS_VERBW, None, PSTR(b.as_mut_ptr() as _), 127).is_ok() { all.push(text(&b)) }
+            }
+        }
+        let _ = DestroyMenu(h);
+        Verb::among(&all)
+    }
+}
+/// The files and folders that were opened in an app lately, the latest first. Windows notes them, unless the user turned that off.
+pub(crate) fn recent(a: &App, most: usize) -> Vec<Recent> {
+    let Some(id) = a.aumid.as_ref().filter(|_| most > 0) else { return vec![] };
+    let list = || -> Result<Vec<Recent>> {
+        unsafe {
+            let lists: IApplicationDocumentLists = CoCreateInstance(&ApplicationDocumentLists, None, CLSCTX_INPROC_SERVER)?;
+            lists.SetAppID(PCWSTR(wide(id).as_ptr()))?;
+            let all: Common::IObjectArray = lists.GetList(ADLT_RECENT, most as u32)?;
+            // Some are web addresses or settings pages rather than files.
+            Ok((0..all.GetCount()?).filter_map(|n| {
+                let i: IShellItem = all.GetAt(n).ok()?;
+                Some(Recent { name: i.GetDisplayName(SIGDN_NORMALDISPLAY).ok().and_then(take)?, path: i.GetDisplayName(SIGDN_FILESYSPATH).ok().and_then(take)? })
+            }).collect())
+        }
+    };
+    list().unwrap_or_default()
+}
+/// Does what the user chose, and waits while Windows asks them about it.
+pub(crate) fn take_up(win: Handle, o: &Offer) -> bool {
+    match o {
+        Offer::Do(a, v) => shell_item(a).is_some_and(|(p, _)| {
+            // Apps have these in their own menu.
+            let from_menu = if a.aumid.is_some() { SEE_MASK_INVOKEIDLIST } else { 0 };
+            execute(&p, "", Some((v.name(), win, from_menu)))
+        }),
+        Offer::With(a, path) => open_with(&whole(a.clone()), std::slice::from_ref(path)) || open(path),
+    }
+}
+
 pub fn launch(a: &App) -> bool { shell_item(a).is_some_and(|(p, _)| open(&p)) }
 
 /// Opens a path, folder or settings address the way Explorer would.
@@ -320,9 +370,12 @@ fn arguments(files: &[String]) -> String {
 /// Minimises everything, or brings it back.
 pub(crate) fn toggle_desktop() { unsafe { let _ = CoCreateInstance::<_, IShellDispatch4>(&Shell, None, CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER).and_then(|s| s.ToggleDesktop()); } }
 
-fn run(target: &str, args: &str) -> bool {
-    let (f, args) = (wide(target), wide(args));
-    let mut i = SHELLEXECUTEINFOW { cbSize: size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC, lpFile: PCWSTR(f.as_ptr()), lpParameters: PCWSTR(args.as_ptr()), nShow: SW_SHOWNORMAL.0, ..Default::default() };
+fn run(target: &str, args: &str) -> bool { execute(target, args, None) }
+/// `how` is what to do instead of opening it, the window to ask in front of, and more flags.
+fn execute(target: &str, args: &str, how: Option<(&str, Handle, u32)>) -> bool {
+    let (f, args, verb) = (wide(target), wide(args), how.map(|h| wide(h.0)));
+    let (win, flags) = how.map_or((0, 0), |h| (h.1, h.2));
+    let mut i = SHELLEXECUTEINFOW { cbSize: size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC | flags, hwnd: hwnd(win), lpVerb: verb.as_ref().map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())), lpFile: PCWSTR(f.as_ptr()), lpParameters: PCWSTR(args.as_ptr()), nShow: SW_SHOWNORMAL.0, ..Default::default() };
     unsafe { ShellExecuteExW(&mut i).is_ok() }
 }
 

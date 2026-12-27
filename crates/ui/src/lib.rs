@@ -4,6 +4,7 @@ pub mod glass;
 pub mod look;
 pub mod menu;
 pub mod motion;
+pub mod options;
 pub mod paint;
 pub mod player;
 pub mod sheet;

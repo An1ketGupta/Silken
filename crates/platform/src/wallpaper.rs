@@ -3,7 +3,7 @@ use crate::theme::Rgb;
 use shell_core::{store, tint::main_colour, wallpaper::{Kept, Old, plan}};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
+use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
 use windows::Win32::UI::Shell::{DSS_SLIDESHOW, DESKTOP_WALLPAPER_POSITION, DWPOS_FILL, DesktopWallpaper, IDesktopWallpaper};
 use windows::Win32::UI::WindowsAndMessaging::{SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW};
 use windows::core::*;
@@ -39,7 +39,7 @@ fn moving(d: &IDesktopWallpaper, now: &[Old]) -> bool {
 /// Whether ours could be shown and later replaced by what is there now.
 pub fn look() -> Wall { open().and_then(|d| Ok(if moving(&d, &now(&d)?) { Wall::Moving } else { Wall::Fine })).unwrap_or(Wall::Moving) }
 
-/// The place of a file as other programs see it. An installed package has private folders.
+/// The whole path of a file, as Windows gives it back.
 fn seen(p: &Path) -> String { p.canonicalize().map_or_else(|_| p.display().to_string(), |p| p.display().to_string().trim_start_matches(r"\\?\").into()) }
 
 /// Where Windows keeps a copy of the picture it shows.
@@ -60,7 +60,7 @@ pub fn show(a: &Ask) -> Result<Wall> {
     let ours = files.map(|f| seen(&f));
     // The user may have deleted the file since choosing it. Windows still has a copy, so keep that.
     for o in now.iter_mut().filter(|o| kept.old.is_empty() && !o.path.is_empty() && !Path::new(&o.path).exists()) {
-        let (Some(from), to) = (copy(), a.dir.join("wallpaper-yours.jpg")) else { continue };
+        let (Some(from), to) = (copy(), a.dir.join(YOURS)) else { continue };
         if std::fs::copy(from, &to).is_ok() { o.path = seen(&to) }
     }
     let position = unsafe { d.GetPosition()?.0 };
@@ -78,6 +78,24 @@ pub fn show(a: &Ask) -> Result<Wall> {
     }
     if a.dark.is_none() || theirs { let _ = std::fs::remove_file(&note); }
     Ok(if theirs { Wall::Theirs } else { Wall::Fine })
+}
+
+/// Our copy of the user's picture, if they had deleted the file.
+pub const YOURS: &str = "wallpaper-yours.jpg";
+
+/// Puts the user's own back from a program that does nothing else.
+pub fn restore(a: &Ask) -> Result<Wall> {
+    unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+    show(a)
+}
+/// The names of the files in this folder that are on the desktop now. Call it after `restore`.
+pub fn in_use(dir: &Path) -> Vec<String> {
+    let dir = PathBuf::from(seen(dir));
+    open().and_then(|d| now(&d)).unwrap_or_default().into_iter().filter_map(|o| {
+        let p = PathBuf::from(o.path);
+        let here = p.parent()?.as_os_str().eq_ignore_ascii_case(dir.as_os_str());
+        here.then(|| p.file_name().map(|n| n.to_string_lossy().into_owned())).flatten()
+    }).collect()
 }
 
 /// The last picture whose colour was looked for, as reading a large one takes a while.

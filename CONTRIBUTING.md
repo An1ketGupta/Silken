@@ -8,7 +8,7 @@ Open an issue and say what you did, what happened, and what you expected. Add yo
 
 If it crashed, turn on crash reports in Settings, under Privacy. After the next crash you can read the report there and copy it into the issue. It holds no file names or window titles, but **issues are public**, so read it first.
 
-**Security problems don't belong in a public issue.** Use *Report a vulnerability* on the repository's Security page. If that isn't there, open an issue that only asks for a private contact.
+**Security problems don't belong in a public issue.** [SECURITY.md](SECURITY.md) says where they do.
 
 ## Suggest a feature
 
@@ -30,7 +30,7 @@ You need Windows 11 (22H2 or later), [Rust](https://rustup.rs) with the MSVC too
 - React to events, don't poll, and never let an animation repeat without an end.
 - Give back everything taken from the desktop, also after a crash.
 - Every control works from the keyboard and has a name for screen readers.
-- Nothing is sent anywhere unless the user chooses it. What the app stores is listed in `site\privacy.html`; change both together.
+- Nothing is sent anywhere unless the user chooses it. What the app stores is listed in [PRIVACY.md](PRIVACY.md); change both together.
 
 The desktop tests (`tools\test-*.ps1`) move the real mouse for a few minutes, so run them only while you don't need the PC.
 
@@ -39,7 +39,7 @@ The desktop tests (`tools\test-*.ps1`) move the real mouse for a few minutes, so
 - Keep it to one topic, and say how you tested it. Pictures help for anything visible.
 - `tools\check.ps1` must pass.
 - If you change a decision, add a row to the [decision log](docs/07-risks-and-decisions.md#decision-log).
-- After changing a dependency, run `tools\make-licences.ps1`. New ones need a licence as permissive as ours.
-- Don't copy code from projects under the GPL or AGPL, such as Smooth or Seelen UI, or from ones without a licence. Their terms don't fit ours. Ideas are fine.
+- After changing a dependency, run `tools\make-licences.ps1`. New ones need a licence that fits ours, such as MIT or Apache-2.0.
+- If you copy code from elsewhere, say so in the pull request and keep its notice. Its licence must fit the GPL-3.0. Code without a licence never does, and code under the AGPL would change ours. Ideas are fine.
 
-By contributing, you agree that your work is published under the [MIT licence](LICENSE) of this project.
+By contributing, you agree that your work is published under this project's licence, the [GPL-3.0](LICENSE).
