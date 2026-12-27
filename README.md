@@ -9,8 +9,6 @@
 A dock, a top bar, a notch, Start, a launcher, a Control Center and an overview of your windows, designed as one.
 
 [![Check](../../actions/workflows/check.yml/badge.svg)](../../actions/workflows/check.yml)
-[![Licence: GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-0f5a70)](LICENSE)
-![Windows 11](https://img.shields.io/badge/Windows%2011-22H2%20or%20later-2f9c9f)
 
 ### [Download Silken for Windows 11](../../releases/latest/download/Silken-setup.exe)
 
