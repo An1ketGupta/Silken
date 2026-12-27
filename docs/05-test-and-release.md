@@ -79,7 +79,6 @@ Nothing is ticked until it has been checked on the version that is released. `to
 - [ ] The release has its tag, its notes, the SHA-256 and the symbols
 
 **Legal**
-- [ ] The final name has been checked for trademarks
 - [ ] No Apple or Microsoft artwork, fonts or names used as ours
 - [ ] The privacy policy is published
 - [ ] The licences of the parts others wrote are listed in the app

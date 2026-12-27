@@ -2,11 +2,7 @@
 
 ## Decisions you need to make
 
-| # | Question | Recommendation | Needed by |
-|---|---|---|---|
-| 3 | Do trademarks allow the name Silken? | Look at the [application in India](06-open-source.md#name) first, then the USA and the EU | Before the repository is public |
-
-Questions 2 and 4 were about selling and are gone. 1, 5 and 6 were decided on 27 December: GitHub, GPL-3.0, and a public repository without the earlier history.
+None are open. Questions 2 and 4 were about selling and are gone. The others were decided on 27 December 2026: GitHub, GPL-3.0, the name Silken, and one public repository.
 
 ## Main risks
 
@@ -208,6 +204,7 @@ Questions 2 and 4 were about selling and are gone. 1, 5 and 6 were decided on 27
 | 2026-12-27 | The app draws the new wallpapers from the theme's colours when they are needed | 30 pictures would make the program several MB larger. Drawing one takes at most about a quarter of a second, on the worker thread | Proposed |
 | 2026-12-27 | The setup has a step of its own for the theme | 16 pictures don't fit beside light, dark, accent and wallpaper | Proposed |
 | 2026-12-27 | The notch has a wide music card, as large as its other pages. The Control Center keeps the tall one | You asked for it to be horizontal like the notch. Unlike the first wide page, it has the colours of the cover, a large cover and the whole width for the track | Agreed, look waiting for approval |
-| 2026-12-27 | The name Silken is final, and `name_final` is "yes". This replaces the earlier rule that it waits for the trademark checks | You decided it. The checks in the launch guide stay your step | Agreed |
+| 2026-12-27 | The name Silken is final, and `name_final` is "yes". We register no trademark | You decided it: this is a free project to show, not to sell | Agreed |
+| 2026-12-27 | This repository is the public one, with its history. Every commit has GitHub's no-reply address. This replaces the separate public copy | You want the project and its history to be seen, but not your email address | Agreed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

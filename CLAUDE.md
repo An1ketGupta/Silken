@@ -24,7 +24,6 @@ A desktop layer for Windows 11 in native Rust, free and open source under the GP
 | Installs, updates and uninstalls a test version; shows nothing on screen and leaves your own copy alone | `tools\test-setup.ps1` |
 | Uninstalling puts the real taskbar and wallpaper back, also after a crash (exit your own copy first) | `tools\test-leave.ps1` |
 | The setup program that people download, or `-Test` for a separate test version | `tools\setup.ps1` |
-| The public version of this repository, as one commit without private addresses | `tools\make-public.ps1 -To <folder>` |
 | What still stands in the way of a release | `tools\check-release.ps1` |
 | Source lines for a crash report | `tools\read-crash.ps1 <report.txt>` |
 | After changing a dependency: the licence list in the app | `tools\make-licences.ps1` |

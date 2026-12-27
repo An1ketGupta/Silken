@@ -12,8 +12,7 @@ Everything in the public repository can be read by anyone. Never put a password,
 
 The name is Silken and the logo is "Calm water". Both are in the app, and the version is `1.0.0`.
 
-1. Search for "Silken", for software (class 9), in the trademark databases of [India](https://tmrsearch.ipindia.gov.in/eregister/), the USA (USPTO) and the EU (EUIPO). In India, look at application 6927064 first: what exactly does it cover, and is it still alive?
-2. You made the name final on 27 December 2026, so `name_final` is `yes` and GitHub can build a release. If the search finds something in the way, choose another name before the release, while it costs nothing.
+The name is final, so `name_final` is `yes` and GitHub can build a release.
 
 ## 2. Try what a script can't
 
@@ -31,21 +30,17 @@ Note anything that looks wrong, feels slow or surprises you.
 
 ## 3. The public repository
 
-This repository stays private, because every commit in it shows your email address. The public one starts with a single new commit.
+This is the public repository. Its commits show GitHub's no-reply address, not your own.
 
 1. On GitHub, open *Settings*, *Emails*. Turn on **Keep my email addresses private** and **Block command line pushes that expose my email**.
-2. Create an empty **private** repository called `Silken`, without a README or licence.
-3. If you call it something else, put its address into `source` in `product.toml`, and into `repository` in `Cargo.toml`.
-4. Make the public version, look through the folder, and upload it:
+2. On every PC you work on, run this once in the repository's folder:
 
    ```powershell
-   tools\make-public.ps1 -To C:\My_Folder\Projects\public
+   git config user.email "159170816+An1ketGupta@users.noreply.github.com"
    ```
 
-5. Under *Settings*, *General*, make it public. Under the security settings, turn on **Private vulnerability reporting**.
-6. Add a short description and topics such as `windows-11`, `dock` and `rust`.
-
-From then on, work goes on in the public copy.
+3. Under the repository's security settings, turn on **Private vulnerability reporting**.
+4. Add a short description and topics such as `windows-11`, `dock` and `rust`.
 
 ## 4. Test with 5 to 10 people
 

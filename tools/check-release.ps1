@@ -8,7 +8,7 @@ function Check($what, $problem) { if ($problem) { $script:open++; "OPEN $what`: 
 
 $need = 'source', 'author' | Where-Object { -not $Info[$_] }
 Check 'product.toml is filled in' $(if ($need) { "missing $($need -join ', ')" })
-Check 'the name is final' $(if ($Info.name_final -ne 'yes') { "check the trademarks for $($Info.name) first (docs\08-launch-guide.md)" })
+Check 'the name is final' $(if ($Info.name_final -ne 'yes') { "set name_final in product.toml once $($Info.name) is decided" })
 Check 'the version is a release' $(if ($Info.version.StartsWith('0.')) { "$($Info.version) starts with 0" })
 Check 'the pages use the name' $((Get-ChildItem "$root\HELP.md", "$root\PRIVACY.md", "$root\README.md" | Where-Object { [IO.File]::ReadAllText($_) -notmatch [regex]::Escape($Info.name) }).Name -join ', ')
 Check 'there are release notes' $(if (-not (Test-Path "$root\docs\releases\$($Info.version).md")) { "write docs\releases\$($Info.version).md" })
@@ -42,7 +42,7 @@ $file = "$root\target\setup\$(($Info.name -replace '\W+', '-').Trim('-'))-$($Inf
 Check 'the setup program builds' $(if (-not (Test-Path $file)) { 'run tools\setup.ps1' } elseif ((Get-Item $file).LastWriteTime -lt (Get-ChildItem "$root\crates", "$root\product.toml", "$root\Cargo.toml" -Recurse -File | Measure-Object LastWriteTime -Maximum).Maximum) { 'it is older than the code' })
 # The public repository must not show it, and git keeps it in every commit.
 $mails = @(git -C $root log --all --format='%ae%n%ce' | Sort-Object -Unique | Where-Object { $_ -notlike '*noreply*' })
-Check 'no private email address is in the history' $(if ($mails) { "$($mails.Count) in this repository. Publish it with tools\make-public.ps1" })
+Check 'no private email address is in the history' $(if ($mails) { "$($mails.Count) in this repository. See docs\08-launch-guide.md" })
 Check 'everything is committed' $(if ($changed) { "$(@($changed).Count) changed files" })
 "`n$open open. The rest of the checklist is in docs\05-test-and-release.md"
 exit [int]($open -gt 0)

@@ -433,11 +433,11 @@ Your steps are in the [launch guide](08-launch-guide.md).
 
 | Step | Who |
 |---|---|
-| Name | Silken. You check the trademarks. The logo is done |
+| Name | Silken, final. The logo is done |
 | Setup program that puts everything back, help, privacy, GitHub builds | Done |
 | All desktop tests on the final version, then the 24-hour test | Us, while you leave the PC alone |
 | What a script can't try: Narrator, a second monitor, sleep, Wi-Fi, headphones | You |
-| Public repository | You, with the folder from `tools\make-public.ps1` |
+| Public repository | Done: `Silken` on GitHub |
 | Test with 5 to 10 people | You find them, we fix what they report |
 
 **Done when:** the [release checklist](05-test-and-release.md#release-checklist) is complete, and a stranger can go from the GitHub page to a working dock without help, uninstall it without a trace, and build it from a fresh clone.
