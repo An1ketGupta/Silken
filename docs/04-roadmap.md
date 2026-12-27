@@ -192,7 +192,9 @@ Built on 27 December 2026 on the branch `release-setup`, after you decided again
 - `test-setup` installs, updates and uninstalls a test version beside your own copy: all 15 checks pass.
 - Lint and all unit tests pass.
 
-**Open:** `test-leave`, the real taskbar and wallpaper after uninstalling, hasn't run yet. The other desktop tests haven't run on this version. GitHub's builds haven't run, because nothing is public yet. Nobody has installed it on a clean PC.
+- `test-leave` puts the real taskbar and wallpaper back, also after a crash: all 8 checks pass on the release build, both with a taskbar that was shown before and with one that was hidden.
+
+**Open:** the other desktop tests haven't run on this version. GitHub's builds haven't run, because nothing is public yet. Nobody has installed it on a clean PC.
 
 ### Earlier results
 
