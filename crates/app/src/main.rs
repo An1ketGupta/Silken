@@ -389,7 +389,7 @@ impl Shell<'_> {
             if platform::apps::front().is_some() { self.taskbar_asked = false }
             return match self.instead.take() {
                 Some(Instead::Start(keyboard)) => self.toggle_start(keyboard).map(|_| ()),
-                Some(Instead::Search) => match &mut self.launcher { Some(l) if !l.is_open() => l.toggle(), _ => Ok(()) },
+                Some(Instead::Search) => self.launcher.as_mut().map_or(Ok(()), |l| l.open_instead()),
                 Some(Instead::Nothing) | None => Ok(()),
             };
         };
@@ -704,7 +704,9 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
         }
         if let Some(l) = &mut s.launcher {
             let began = std::time::Instant::now();
+            let was = l.is_open();
             let done = if search { l.toggle() } else { l.handle(&e) };
+            if timing && was && matches!(e, Event::Deactivated { .. }) { step(if l.is_open() { "launcher took the keyboard back" } else { "launcher lost the keyboard" }) }
             // Says how long, never what was typed.
             let what = match &e { Event::Hotkey(launcher::HOTKEY) => "launcher toggled", Event::Typed { .. } => "launcher answered", Event::Found { .. } => "launcher added files", _ => "" };
             if !what.is_empty() { step(&format!("{what} in {:.1} ms", began.elapsed().as_secs_f32() * 1000.)) }

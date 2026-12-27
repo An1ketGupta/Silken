@@ -39,6 +39,17 @@ impl Left {
     fn within(&self, now: u64, ms: u64) -> bool { self.at.is_some_and(|t| now < t + ms) }
 }
 
+/// When ours opened in place of Windows' own, in milliseconds. While that closes, Windows sometimes brings the app from
+/// before to the front a moment after ours took the keyboard. Nobody asked for that, so ours may take it back, once.
+#[derive(Default)]
+pub struct Instead(Option<u64>);
+impl Instead {
+    const SOON: u64 = 300;
+    pub fn at(now: u64) -> Self { Self(Some(now)) }
+    /// Whether losing the keyboard now is Windows' doing. `app` says that the app from before has it, or nothing yet.
+    pub fn retake(&mut self, now: u64, app: bool) -> bool { self.0.take().is_some_and(|t| app && now < t + Self::SOON) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,6 +138,18 @@ mod tests {
         left.front(10_700, true);
         assert!(!left.just(10_700));
         assert!(!Left::default().just(10));
+    }
+
+    #[test]
+    fn the_keyboard_is_taken_back_once_and_only_right_after_opening() {
+        let mut i = Instead::at(10_000);
+        assert!(i.retake(10_042, true));
+        assert!(!i.retake(10_050, true));
+        assert!(!Instead::at(10_000).retake(10_300, true));
+        // Something else came to the front, such as Windows' Search once more.
+        assert!(!Instead::at(10_000).retake(10_042, false));
+        // Opened with its own shortcut.
+        assert!(!Instead::default().retake(10, true));
     }
 
     #[test]
