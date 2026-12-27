@@ -19,12 +19,12 @@ use std::sync::Arc;
 pub const HIGH: f32 = 38.;
 /// One with nothing to show is hidden. This much of the top edge still feels the pointer.
 pub const AWAY: f32 = 124.;
-/// What is below the buttons for the pages, except on the music card, which is higher than wide.
-const BODY: [f32; 2] = [596., 172.];
+/// What is below the buttons for the pages, on each of them.
+const BODY: [f32; 2] = player::WIDE;
 /// The buttons for the pages.
 pub const TOP: f32 = 36.;
-/// The most that any page takes.
-pub const MOST: [f32; 2] = [BODY[0], player::SIZE[1] + TOP];
+/// The open notch, whatever it shows.
+pub const MOST: [f32; 2] = [BODY[0], BODY[1] + TOP];
 const PAD: f32 = 20.;
 const COVER: f32 = 24.;
 const WAVE: f32 = 16.;
@@ -243,7 +243,7 @@ pub fn news(g: &Gfx, body: f32, n: &News, shot: Option<Arc<Thumb>>) -> Page {
     (v, w, HIGH)
 }
 
-/// What is playing: the card that the Control Center has, in the colours of the cover. `held` is where in the track the
+/// What is playing: a wide card in the colours of the cover. `held` is where in the track the
 /// user just went, in percent, until the player says so too, and `now` milliseconds since 1970.
 pub fn music(m: Option<&Media>, held: Option<u8>, now: i64) -> Page {
     let Some(m) = m else {
@@ -251,17 +251,17 @@ pub fn music(m: Option<&Media>, held: Option<u8>, now: i64) -> Page {
         return below_tabs(vec![Item::new(Part::Said(0), [PAD, PAD, BODY[0] - 2. * PAD, BODY[1] - 2. * PAD], Look::Drop { over: false, icon: "\u{E8D6}", title, more }, format!("{title}. {more}"))], BODY, Part::Music);
     };
     let mut said = 0;
-    let v = player::pieces(m, held, now).into_iter().map(|p| {
+    let v = player::wide(m, held, now).into_iter().map(|p| {
         let part = match p.does {
             Some(Does::Previous) => Part::Previous, Some(Does::Play) => Part::Play, Some(Does::Next) => Part::Next, Some(Does::Seek) => Part::Seek,
             Some(Does::Shuffle) => Part::Shuffle, Some(Does::Sound) => Part::Sound, Some(Does::Repeat) => Part::Repeat,
             None if p.label.is_empty() => Part::None,
             None => { said += 1; Part::Said(said - 1) }
         };
-        if matches!(p.look, player::Look::Side(_)) && !m.app.is_empty() { return Item { help: "Opens the window or tab that plays it", ..Item::new(Part::Source, p.area, Look::Player(p.look), format!("Go to {}", named(m))) } }
+        if matches!(p.look, player::Look::Art(_)) && !m.app.is_empty() { return Item { help: "Opens the window or tab that plays it", ..Item::new(Part::Source, p.area, Look::Player(p.look), format!("Go to {}", named(m))) } }
         Item { state: p.state, disabled: p.disabled, ..Item::new(part, p.area, Look::Player(p.look), p.label) }
     }).collect();
-    let (mut v, w, h) = below_tabs(v, player::SIZE, Part::Music);
+    let (mut v, w, h) = below_tabs(v, BODY, Part::Music);
     // In the corner, where windows have theirs, and beside the buttons for the pages.
     let after = v.iter().position(|i| i.part == Part::Agents).map_or(0, |i| i + 1);
     v.insert(after, Item { help: "Hides the notch while this plays. The pointer at the top edge brings it back", ..Item::new(Part::Hide, [w - 14. - 32., 9., 32., 28.], Look::Icon("\u{E711}", 12., Ink::Quiet), "Hide the notch") });
@@ -566,10 +566,19 @@ pub mod tests {
         }
     }
     #[test]
+    fn nothing_on_the_music_page_moves_while_a_track_plays() {
+        for length in [214_000, 5_400_000] {
+            let at = |held| { let m = Media { time: Some(Time { at: 0, length, seen: 0, rate: 1000 }), ..laptop().media.unwrap() }; music(Some(&m), Some(held), 0) };
+            let first = at(0);
+            assert_eq!((first.1, first.2), (MOST[0], MOST[1]), "as large as the other pages");
+            for held in [40, 70, 100] { assert!(at(held).0.iter().zip(&first.0).all(|(a, b)| a.same_place(b))) }
+        }
+    }
+    #[test]
     fn it_follows_the_keyboard_from_left_to_right() {
         let s = laptop();
         let (v, ..) = music(s.media.as_ref(), None, 0);
-        assert_eq!(v.iter().filter(|i| i.active()).map(|i| i.part).collect::<Vec<_>>(), [Part::Music, Part::Files, Part::Clips, Part::Timer, Part::Agents, Part::Hide, Part::Source, Part::Previous, Part::Play, Part::Next, Part::Seek, Part::Shuffle, Part::Sound, Part::Repeat]);
+        assert_eq!(v.iter().filter(|i| i.active()).map(|i| i.part).collect::<Vec<_>>(), [Part::Music, Part::Files, Part::Clips, Part::Timer, Part::Agents, Part::Hide, Part::Source, Part::Seek, Part::Previous, Part::Play, Part::Next, Part::Shuffle, Part::Repeat, Part::Sound]);
     }
     pub fn hook(event: &str, session: &str, folder: &str, tool: &str, input: &str) -> shell_core::agents::Said {
         let s = shell_core::agents::read(&format!(r#"{{"session_id":"{session}","cwd":"C:/work/{folder}","hook_event_name":"{event}","tool_name":"{tool}","tool_input":{input}}}"#)).unwrap();

@@ -161,7 +161,7 @@ Questions 2 and 4 were about selling and are gone. 1, 5 and 6 were decided on 27
 | 2026-12-26 | The notch is hidden while it has nothing to show | You asked for it. Files or copied texts that wait don't count, or it would hardly ever hide | Agreed, what counts is proposed |
 | 2026-12-26 | A paused track stays in the notch for ten seconds | Long enough to go on with it, and a player left open doesn't keep the notch there for hours | Proposed |
 | 2026-12-26 | The notch is light or dark like everything else | You asked for it. It was black in both | Agreed |
-| 2026-12-26 | The notch has the vertical music card, shared with the Control Center in `ui` | You found it better than the wide page. One piece of code draws both | Agreed |
+| 2026-12-26 | The notch has the vertical music card, shared with the Control Center in `ui` | You found it better than the wide page. One piece of code draws both | Replaced: the notch has a wide card of its own |
 | 2026-12-26 | No Wi-Fi, Bluetooth, mute, look, battery or settings in the notch | You asked for it. The Control Center has them. Short news about the battery and headphones stay, and can be turned off | Agreed |
 | 2026-12-26 | No files from a phone for now | You asked to skip stage 4 | Agreed |
 | 2026-12-26 | Claude Code's hooks start our own program, which uses a named pipe | The plan was a small web server on this PC. That needs a port and a secret in Claude Code's settings, and any program or web page could try to reach it. Only the same user can open the pipe | Proposed |
@@ -202,5 +202,6 @@ Questions 2 and 4 were about selling and are gone. 1, 5 and 6 were decided on 27
 | 2026-12-27 | Where a palette's text would be hard to read on glass, its colour changes a little and the glass lets less through | An editor has a solid background, and we don't. The contrast tests run for every theme | Proposed |
 | 2026-12-27 | The app draws the new wallpapers from the theme's colours when they are needed | 30 pictures would make the program several MB larger. Drawing one takes at most about a quarter of a second, on the worker thread | Proposed |
 | 2026-12-27 | The setup has a step of its own for the theme | 16 pictures don't fit beside light, dark, accent and wallpaper | Proposed |
+| 2026-12-27 | The notch has a wide music card, as large as its other pages. The Control Center keeps the tall one | You asked for it to be horizontal like the notch. Unlike the first wide page, it has the colours of the cover, a large cover and the whole width for the track | Agreed, look waiting for approval |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

@@ -68,7 +68,7 @@ The notch does the same. Its picture window always has the size of the largest p
 
 While the bar or the notch is hidden, its input window is a strip of 2 px along the edge of the screen. That one feels the pointer, so nothing has to watch where it is. The hidden notch lies over the bar's strip and tells `app` when the pointer is on it, and `app` tells the bar to come.
 
-The music card is in `ui::player`, because the notch and the Control Center both show it and don't depend on each other.
+Both music cards, the tall one of the Control Center and the wide one of the notch, are in `ui::player`. They share their controls, colours and drawing, and the two crates don't depend on each other.
 
 ### Dragging files out of the notch
 
