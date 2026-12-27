@@ -19,7 +19,7 @@ $script:at = @(960, 500)
 function Go($x, $y) { [Desk]::Glide($at[0], $at[1], $x, $y, 12); $script:at = @($x, $y); Start-Sleep -Milliseconds 150 }
 function Click($like) { $c = Find $like; if ($c) { Go $c.X $c.Y; [Desk]::Click($false); Start-Sleep -Milliseconds 150 } else { "NOTE: no '$like' to click" } }
 function Shot($name) { Start-Sleep -Milliseconds 500; [Desk]::Shot(560, 0, 800, 540, "$Root\scratch\notch-$name.png") }
-$mid = [int]([Desk]::GetSystemMetrics(0) / 2); $low = @($mid, 760); <# Below the music card at 150%, too. #> $mine = @(); $kept = $null
+$mid = [int]([Desk]::GetSystemMetrics(0) / 2); $low = @($mid, 760); <# Well below the open notch, at any scaling. #> $mine = @(); $kept = $null
 $env:CLAUDE_CONFIG_DIR = "$data\claude"; New-Item -ItemType Directory $env:CLAUDE_CONFIG_DIR | Out-Null
 $theirs = "$env:CLAUDE_CONFIG_DIR\settings.json"; [IO.File]::WriteAllText($theirs, '{ "model": "opus" }')
 # What Claude Code does when it asks for something. Its answer goes to a file.
