@@ -8,11 +8,12 @@ tools\check-release.ps1
 
 Everything in the public repository can be read by anyone. Never put a password, a key or a private address in it.
 
-## 1. Name and logo
+## 1. Name
 
-1. Choose a name and search for it in the trademark databases of the USA (USPTO), the EU (EUIPO) and your own country, for software (class 9).
-2. Choose a logo.
-3. Claude puts both everywhere, and sets `name_final` to `yes` and the version to `1.0.0`.
+The name is Silken and the logo is "Calm water". Both are in the app, and the version is `1.0.0`.
+
+1. Search for "Silken", for software (class 9), in the trademark databases of [India](https://tmrsearch.ipindia.gov.in/eregister/), the USA (USPTO) and the EU (EUIPO). In India, look at application 6927064 first: what exactly does it cover, and is it still alive?
+2. If nothing stands in the way, Claude sets `name_final` to `yes`. Until then, GitHub refuses to build a release. If something does, choose another name now, while it costs nothing.
 
 ## 2. Try what a script can't
 
@@ -33,8 +34,8 @@ Note anything that looks wrong, feels slow or surprises you.
 This repository stays private, because every commit in it shows your email address. The public one starts with a single new commit.
 
 1. On GitHub, open *Settings*, *Emails*. Turn on **Keep my email addresses private** and **Block command line pushes that expose my email**.
-2. Create an empty **private** repository with the name of the app, without a README or licence.
-3. Put its address into `source` in `product.toml`, and into `repository` in `Cargo.toml`.
+2. Create an empty **private** repository called `Silken`, without a README or licence.
+3. If you call it something else, put its address into `source` in `product.toml`, and into `repository` in `Cargo.toml`.
 4. Make the public version, look through the folder, and upload it:
 
    ```powershell

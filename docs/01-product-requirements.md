@@ -1,6 +1,6 @@
 # 1. Product requirements
 
-Temporary name: **Skerry**. The final one is chosen before release. The project folder is still called Windows Shell Layer, a name we can't publish under because "Windows" is Microsoft's trademark. See [name options](06-open-source.md#name).
+The name is **Silken**, chosen on 27 December 2026. Its trademark checks are still open. The project folder is still called Windows Shell Layer, a name we can't publish under because "Windows" is Microsoft's trademark. See [name options](06-open-source.md#name).
 
 ## The product
 

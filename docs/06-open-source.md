@@ -63,11 +63,12 @@ The name must not contain "Windows", "Mac" or an Apple product name.
 
 | Name | Result |
 |---|---|
+| **Silken** | **Chosen** on 27 December 2026. No desktop app with this name found in the Microsoft Store, on winget, on GitHub or by a web search. **To check:** an [application for SILKEN in India](https://www.registerkaro.in/trademark-search/silken-6927064), number 6927064 of March 2025, in class 9, which also covers software. The entry comes from a search result; the official register hasn't been read |
 | ~~Tidebar~~ | **Taken** by [a free macOS menu bar app](https://apps.apple.com/us/app/tidebar/id6532619378) |
-| ~~Skerry~~ (used for now) | **Taken** by [Skerry Island](https://github.com/ahmad-maqsood/skerry-island), a notch for Windows that is on GitHub and in the Microsoft Store. Found on 27 December 2026 |
+| ~~Skerry~~ (used until 27 December 2026) | **Taken** by [Skerry Island](https://github.com/ahmad-maqsood/skerry-island), a notch for Windows that is on GitHub and in the Microsoft Store. Found on 27 December 2026 |
 | ~~Quayside~~ | **Taken** by [several container apps](https://github.com/IEvangelist/quayside) |
 
-New ideas are with you. Before the choice is final, look in the trademark databases of the USA, the EU and your own country. A free app can infringe a trademark just as a paid one can. The repository gets the name, too.
+Before the first release, look for Silken in the trademark databases of the USA, the EU and your own country. A free app can infringe a trademark just as a paid one can. The repository gets the name, too.
 
 ## Launch plan
 

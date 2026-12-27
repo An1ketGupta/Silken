@@ -1,4 +1,6 @@
-# Skerry
+<img alt="" src="docs/pictures/logo.png" width="96">
+
+# Silken
 
 A calm, polished desktop for Windows 11: a dock, a top bar, a notch, Start, a launcher, a Control Center and an overview of your windows, designed as one. Free and open source, in native Rust.
 
@@ -29,7 +31,7 @@ Open the file you downloaded. It installs only for you and doesn't ask for admin
 **Windows may say "Windows protected your PC".** It does that with every new program that isn't signed by a publisher it knows, and ours isn't signed yet. If you got the file from [this page](../../releases/latest), choose **More info** and **Run anyway**. To check it first, compare its SHA-256 with the one listed beside it:
 
 ```powershell
-Get-FileHash .\Skerry-1.0.0-setup.exe
+Get-FileHash .\Silken-1.0.0-setup.exe
 ```
 
 GitHub builds each setup program from the code you see here. More is in the [help](HELP.md).

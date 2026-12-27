@@ -4,10 +4,10 @@ members = ["crates/*"]
 exclude = ["prototypes"]
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 license = "GPL-3.0-only"
-repository = "https://github.com/An1ketGupta/Floww-Shell_Layer"
+repository = "https://github.com/An1ketGupta/Silken"
 publish = false
 
 [workspace.dependencies]

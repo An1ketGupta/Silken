@@ -1,14 +1,14 @@
 # What the app and its setup say about the product. This is the only place to change them.
 # HELP.md, PRIVACY.md and README.md also hold the name. `tools\check-release.ps1` lists what is still missing. Nothing here is secret.
 
-# A temporary name until the final one is decided (docs/06-open-source.md#name).
-name = "Skerry"
-# "yes" once the name is chosen for good and the trademark checks are done.
+# Chosen on 27 December 2026 (docs/06-open-source.md#name).
+name = "Silken"
+# "yes" once the trademark checks are done. Until then, GitHub builds no release.
 name_final = "no"
 tagline = "A calm, polished desktop for Windows 11"
 
 # Where the source code, the help and the downloads are, without a slash at the end.
-source = "https://github.com/An1ketGupta/Floww-Shell_Layer"
+source = "https://github.com/An1ketGupta/Silken"
 # An email address for crash reports that may be public. Empty hides the button for it.
 support = ""
 # Who publishes it, as the setup says.

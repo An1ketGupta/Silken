@@ -8,7 +8,7 @@ function Check($what, $problem) { if ($problem) { $script:open++; "OPEN $what`: 
 
 $need = 'source', 'author' | Where-Object { -not $Info[$_] }
 Check 'product.toml is filled in' $(if ($need) { "missing $($need -join ', ')" })
-Check 'the name is final' $(if ($Info.name_final -ne 'yes') { "$($Info.name) is only for now" })
+Check 'the name is final' $(if ($Info.name_final -ne 'yes') { "check the trademarks for $($Info.name) first (docs\08-launch-guide.md)" })
 Check 'the version is a release' $(if ($Info.version.StartsWith('0.')) { "$($Info.version) starts with 0" })
 Check 'the pages use the name' $((Get-ChildItem "$root\HELP.md", "$root\PRIVACY.md", "$root\README.md" | Where-Object { [IO.File]::ReadAllText($_) -notmatch [regex]::Escape($Info.name) }).Name -join ', ')
 Check 'there are release notes' $(if (-not (Test-Path "$root\docs\releases\$($Info.version).md")) { "write docs\releases\$($Info.version).md" })

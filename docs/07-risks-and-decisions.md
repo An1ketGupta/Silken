@@ -4,8 +4,7 @@
 
 | # | Question | Recommendation | Needed by |
 |---|---|---|---|
-| 3 | Which final name? | See the [names that are taken](06-open-source.md#name) | Now: the setup, the pages and the repository need it |
-| 7 | Which logo? | One of the six shown on 27 December | Before the first release |
+| 3 | Do trademarks allow the name Silken? | Look at the [application in India](06-open-source.md#name) first, then the USA and the EU | Before the repository is public |
 
 Questions 2 and 4 were about selling and are gone. 1, 5 and 6 were decided on 27 December: GitHub, GPL-3.0, and a public repository without the earlier history.
 
@@ -196,5 +195,7 @@ Questions 2 and 4 were about selling and are gone. 1, 5 and 6 were decided on 27
 | 2026-12-27 | The 24-hour test counts only hours awake, and compares the lowest memory of the first and last quarter | Sleep counted as running, and using the app near the end could fail it without a leak | Proposed |
 | 2026-12-27 | Search results and the apps in Start offer "Run as administrator" and more, in a menu: "…" on the chosen result, a right-click, the Menu key or the right arrow. `Ctrl+Shift+Enter` runs as administrator at once | You asked for what Windows Search offers. A menu keeps the launcher one calm column, instead of a second pane beside it | Proposed |
 | 2026-12-27 | The menu leaves out what apps add to their own taskbar menu, such as VS Code's "Agents Window" | Only an undocumented file holds these. New windows and recent files come from documented calls | Proposed |
+| 2026-12-27 | The logo is "Calm water": a low sun over two waves, from our wallpaper | You chose it from six | Agreed |
+| 2026-12-27 | The app is called Silken, version 1.0.0. The setting `name_final` stays "no" until the trademark checks are done | You chose it. Changing a name after the release would cost far more | Agreed, checks open |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

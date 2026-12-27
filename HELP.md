@@ -1,4 +1,4 @@
-# Help with Skerry
+# Help with Silken
 
 Something missing here? [Ask or report it on GitHub](../../issues), where everyone can read it. Security problems can be reported [in private](../../security/advisories/new).
 
@@ -11,20 +11,20 @@ If Windows says that Smart App Control blocked it, there is no such button. Turn
 
 ## Updating
 
-Skerry never looks for new versions by itself. Settings, About, **See the latest version** opens the page. Run the new setup over the old one: it closes Skerry, puts the new version in its place, and your settings stay.
+Silken never looks for new versions by itself. Settings, About, **See the latest version** opens the page. Run the new setup over the old one: it closes Silken, puts the new version in its place, and your settings stay.
 
 ## Getting started
 
-Start Skerry from the Start menu. The dock appears at once, the top bar slides in when you rest the pointer at the top edge of the screen, and a short setup asks which pieces you want. You can skip it and change everything later in Settings.
+Start Silken from the Start menu. The dock appears at once, the top bar slides in when you rest the pointer at the top edge of the screen, and a short setup asks which pieces you want. You can skip it and change everything later in Settings.
 
-Settings is in the menu at the left of the top bar, and in the menu you get by right-clicking the dock's background. If you turned both off, start Skerry again and Settings opens.
+Settings is in the menu at the left of the top bar, and in the menu you get by right-clicking the dock's background. If you turned both off, start Silken again and Settings opens.
 
 ## Shortcuts
 
 | | |
 |---|---|
 | `Alt+Space` | Launcher. You can choose another shortcut in Settings, under Launcher. |
-| `Windows` | Start, if you let Skerry hide the Windows taskbar. Otherwise use the first button in the dock |
+| `Windows` | Start, if you let Silken hide the Windows taskbar. Otherwise use the first button in the dock |
 | `Ctrl+Alt+D` | Move the keyboard to the dock |
 | `Ctrl+Alt+B` | Move the keyboard to the top bar |
 | `Ctrl+Alt+N` | Open the notch in the middle of the top edge |
@@ -32,7 +32,7 @@ Settings is in the menu at the left of the top bar, and in the menu you get by r
 | `Ctrl+Alt+W` | Overview of your windows. Type to find one |
 | `Alt+key above Tab` | Switch windows. Hold `Alt`, press the key above `Tab` until the right one is chosen, and let go. Add `Shift` to go back |
 
-On some keyboards, the right Alt key with one of these letters types a character, such as ć on a Polish keyboard. You can't type that character this way while Skerry is running. Only the launcher's shortcut can be changed so far.
+On some keyboards, the right Alt key with one of these letters types a character, such as ć on a Polish keyboard. You can't type that character this way while Silken is running. Only the launcher's shortcut can be changed so far.
 
 ## More than opening an app
 
@@ -55,9 +55,9 @@ The notch comes out of the middle of the top edge when you play something, and g
 
 Click the cover or the title to go to what is playing. In a browser, the right tab opens, too. The cross hides the notch, so it isn’t in the way of a video. Rest the pointer at the middle of the top edge to bring it back. It also comes back when another app plays.
 
-Drop files on it to keep them at hand, and drag them out where you need them. New screenshots show up there by themselves. Your files stay where they are; the notch only remembers where, until you exit Skerry. A right-click on a file has more, such as taking it off the list.
+Drop files on it to keep them at hand, and drag them out where you need them. New screenshots show up there by themselves. Your files stay where they are; the notch only remembers where, until you exit Silken. A right-click on a file has more, such as taking it off the list.
 
-The button with the clipboard keeps the last 50 texts you copied, once you turn it on. From then on the notch also says “Copied” each time you copy something. Click one to copy it again, or type to find it. Pinned texts stay when others go, but everything is gone when you exit Skerry or turn it off. Pictures and files aren't kept, and neither is what an app marks as private, as most password managers do.
+The button with the clipboard keeps the last 50 texts you copied, once you turn it on. From then on the notch also says “Copied” each time you copy something. Click one to copy it again, or type to find it. Pinned texts stay when others go, but everything is gone when you exit Silken or turn it off. Pictures and files aren't kept, and neither is what an app marks as private, as most password managers do.
 
 The button with the clock has a focus timer and a stopwatch. While one of them runs, the closed notch shows the minutes, and it tells you when the time is up.
 
@@ -65,21 +65,21 @@ The button with the robot is for Claude Code. Once you connect it, the notch tel
 
 ### Taking Claude Code out again
 
-Turn off “Say when Claude Code waits” in Settings, under Notch. Uninstalling Skerry does the same. If our hooks are still in Claude Code’s settings file afterwards, delete the entries with `--agent-hook` from the file `.claude\settings.json` in your user folder.
+Turn off “Say when Claude Code waits” in Settings, under Notch. Uninstalling Silken does the same. If our hooks are still in Claude Code’s settings file afterwards, delete the entries with `--agent-hook` from the file `.claude\settings.json` in your user folder.
 
 ### My screenshot doesn't show up
 
-Skerry shows the ones that Windows saves in your Screenshots folder. In the Snipping Tool’s settings, turn on saving original screenshots automatically.
+Silken shows the ones that Windows saves in your Screenshots folder. In the Snipping Tool’s settings, turn on saving original screenshots automatically.
 
 In Settings, under Notch, you can let it float, open it only with a click, keep it out of shared screens and screenshots, or turn it off. The top bar then shows what is playing again.
 
 ## The Windows taskbar
 
-If you agree during setup, Skerry sets the taskbar to hide itself. It no longer slides in when the pointer touches its edge of the screen. The Windows key then opens Skerry’s own Start, and Windows Search is replaced by the launcher. To see the taskbar, click the arrow in the dock, or open the menu at the left of the top bar, and choose **Show Windows taskbar**. Choosing **Exit** from the menu puts it back the way it was.
+If you agree during setup, Silken sets the taskbar to hide itself. It no longer slides in when the pointer touches its edge of the screen. The Windows key then opens Silken’s own Start, and Windows Search is replaced by the launcher. To see the taskbar, click the arrow in the dock, or open the menu at the left of the top bar, and choose **Show Windows taskbar**. Choosing **Exit** from the menu puts it back the way it was.
 
 ### Closing apps that run in the background
 
-Some apps, such as messengers, stay open after you close their window and keep an icon on the Windows taskbar. The arrow in the dock lists them while the taskbar is hidden. Click an app there, then **Quit**. If it doesn't quit within a few seconds, the arrow gets an amber line, and the app's menu also offers **Force quit**. Work you haven't saved in that app is then lost. Skerry can't end apps that run as administrator; use Task Manager for those.
+Some apps, such as messengers, stay open after you close their window and keep an icon on the Windows taskbar. The arrow in the dock lists them while the taskbar is hidden. Click an app there, then **Quit**. If it doesn't quit within a few seconds, the arrow gets an amber line, and the app's menu also offers **Force quit**. Work you haven't saved in that app is then lost. Silken can't end apps that run as administrator; use Task Manager for those.
 
 ### The taskbar comes up by itself
 
@@ -87,7 +87,7 @@ Windows does this while an app wants your attention. The dock marks that app wit
 
 ### My taskbar is still hidden
 
-This can happen if Skerry was ended from Task Manager. Start it again and choose **Exit**, or change it back in Windows:
+This can happen if Silken was ended from Task Manager. Start it again and choose **Exit**, or change it back in Windows:
 
 1. Open Windows Settings, then Personalisation, then Taskbar.
 2. Open Taskbar behaviours.
@@ -95,15 +95,15 @@ This can happen if Skerry was ended from Task Manager. Start it again and choose
 
 ## Uninstalling
 
-Open Windows Settings, then Apps, then Installed apps. Find Skerry, open its menu and choose **Uninstall**. You don't have to exit it first. This
+Open Windows Settings, then Apps, then Installed apps. Find Silken, open its menu and choose **Uninstall**. You don't have to exit it first. This
 
-- closes Skerry and puts back your taskbar and your wallpaper, also if it crashed before,
+- closes Silken and puts back your taskbar and your wallpaper, also if it crashed before,
 - takes it out of the apps that start with Windows, and out of Claude Code's settings,
 - deletes its settings, history, log and everything else it stored.
 
 What you did in Windows with its help stays, such as Wi-Fi networks you joined and devices you paired. If something can't be put back, the uninstaller says what, and how to do it yourself.
 
-If you only delete the program's file, none of this happens. Install Skerry again and then uninstall it.
+If you only delete the program's file, none of this happens. Install Silken again and then uninstall it.
 
 ## Problems
 
@@ -113,11 +113,11 @@ Start it again from the Start menu. To help us fix it, open Settings, then Priva
 
 ### How do I see my notifications?
 
-Click the clock, then choose Turn on. Windows may ask whether Skerry may read them. If you said no, you can change it in Windows Settings, under Privacy & security, Notifications. You can turn it off again in Settings, under Top bar.
+Click the clock, then choose Turn on. Windows may ask whether Silken may read them. If you said no, you can change it in Windows Settings, under Privacy & security, Notifications. You can turn it off again in Settings, under Top bar.
 
 ### My headphones show no battery
 
-Skerry shows it if the device reports it to Windows in the standard way. Many headphones only tell their own app.
+Silken shows it if the device reports it to Windows in the standard way. Many headphones only tell their own app.
 
 ### Wi-Fi or Bluetooth can't be switched from the Control Center
 
@@ -125,7 +125,7 @@ Open Windows Settings, then Privacy & security, then Radios, and allow access fo
 
 ### The list of Wi-Fi networks stays empty
 
-Windows shows networks only to apps that may use your location. Open Windows Settings, then Privacy & security, then Location, and allow it for Skerry, or for desktop apps.
+Windows shows networks only to apps that may use your location. Open Windows Settings, then Privacy & security, then Location, and allow it for Silken, or for desktop apps.
 
 ## What it can't do
 

@@ -268,7 +268,7 @@ The dock, bar, launcher and Settings tests passed again with it on 25 December 2
 |---|---|
 | ~~Trial, activation, moving and refunds~~ | **Removed on 26 December**, because the app is free. It was built, and `test-licence` passed all 30 checks against a pretend shop, in about half a minute. A made-up key sent to Dodo's own test server got the answers we expect |
 | Crash reports | Built. A deliberate panic and a deliberate fault both leave a report, and `read-crash` finds the source lines. Their test is now `test-crash` |
-| Logo and icons | Built, readable at 16 px. Yours to approve |
+| Logo and icons | Built, readable at 16 px. You chose "Calm water" on 27 December 2026 |
 | Store package | Builds, 1.1 MB. **Not installed, certified or submitted yet** |
 | Website, help and policies | Built, and looked at in light, dark and phone size. Since 26 December without prices, terms or refunds. The privacy policy needs a legal check |
 | Crates | 41, all under licences we may use, none with a known hole on 25 December 2026. Without the licence code 37, checked again on 26 December |
@@ -410,7 +410,7 @@ Your steps are in the [launch guide](08-launch-guide.md).
 
 | Step | Who |
 |---|---|
-| Name and logo | You choose |
+| Name | Silken. You check the trademarks. The logo is done |
 | Setup program that puts everything back, help, privacy, GitHub builds | Done |
 | All desktop tests on the final version, then the 24-hour test | Us, while you leave the PC alone |
 | What a script can't try: Narrator, a second monitor, sleep, Wi-Fi, headphones | You |

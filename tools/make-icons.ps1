@@ -4,35 +4,47 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $dir = "$(Split-Path $PSScriptRoot)\docs\pictures"; New-Item -ItemType Directory $dir -Force | Out-Null
 
-# A wave over a shoreline of three dots: the bar's menu mark above, the dock below.
-function New-Logo([int]$Width, [int]$Height, [double]$Part) {
-  $b = New-Object System.Drawing.Bitmap $Width, $Height
-  $g = [System.Drawing.Graphics]::FromImage($b); $g.SmoothingMode = 'AntiAlias'; $g.PixelOffsetMode = 'HighQuality'
-  $s = [math]::Min($Width, $Height) * $Part; $x = ($Width - $s) / 2; $y = ($Height - $s) / 2
-  $path = New-Object System.Drawing.Drawing2D.GraphicsPath; $r = $s * 0.46
-  $path.AddArc($x, $y, $r, $r, 180, 90); $path.AddArc($x + $s - $r, $y, $r, $r, 270, 90); $path.AddArc($x + $s - $r, $y + $s - $r, $r, $r, 0, 90); $path.AddArc($x, $y + $s - $r, $r, $r, 90, 90); $path.CloseFigure()
-  $box = New-Object System.Drawing.RectangleF ($x - 1), ($y - 1), ($s + 2), ($s + 2)
-  $fill = New-Object System.Drawing.Drawing2D.LinearGradientBrush $box, ([System.Drawing.Color]::FromArgb(255, 20, 158, 150)), ([System.Drawing.Color]::FromArgb(255, 12, 74, 110)), 60.0
-  $g.FillPath($fill, $path)
-  # Thicker lines when small, or they would fade away.
-  $w = $s * $(if ($s -lt 40) { 0.125 } else { 0.095 })
-  $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::White), $w; $pen.StartCap = 'Round'; $pen.EndCap = 'Round'; $pen.LineJoin = 'Round'
-  $points = [System.Drawing.PointF[]](0..48 | ForEach-Object { $u = $_ / 48.0; New-Object System.Drawing.PointF ($x + $s * (0.22 + 0.56 * $u)), ($y + $s * (0.42 - 0.085 * [math]::Sin($u * 3 * [math]::PI))) })
-  $g.DrawLines($pen, $points)
-  $d = $s * $(if ($s -lt 40) { 0.15 } else { 0.125 })
-  foreach ($i in 0..2) {
-    $soft = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb($(if ($i -eq 1) { 255 } else { 175 }), 255, 255, 255))
-    $g.FillEllipse($soft, [single]($x + $s * (0.29 + 0.21 * $i) - $d / 2), [single]($y + $s * 0.70 - $d / 2), [single]$d, [single]$d)
+# A low sun over still water, as in our wallpaper. Drawn on a field of 100 by 100, large, and then made smaller.
+$big = 1024; $k = $big / 100
+function New-Points([double[]]$Numbers) { , [System.Drawing.PointF[]](0..($Numbers.Count / 2 - 1) | ForEach-Object { New-Object System.Drawing.PointF ($Numbers[2 * $_] * $k), ($Numbers[2 * $_ + 1] * $k) }) }
+function New-Color([string]$Hex) { [System.Drawing.ColorTranslator]::FromHtml($Hex) }
+function New-Large {
+  $all = New-Object System.Drawing.Bitmap $big, $big
+  $g = [System.Drawing.Graphics]::FromImage($all); $g.SmoothingMode = 'AntiAlias'; $g.PixelOffsetMode = 'HighQuality'
+  $ends = New-Points 10, 0, 80, 100
+  $sky = New-Object System.Drawing.Drawing2D.LinearGradientBrush $ends[0], $ends[1], (New-Color '#bfe8e4'), (New-Color '#f6e6c4'); $sky.WrapMode = 'TileFlipXY'
+  $g.FillRectangle($sky, 0, 0, $big, $big)
+  $g.FillEllipse((New-Object System.Drawing.SolidBrush (New-Color '#ff9d5c')), [single](38 * $k), [single](23 * $k), [single](38 * $k), [single](38 * $k))
+  $waves = @{ Color = '#2f9c9f'; Line = 0, 57, 20, 46, 36, 62, 56, 55, 76, 48, 86, 46, 100, 54 }, @{ Color = '#0f5a70'; Line = 0, 76, 22, 67, 40, 82, 62, 75, 84, 68, 88, 68, 100, 73 }
+  foreach ($wave in $waves) {
+    $water = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $water.AddBeziers((New-Points $wave.Line)); $water.AddLines((New-Points 100, 101, 0, 101)); $water.CloseFigure()
+    $g.FillPath((New-Object System.Drawing.SolidBrush (New-Color $wave.Color)), $water)
   }
+  $g.Dispose()
+  # The picture fills the tile as a brush, because a clipped edge would be jagged.
+  $b = New-Object System.Drawing.Bitmap $big, $big
+  $g = [System.Drawing.Graphics]::FromImage($b); $g.SmoothingMode = 'AntiAlias'; $g.PixelOffsetMode = 'HighQuality'
+  $r = 46 * $k; $tile = New-Object System.Drawing.Drawing2D.GraphicsPath
+  $tile.AddArc(0, 0, $r, $r, 180, 90); $tile.AddArc($big - $r, 0, $r, $r, 270, 90); $tile.AddArc($big - $r, $big - $r, $r, $r, 0, 90); $tile.AddArc(0, $big - $r, $r, $r, 90, 90); $tile.CloseFigure()
+  $g.FillPath((New-Object System.Drawing.TextureBrush $all), $tile)
+  $g.Dispose(); $all.Dispose(); $b
+}
+$large = New-Large
+function New-Logo([int]$Size) {
+  $b = New-Object System.Drawing.Bitmap $Size, $Size
+  $g = [System.Drawing.Graphics]::FromImage($b); $g.InterpolationMode = 'HighQualityBicubic'; $g.PixelOffsetMode = 'HighQuality'
+  $edge = New-Object System.Drawing.Imaging.ImageAttributes; $edge.SetWrapMode('TileFlipXY')
+  $g.DrawImage($large, (New-Object System.Drawing.Rectangle 0, 0, $Size, $Size), 0, 0, $big, $big, 'Pixel', $edge)
   $g.Dispose(); $b
 }
 function Save($bitmap, $name) { $bitmap.Save("$dir\$name.png", [System.Drawing.Imaging.ImageFormat]::Png); $bitmap.Dispose() }
 
-Save (New-Logo 300 300 1.0) 'logo'
+Save (New-Logo 300) 'logo'
 
 # The program's own icon, with one picture for each size.
 $sizes = 16, 20, 24, 32, 40, 48, 64, 256
-$pictures = foreach ($n in $sizes) { $m = New-Object IO.MemoryStream; $b = New-Logo $n $n 1.0; $b.Save($m, [System.Drawing.Imaging.ImageFormat]::Png); $b.Dispose(); , $m.ToArray() }
+$pictures = foreach ($n in $sizes) { $m = New-Object IO.MemoryStream; $b = New-Logo $n; $b.Save($m, [System.Drawing.Imaging.ImageFormat]::Png); $b.Dispose(); , $m.ToArray() }
 $o = New-Object IO.MemoryStream; $w = New-Object IO.BinaryWriter $o
 $w.Write([uint16]0); $w.Write([uint16]1); $w.Write([uint16]$sizes.Count); $at = 6 + 16 * $sizes.Count
 for ($i = 0; $i -lt $sizes.Count; $i++) {
