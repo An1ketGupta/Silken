@@ -1,5 +1,7 @@
 # The window overview with 20 windows on two pretend monitors, from the keyboard and with the pointer. Takes over mouse and keyboard for about two minutes.
 # Only this test's own windows are shown and closed, never yours. Pictures go to scratch\overview-<look>.png.
+# -Rounds 24 opens it 120 times at the end instead of 35, which shows whether memory levels off. About two minutes longer.
+param([ValidateRange(7, 100)][int]$Rounds = 7)
 . "$PSScriptRoot\desk.ps1"
 . "$PSScriptRoot\frames.ps1"
 $data = "$Root\scratch\test-overview"; Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $data | Out-Null
@@ -91,7 +93,7 @@ try {
   $mine[-1] | Stop-Process; [void](Wait-For { [Desk]::Front() -ne 'Ov question' })
 
   # Memory after opening it again and again. The first 15 fill caches, so growth counts from there, over 20 more. In a run of 120 it then stayed level.
-  $m = foreach ($round in 1..7) { foreach ($k in 1..5) { Open-It; [Desk]::Keys(0x1B); [void](Wait-For { -not (Is-Open) }); Start-Sleep -Milliseconds 150 }; (Get-Usage).PrivateMB }
+  $m = foreach ($round in 1..$Rounds) { foreach ($k in 1..5) { Open-It; [Desk]::Keys(0x1B); [void](Wait-For { -not (Is-Open) }); Start-Sleep -Milliseconds 150 }; (Get-Usage).PrivateMB }
   Check 'opening it again and again leaves nothing behind' ($m[6] - $m[2] -lt 2) "$($m -join ' ') MB"
   "     memory after 5, 10, 15 ... openings: $($m -join ' ') MB"
   Get-Content "$data\logs\shell.log" | Select-String 'overview toggled' | ForEach-Object { [double]([regex]::Match($_, '([\d.]+) ms$').Groups[1].Value) } | Measure-Object -Maximum | ForEach-Object { "opening or closing took at most $($_.Maximum) ms of our time, $($_.Count) times" }

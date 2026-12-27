@@ -194,7 +194,10 @@ Built on 27 December 2026 on the branch `release-setup`, after you decided again
 
 - `test-leave` puts the real taskbar and wallpaper back, also after a crash: all 8 checks pass on the release build, both with a taskbar that was shown before and with one that was hidden.
 
-**Open:** the other desktop tests haven't run on this version. GitHub's builds haven't run, because nothing is public yet. Nobody has installed it on a clean PC.
+- All 19 desktop tests ran on the release build on 27 December 2026. 18 pass. `test-settings` first failed 4 checks because it didn't know the Notch page; corrected, it passes all 39.
+- `test-overview` fails one of 31 checks: 2.6 MB more after 20 further openings, and 2 MB are allowed. With hidden windows, memory stays level over 225 openings (0.9 MB). The long run on screen, `test-overview.ps1 -Rounds 24`, was interrupted.
+
+**Open:** that long run. Closing or minimising the last window brings up the hidden taskbar; the fix is being made on the branch `last-window`, and `test-edge`, `test-dock` and `test-startmenu` have to run again after it. The 24-hour test hasn't run on this version. GitHub's builds haven't run, because nothing is public yet. Nobody has installed it on a clean PC.
 
 ### Earlier results
 

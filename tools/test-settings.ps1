@@ -33,8 +33,8 @@ try {
   Start-Process $Exe "--data `"$data`""; Check 'starting it again shows the settings' (Wait-For { Find 'General' 'TabItem' } 4000)
   Check 'in front' (Wait-For { [Desk]::Front() -eq $title }) ([Desk]::Front())
   Check 'its window is in the dock' (Wait-For { Get-Controls | Where-Object { $_.Window -eq 'Dock' -and $_.Name -like "$Product*" } } 4000)
-  foreach ($p in 'Dock', 'Top bar', 'Launcher', 'Appearance', 'Privacy', 'About') { Press 0x28; Check "Down shows $p" (Wait-For { Get-Controls | Where-Object { $_.Window -eq $title -and $_.Name -eq $p -and $_.Type -notin 'TabItem', 'Button' } }); Photo "settings-$($p -replace ' ', '-')" }
-  1..6 | ForEach-Object { Press 0x26 }; Check 'and Up goes back' (Wait-For { (Focused) -eq 'General' }) (Focused); Photo 'settings-General'
+  foreach ($p in 'Dock', 'Top bar', 'Notch', 'Launcher', 'Appearance', 'Privacy', 'About') { Press 0x28; Check "Down shows $p" (Wait-For { Get-Controls | Where-Object { $_.Window -eq $title -and $_.Name -eq $p -and $_.Type -notin 'TabItem', 'Button' } }); Photo "settings-$($p -replace ' ', '-')" }
+  1..7 | ForEach-Object { Press 0x26 }; Check 'and Up goes back' (Wait-For { (Focused) -eq 'General' }) (Focused); Photo 'settings-General'
   Press 0x28; Press 0x09; Press 0x09; Check 'Tab reaches the size' (Wait-For { (Focused) -eq 'Icon size' }) (Focused)
   Press 0x27; Check 'an arrow changes it' (Wait-For { Setting 'size = 52.0' }); [void][Desk]::Calm(8000)
   Press 0x09; Press 0x20; Check 'Space turns a switch off' (Wait-For { Setting 'magnify = false' }); [void][Desk]::Calm(8000)
@@ -66,7 +66,7 @@ try {
   $closed = @(Settled); $open = @()
   foreach ($round in 1..5) {
     Start-Process $Exe "--data `"$data`""; if (-not (Wait-For { [Desk]::Front() -eq $title } 4000)) { throw 'Settings did not open again' }
-    1..6 | ForEach-Object { Press 0x28 } # Every page
+    1..7 | ForEach-Object { Press 0x28 } # Every page
     if ($round -eq 5) { $open += Settled }
     Press @(0x12, 0x73); [void](Wait-For { [Desk]::FindWindowW('ShellLayer.Surface', $title) -eq 0 })
     if ($round -in 1, 5) { $closed += Settled }
