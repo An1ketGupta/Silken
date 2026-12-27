@@ -63,7 +63,7 @@ Release `1.0.0` as a **pre-release** first. Look for a mix: Intel, AMD and NVIDI
    git tag v1.0.0; git push origin v1.0.0
    ```
 
-3. After about 15 minutes there is a draft under *Releases*. Download its setup program, try it, and publish the draft.
+3. After about 15 minutes the release is public, under *Releases*. Download its setup program and try it.
 
 ## 6. Afterwards
 

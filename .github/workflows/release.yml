@@ -1,4 +1,4 @@
-# Builds the setup program from a tag such as v1.0.0 and puts it into a draft release. Someone has to look at the draft and publish it.
+# Builds the setup program from a tag such as v1.0.0 and publishes it as a release.
 name: Release
 on:
   push:
@@ -27,12 +27,14 @@ jobs:
           tools\setup.ps1
           . tools\product.ps1
           Compress-Archive "target\symbols\$($Info.version)\*" "target\setup\symbols-$($Info.version).zip"
-      - name: Draft release
+      - name: Release
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           . tools\product.ps1
+          # The same file under a name that stays, so that a link can always download the latest version.
+          Copy-Item "target\setup\$($Info.name)-$($Info.version)-setup.exe" "target\setup\$($Info.name)-setup.exe"
           $files = Get-ChildItem target\setup -File | Where-Object Name -match '(-setup\.exe|\.sha256|^symbols-.*\.zip)$'
-          gh release create $env:GITHUB_REF_NAME $files.FullName --draft --verify-tag --title "$($Info.name) $($Info.version)" --notes-file "docs\releases\$($Info.version).md"
+          gh release create $env:GITHUB_REF_NAME $files.FullName --verify-tag --title "$($Info.name) $($Info.version)" --notes-file "docs\releases\$($Info.version).md"
           if ($LASTEXITCODE) { exit 1 }

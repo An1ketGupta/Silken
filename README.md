@@ -1,39 +1,99 @@
+<div align="center">
+
 <img alt="" src="docs/pictures/logo.png" width="96">
 
 # Silken
 
-A calm, polished desktop for Windows 11: a dock, a top bar, a notch, Start, a launcher, a Control Center and an overview of your windows, designed as one. Free and open source, in native Rust.
+**A calm, polished desktop for Windows 11, written in Rust.**
 
-**[Download the latest version](../../releases/latest)** for Windows 11 (22H2 or later) on a PC with an Intel or AMD processor. Choose the file that ends in `-setup.exe`.
+A dock, a top bar, a notch, Start, a launcher, a Control Center and an overview of your windows, designed as one.
+
+[![Check](../../actions/workflows/check.yml/badge.svg)](../../actions/workflows/check.yml)
+[![Licence: GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-0f5a70)](LICENSE)
+![Windows 11](https://img.shields.io/badge/Windows%2011-22H2%20or%20later-2f9c9f)
+
+### [Download Silken for Windows 11](../../releases/latest/download/Silken-setup.exe)
+
+Under 4 MB · free · no account · no administrator rights · [all versions](../../releases)
+
+<img alt="The desktop with the Neon theme: the top bar with the notch, and the dock with an icon growing under the pointer" src="docs/pictures/desktop.jpg">
+
+</div>
+
+## The notch
+
+It comes out of the top edge when it has something to say, and goes away again.
+
+<img alt="The notch plays music, holds files, finds a copied text, runs a focus timer and shows a question from Claude Code" src="docs/pictures/notch.webp">
+
+- **Music:** what's playing, with its cover. A click goes to the app, or to the right tab in the browser.
+- **Files:** drop them on it, and drag them out where you need them. New screenshots show up by themselves.
+- **Copied texts:** the last 50, with search. Off until you turn it on.
+- **Focus timer and stopwatch**
+- **Claude Code:** allow or deny what it asks for, without changing windows. Off until you connect it.
+
+## 16 themes, each light and dark
+
+<img alt="The 16 themes: Tokyo Night, Dracula, Gruvbox, Nord, Blossom, Catppuccin, Solarized, Phosphor, Rosé Pine, One, Eclipse, Dune, Graphite, Fern, Tide and Neon" src="docs/pictures/themes.jpg">
+
+Each has a wallpaper to go with it, if you want it.
+
+## Everything else
+
+| | |
+|---|---|
+| **Dock** | Your apps at the bottom, left or right, with live previews. Drop a file on an icon to open it. An arrow lists the apps that run in the background, so you can quit them |
+| **Top bar** | The app in front, what's playing, network, volume, battery and time. It slides in at the top edge and hides again |
+| **Start** | Your pinned apps, all apps and recent files. It can open with the Windows key |
+| **Launcher** | Open an app, find a file or a setting, or work out a sum |
+| **Control Center** | Wi-Fi, Bluetooth, brightness, the volume of each app, music, and a calendar with your notifications |
+| **Overview** | Every open window at once, as live pictures |
+
+Use all of them, or only the ones you like. Everything works from the keyboard, and follows your Windows settings for dark mode, contrast, transparency and animations.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/panels-dark.png">
   <img alt="The Control Center, the music card, and the calendar with notifications" src="docs/pictures/panels-light.png">
 </picture>
 
-## What you get
+<sub>The pictures show made-up music, files and messages, and example app icons. Your dock shows your own apps.</sub>
+
+## Small and quick
+
+It is native Rust, with no Electron and no web view. It reacts to events instead of asking again and again, and Windows' own compositor runs the animations.
 
 | | |
 |---|---|
-| **Dock** | Your apps at the bottom, left or right, with live previews. Drop a file on an icon to open it. An arrow lists the apps that run in the background, so you can quit them |
-| **Top bar** | The app in front, what's playing, network, volume, battery and time. It slides in at the top edge and hides again |
-| **Notch** | What's playing, files and screenshots to keep at hand, copied texts, a focus timer, and Claude Code's questions |
-| **Launcher** | `Alt+Space`: open an app, find a file or a setting, or work out a sum |
-| **Control Center** | Wi-Fi, Bluetooth, brightness, the volume of each app, music, and a calendar with your notifications |
-| **Overview** | `Ctrl+Alt+W`: every open window at once, as live pictures |
+| Download | Under 4 MB |
+| Memory at rest | About 13 MB |
+| Processor at rest | 0% |
+| Launcher, from the shortcut to the screen | 5 to 15 ms |
+| Dock, from starting the app to the screen | 0.2 to 0.5 s |
 
-**16 themes**, each light and dark: Tide, Catppuccin, Tokyo Night, Dracula, Nord, Gruvbox, Rosé Pine, Solarized, One, Graphite, Eclipse, Phosphor, Neon, Blossom, Dune and Fern. Each has a wallpaper to go with it, if you want it.
+Measured in December 2026 on one Windows 11 PC with 24 GB of memory. [How, and what is still open](docs/04-roadmap.md).
 
-Use all of them, or only the ones you like. Everything works from the keyboard, and follows your Windows settings for dark mode, contrast, transparency and animations.
+## Shortcuts
+
+| | |
+|---|---|
+| `Alt+Space` | Launcher |
+| `Windows` | Start, if you let Silken hide the Windows taskbar |
+| `Ctrl+Alt+N` | Notch |
+| `Ctrl+Alt+C` | Control Center |
+| `Ctrl+Alt+W` | Overview |
+| `Ctrl+Alt+D` | Dock |
+| `Ctrl+Alt+B` | Top bar |
 
 ## Installing
 
-Open the file you downloaded. It installs only for you and doesn't ask for administrator rights.
+You need Windows 11, version 22H2 or later, on a PC with an Intel or AMD processor.
+
+[Download the setup program](../../releases/latest/download/Silken-setup.exe) and open it. It installs only for you and doesn't ask for administrator rights.
 
 **Windows may say "Windows protected your PC".** It does that with every new program that isn't signed by a publisher it knows, and ours isn't signed yet. If you got the file from [this page](../../releases/latest), choose **More info** and **Run anyway**. To check it first, compare its SHA-256 with the one listed beside it:
 
 ```powershell
-Get-FileHash .\Silken-1.0.0-setup.exe
+Get-FileHash .\Silken-setup.exe
 ```
 
 GitHub builds each setup program from the code you see here. More is in the [help](HELP.md).

@@ -206,5 +206,6 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-27 | The notch has a wide music card, as large as its other pages. The Control Center keeps the tall one | You asked for it to be horizontal like the notch. Unlike the first wide page, it has the colours of the cover, a large cover and the whole width for the track | Agreed, look waiting for approval |
 | 2026-12-27 | The name Silken is final, and `name_final` is "yes". We register no trademark | You decided it: this is a free project to show, not to sell | Agreed |
 | 2026-12-27 | This repository is the public one, with its history. Every commit has GitHub's no-reply address. This replaces the separate public copy | You want the project and its history to be seen, but not your email address | Agreed |
+| 2026-12-27 | A tag publishes the release at once, without a draft. Beside the versioned setup program there is the same file as `Silken-setup.exe` | You want people to download it straight from the page. One link then always gives the latest version | Agreed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".
