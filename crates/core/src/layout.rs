@@ -74,11 +74,18 @@ pub fn contain(size: (f32, f32), [x, y, w, h]: [f32; 4]) -> [f32; 4] {
     [x + (w - a) / 2., y + (h - b) / 2., a, b]
 }
 
+/// How much of a hidden taskbar can stay on the screen: a line of a few pixels.
+const LINE: i32 = 4;
+
+/// Whether to ask Windows once more for its hidden taskbar, a moment after the user wanted to see it. Rarely, it gets the
+/// keyboard but doesn't slide in. `shown` is how much of it is on the screen at the bottom, if it is there, and `asked` how often we have asked.
+pub fn ask_again(in_front: bool, shown: Option<i32>, asked: u32) -> bool { in_front && asked < 2 && shown.is_some_and(|n| n <= LINE) }
+
 /// How far a dock at the bottom goes up for a hidden taskbar that slides in: all the way as soon as it starts to come,
 /// and back as soon as it starts to go. `seen` and `now` say how much of the taskbar was and is on the screen, `up` is
-/// where the dock is. A hidden taskbar leaves a line of a few pixels.
+/// where the dock is.
 pub fn lift(seen: i32, now: i32, height: i32, up: i32) -> i32 {
-    if now <= 4 { 0 } else if now >= height || now > seen { height } else if now < seen { 0 } else { up }
+    if now <= LINE { 0 } else if now >= height || now > seen { height } else if now < seen { 0 } else { up }
 }
 
 #[cfg(test)]
@@ -86,6 +93,16 @@ mod tests {
     use super::*;
     use Slot::*;
     fn m() -> Metrics { Metrics::new(48., 0.5, 1.25) }
+
+    #[test]
+    fn a_taskbar_that_did_not_come_is_asked_for_once_more() {
+        assert!(ask_again(true, Some(2), 1));
+        assert!(!ask_again(true, Some(2), 2), "it would go on for ever");
+        assert!(!ask_again(true, Some(60), 1), "it is there");
+        assert!(!ask_again(true, Some(20), 1), "it is on its way");
+        assert!(!ask_again(false, Some(2), 1), "the user went elsewhere");
+        assert!(!ask_again(true, None, 1), "it is at another edge, where it can't hide");
+    }
 
     #[test]
     fn dock_goes_up_once_and_back_once() {

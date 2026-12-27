@@ -197,5 +197,6 @@ Questions 2 and 4 were about selling and are gone. 1, 5 and 6 were decided on 27
 | 2026-12-27 | The menu leaves out what apps add to their own taskbar menu, such as VS Code's "Agents Window" | Only an undocumented file holds these. New windows and recent files come from documented calls | Proposed |
 | 2026-12-27 | The logo is "Calm water": a low sun over two waves, from our wallpaper | You chose it from six | Agreed |
 | 2026-12-27 | The app is called Silken, version 1.0.0. The setting `name_final` stays "no" until the trademark checks are done | You chose it. Changing a name after the release would cost far more | Agreed, checks open |
+| 2026-12-27 | If the taskbar has the keyboard but isn't there 0.4 seconds after "Show Windows taskbar", it is asked for once more | It stayed hidden once in a desktop test. We couldn't make it happen again in 107 tries, so the cause isn't known and this treats the effect. One look, no polling, and nothing is shown by force | Proposed. Asking twice works when a test build forces it, 5 of 5 times. The fault itself hasn't come back |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

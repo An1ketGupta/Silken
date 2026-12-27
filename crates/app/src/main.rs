@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 use platform::wallpaper::{self, Ask, Wall};
 use settings::{Known, Page, Start};
 use shell_core::winkey::is_start;
-use shell_core::{agents::Link, apps::{App, Handle}, product, runs::Runs, search::History, settings::{Mode, Settings, WALL_ACCENT}, shortcut::Shortcut, store};
+use shell_core::{agents::Link, apps::{App, Handle}, layout::ask_again, product, runs::Runs, search::History, settings::{Mode, Settings, WALL_ACCENT}, shortcut::Shortcut, store};
 use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
 use ui::Theme;
 
@@ -45,6 +45,8 @@ const TIMER_REBUILD: usize = 2;
 const TIMER_RESERVE: usize = 3;
 const TIMER_SEARCH: usize = 5;
 const TIMER_EDGE: usize = 6;
+/// Looks once whether the taskbar that the user asked for has come. It starts to within a tenth of a second.
+const TIMER_TASKBAR: usize = 7;
 
 /// The licences of the parts others wrote. Made by tools/make-licences.ps1.
 const LICENCES: &str = include_str!("../licences.txt");
@@ -182,6 +184,8 @@ struct Shell<'a> {
     recording: bool,
     /// The user asked for the Windows taskbar, and hasn't gone back to an app since.
     taskbar_asked: bool,
+    /// How often we asked Windows for it since then.
+    asks: u32,
     window: Option<settings::Window>,
     dir: PathBuf,
     /// Why the launcher's shortcut doesn't work, if it doesn't.
@@ -407,14 +411,27 @@ impl Shell<'_> {
                 if open && let Some(l) = &mut self.launcher && l.is_open() { l.leave()?; l.theirs(true) }
                 self.close_theirs(if open { Instead::Nothing } else { Instead::Search });
             },
-            Native::Taskbar => if !self.taskbar_asked {
-                let back = self.start.as_ref().map(|x| x.back()).or(self.launcher.as_ref().map(|l| l.back())).unwrap_or(0);
-                // Windows sometimes refuses. Then the taskbar keeps the keyboard until the user goes elsewhere.
-                give_to(back, self.control);
-            },
+            // Windows sometimes refuses. Then the taskbar keeps the keyboard until the user goes elsewhere.
+            Native::Taskbar => if !self.taskbar_asked { give_to(self.back(), self.control) },
         }
         Ok(())
     }
+    /// Shows the hidden taskbar, because the user asked for it.
+    fn reveal(&mut self) {
+        (self.taskbar_asked, self.asks) = (true, self.asks + 1);
+        taskbar::reveal(self.control);
+        timer(self.control, TIMER_TASKBAR, 400);
+    }
+    /// Asks once more if the taskbar has the keyboard but didn't slide in. Says whether it did.
+    fn reveal_again(&mut self) -> bool {
+        let shown = self.screens.iter().find(|m| m.primary).and_then(|m| taskbar::at(m.rect)).map(|t| t.0);
+        let again = ask_again(native() == Some(Native::Taskbar), shown, self.asks);
+        // It only comes when it gets the keyboard, so something else has to have it first.
+        if again { give_to(self.back(), self.control); self.reveal() }
+        again
+    }
+    /// The app from before Windows' own came up.
+    fn back(&self) -> Handle { self.start.as_ref().map(|x| x.back()).or(self.launcher.as_ref().map(|l| l.back())).unwrap_or(0) }
     /// Closes Windows' own Start or Search, and remembers what to open after it.
     fn close_theirs(&mut self, then: Instead) {
         let start = self.start_watch.as_ref().is_some_and(|w| w.visible());
@@ -483,7 +500,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     step("settings read");
     let g = Rc::new(Gfx::new()?);
     step("graphics ready");
-    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), link, system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, notch: None, start: None, finder: Finder::start(), start_watch: StartWatch::new().ok(), instead: None, win_key: None, recording: false, taskbar_asked: false, window: None, dir: dir.into(), problem: String::new(), guard: Guard::default(), safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), note };
+    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), link, system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, notch: None, start: None, finder: Finder::start(), start_watch: StartWatch::new().ok(), instead: None, win_key: None, recording: false, taskbar_asked: false, asks: 0, window: None, dir: dir.into(), problem: String::new(), guard: Guard::default(), safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), note };
     s.build()?;
     if s.set.control_center.listens() { s.listen() }
     step("on screen");
@@ -554,6 +571,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             }
             Event::Hotkey(control_center::HOTKEY) => if let Some(m) = s.screens.first().copied() { s.toggle_panel(View::Panel, m, true, platform::apps::front().map_or(0, |f| f.0), None) },
             Event::Notes(n) => s.notes = n.clone(),
+            Event::Timer(TIMER_TASKBAR) => if s.reveal_again() { step("the taskbar didn't come, asked again") },
             Event::Timer(bar::TIMER_CLOCK) => s.listener.minute(),
             _ => {}
         }
@@ -657,8 +675,8 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             step(&format!("overview toggled in {:.1} ms", began.elapsed().as_secs_f32() * 1000.));
         }
         if reveal {
-            s.taskbar_asked = true;
-            taskbar::reveal(s.control);
+            s.asks = 0;
+            s.reveal();
             if last_pressed() != pressed { pressed = last_pressed(); step(&format!("asked for the front at {pressed}")) }
         }
         if let Some(keyboard) = button {
