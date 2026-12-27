@@ -333,10 +333,11 @@ mod tests {
         unsafe {
             let mut d = PSECURITY_DESCRIPTOR::default();
             GetSecurityInfo(HANDLE(f.as_raw_handle()), SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION | windows::Win32::Security::DACL_SECURITY_INFORMATION, None, None, None, None, Some(&mut d)).ok().unwrap();
-            let mut s = PWSTR::null();
-            ConvertSecurityDescriptorToStringSecurityDescriptorW(d, SDDL_REVISION_1, OWNER_SECURITY_INFORMATION | windows::Win32::Security::DACL_SECURITY_INFORMATION, &mut s, None).unwrap();
-            let (s, me) = (s.to_string().unwrap(), User::new().unwrap().text().unwrap());
-            assert!(s.starts_with(&format!("O:{me}D:P(")) && s.matches("(A;").count() == 1 && s.contains(&me), "{s}");
+            // Windows writes some users as two letters, such as LA for the built-in administrator, so both sides go through it.
+            let text = |d, what| { let mut s = PWSTR::null(); ConvertSecurityDescriptorToStringSecurityDescriptorW(d, SDDL_REVISION_1, what, &mut s, None).unwrap(); s.to_string().unwrap() };
+            let s = text(d, OWNER_SECURITY_INFORMATION | windows::Win32::Security::DACL_SECURITY_INFORMATION);
+            let me = text(Rules::new().unwrap().0, OWNER_SECURITY_INFORMATION).replacen("O:", "", 1);
+            assert!(s.starts_with(&format!("O:{me}D:P(")) && s.matches("(A;").count() == 1 && s.ends_with(&format!(";;;{me})")), "{s}");
         }
     }
     /// Listens like the app does for 100 seconds, says what comes in, and denies every request. For trying a real Claude Code.
