@@ -208,5 +208,6 @@ Questions 2 and 4 were about selling and are gone. 1, 5 and 6 were decided on 27
 | 2026-12-27 | The app draws the new wallpapers from the theme's colours when they are needed | 30 pictures would make the program several MB larger. Drawing one takes at most about a quarter of a second, on the worker thread | Proposed |
 | 2026-12-27 | The setup has a step of its own for the theme | 16 pictures don't fit beside light, dark, accent and wallpaper | Proposed |
 | 2026-12-27 | The notch has a wide music card, as large as its other pages. The Control Center keeps the tall one | You asked for it to be horizontal like the notch. Unlike the first wide page, it has the colours of the cover, a large cover and the whole width for the track | Agreed, look waiting for approval |
+| 2026-12-27 | The name Silken is final, and `name_final` is "yes". This replaces the earlier rule that it waits for the trademark checks | You decided it. The checks in the launch guide stay your step | Agreed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

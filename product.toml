@@ -3,8 +3,8 @@
 
 # Chosen on 27 December 2026 (docs/06-open-source.md#name).
 name = "Silken"
-# "yes" once the trademark checks are done. Until then, GitHub builds no release.
-name_final = "no"
+# "yes" once the name is decided. Until then, GitHub builds no release.
+name_final = "yes"
 tagline = "A calm, polished desktop for Windows 11"
 
 # Where the source code, the help and the downloads are, without a slash at the end.

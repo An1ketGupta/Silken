@@ -13,7 +13,7 @@ Everything in the public repository can be read by anyone. Never put a password,
 The name is Silken and the logo is "Calm water". Both are in the app, and the version is `1.0.0`.
 
 1. Search for "Silken", for software (class 9), in the trademark databases of [India](https://tmrsearch.ipindia.gov.in/eregister/), the USA (USPTO) and the EU (EUIPO). In India, look at application 6927064 first: what exactly does it cover, and is it still alive?
-2. If nothing stands in the way, Claude sets `name_final` to `yes`. Until then, GitHub refuses to build a release. If something does, choose another name now, while it costs nothing.
+2. You made the name final on 27 December 2026, so `name_final` is `yes` and GitHub can build a release. If the search finds something in the way, choose another name before the release, while it costs nothing.
 
 ## 2. Try what a script can't
 

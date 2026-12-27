@@ -1,6 +1,6 @@
 # 1. Product requirements
 
-The name is **Silken**, chosen on 27 December 2026. Its trademark checks are still open. The project folder is still called Windows Shell Layer, a name we can't publish under because "Windows" is Microsoft's trademark. See [name options](06-open-source.md#name).
+The name is **Silken**, chosen on 27 December 2026 and final. The trademark checks in the [launch guide](08-launch-guide.md#1-name) are still worth doing. The project folder is still called Windows Shell Layer, a name we can't publish under because "Windows" is Microsoft's trademark. See [name options](06-open-source.md#name).
 
 ## The product
 
