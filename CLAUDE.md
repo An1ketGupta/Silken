@@ -15,8 +15,9 @@ A desktop layer for Windows 11 in native Rust, free and open source under the GP
 | Radios, brightness and volume without the desktop; moves the last two by 1% and back | `cargo test -p platform live -- --ignored --nocapture` |
 | Counts the apps with an icon on the taskbar, prints no names | `cargo test -p platform live_background -- --ignored --nocapture` |
 | Tracks, apps' volume, sound devices and Bluetooth without the desktop; plays a silent track | `cargo test -p platform live_lists -- --ignored --nocapture` |
+| What the installed apps offer in their menus, prints no names | `cargo test -p platform live_options -- --ignored --nocapture` |
 | Finds and chooses a tab in a browser that nobody sees; `$env:SHELL_BROWSER` names another than Edge | `cargo test -p platform live_tab -- --ignored --nocapture` |
-| Pictures of the bar and every panel in `target\pictures`, without showing a window | `cargo test -p bar -p notch -p control-center -p dock -p start -p ui pictures -- --ignored` |
+| Pictures of the bar and every panel in `target\pictures`, without showing a window | `cargo test -p bar -p notch -p control-center -p dock -p launcher -p start -p ui pictures -- --ignored` |
 | A real Claude Code against our hooks: listens for 100 seconds and denies every request. Start Claude Code yourself, with the hooks in a file for `--settings` and the same `SHELL_COPY` | `cargo test -p platform live_denies -- --ignored --nocapture` |
 | Crash reports and their page in Settings (about a minute; shows a window and takes the focus, but doesn't use the mouse) | `tools\test-crash.ps1` |
 | The README's pictures, from the ones above | `python tools\make-pictures.py` |

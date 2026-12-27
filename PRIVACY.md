@@ -24,6 +24,8 @@ If you let Skerry hide the Windows taskbar, the Windows key opens our Start. Whi
 
 Start and the notch show your name, and Start also the files you opened lately. Skerry reads both from Windows when it needs them and doesn't store them. You can turn the files off in Settings, under Launcher.
 
+The menu of an app, in the launcher and in Start, also lists the files and folders you opened in that app lately. Skerry asks Windows for them when you open the menu and doesn't store them. The launcher leaves them out if you turn off “Show what you opened lately”, and Start if you turn off “Recent files in Start”.
+
 The notch remembers which files you dropped on it, and shows new pictures from your Screenshots folder. It keeps only where they are, in memory, until you exit Skerry. It never copies, stores or sends them. You can turn the screenshots off in Settings, under Notch.
 
 If you turn on the clipboard page of the notch, Skerry reads the texts you copy from then on and keeps the last 50, and those you pin, to show them to you. This is off until you turn it on. It leaves out what an app marks as private, as most password managers do; an app that doesn't mark a password can't be told from others. When you copy a picture or files, it only says that something was copied and doesn't look at what it is. The texts stay in memory until you exit Skerry or turn it off. It never stores, logs or sends them.

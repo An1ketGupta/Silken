@@ -690,7 +690,17 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             // Says how long, never what was typed.
             let what = match &e { Event::Hotkey(launcher::HOTKEY) => "launcher toggled", Event::Typed { .. } => "launcher answered", Event::Found { .. } => "launcher added files", _ => "" };
             if !what.is_empty() { step(&format!("{what} in {:.1} ms", began.elapsed().as_secs_f32() * 1000.)) }
-            for r in l.requests() { match r { launcher::Request::Apps(apps) => s.save("apps.toml", &Installed { apps }), launcher::Request::History(h) => s.save("history.toml", &h) } }
+            for r in l.requests() {
+                match r {
+                    launcher::Request::Apps(apps) => s.save("apps.toml", &Installed { apps }),
+                    launcher::Request::History(h) => s.save("history.toml", &h),
+                    launcher::Request::Pin(app) => {
+                        let pins = s.start.as_mut().map_or(Ok(None), |x| x.add(app));
+                        if let Ok(Some(pins)) = &pins { s.save("start.toml", &Pins { pins: pins.clone(), chosen: true }) }
+                        s.check("start", pins.map(|_| ()));
+                    }
+                }
+            }
             s.check("launcher", done);
         }
         let mut news = false;

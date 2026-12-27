@@ -1,7 +1,7 @@
 //! Draws the launcher and knows where everything in it is.
 use platform::access::{Access, Control, Role, State};
 use platform::comp::*;
-use platform::gfx::{Align, Font, Gfx, Scene};
+use platform::gfx::{Align, Canvas, Font, Gfx, Scene};
 use platform::shell::Monitor;
 use platform::window::{Keys, Kind, Surface};
 use platform::{Interface, Rect, Result, WinId};
@@ -19,6 +19,9 @@ const ROW: f32 = 46.;
 const SUM: f32 = 60.;
 const HEAD: f32 = 28.;
 const PAD: f32 = 8.;
+/// How high the marks at the right of the chosen row are, and how wide the button among them is.
+const KEY: f32 = 20.;
+const MORE: f32 = 28.;
 const ICON: f32 = 28.;
 /// Where icons and headings start.
 const SIDE: f32 = 23.;
@@ -29,11 +32,17 @@ const PICTURES: usize = 120;
 const FIELD_ID: u64 = 1;
 const LIST_ID: u64 = 2;
 const NEWS_ID: u64 = 3;
+pub const MORE_ID: u64 = 4;
 const ROWS: u64 = 10;
 
 fn heading(h: &Hit) -> &'static str {
     match h.open { Open::Copy(_) => "Calculator", Open::App(_) => "Apps", Open::Page(_) => "Settings", Open::File { .. } => "Files", Open::Web(_) => "Web" }
 }
+
+/// Whether there is more to do with it than opening it.
+pub fn has_more(h: &Hit) -> bool { matches!(h.open, Open::App(_) | Open::File { .. }) }
+/// The button for that in a row, at 100% scaling.
+fn more_in((y, high, _): (f32, f32, bool)) -> [f32; 4] { [WIDTH - SIDE + 3. - MORE, y + (high - KEY) / 2., MORE, KEY] }
 
 /// The name of the group while nothing is typed yet.
 const RECENT: &str = "Recently opened";
@@ -54,6 +63,43 @@ fn layout(hits: &[Hit], recent: bool) -> (Vec<(f32, f32, bool)>, f32) {
 /// What to ask Windows for a picture of.
 fn subject(h: &Hit) -> Option<App> {
     match &h.open { Open::App(a) => Some(a.clone()), Open::File { path, .. } => Some(App::new("", None, Some(path))), _ => None }
+}
+
+/// Draws the rows, with the end of the search line at the top.
+#[allow(clippy::too_many_arguments)]
+fn paint_rows(g: &Gfx, c: &Canvas, t: &Theme, hits: &[Hit], rows: &[(f32, f32, bool)], recent: bool, chosen: Option<usize>, w: f32, s: f32) -> Result<()> {
+    let top = FIELD * s;
+    for (i, (hit, (y, high, new))) in hits.iter().zip(rows).enumerate() {
+        let (y, high) = (y * s - top, high * s);
+        if *new { c.text(if recent { RECENT } else { heading(hit) }, Font::Bold, t.size.small * s, [SIDE * s, y - HEAD * s, w - 40. * s, HEAD * s], Align::Left, t.text2)? }
+        let (main, side) = if chosen == Some(i) { (t.on_pick, t.on_pick2) } else { (t.text, t.text2) };
+        let sum = matches!(hit.open, Open::Copy(_));
+        let icon = match hit.open { Open::Page(_) => "\u{E713}", Open::Web(_) => "\u{E774}", _ => "" };
+        if !icon.is_empty() { c.text(icon, Font::Icon, 19. * s, [SIDE * s, y, ICON * s, high], Align::Center, main)? }
+        let from = if sum { SIDE } else { SIDE + ICON + 14. } * s;
+        let aside = g.text_width(&hit.detail, Font::Text, t.size.small * s).min(200. * s);
+        let mut until = w - SIDE * s - aside;
+        if chosen == Some(i) {
+            let mark = |area, text: &str, font| {
+                if t.contrast { paint::outline(c, area, 5. * s, s, t.on_pick)? } else { c.fill(area, 5. * s, t.press)? }
+                c.text(text, font, 11. * s, area, Align::Center, t.on_pick)
+            };
+            let tall = KEY * s;
+            let mut right = w - (SIDE - 3.) * s;
+            if has_more(hit) {
+                let wide = MORE * s;
+                mark([(right - wide).round(), (y + (high - tall) / 2.).round(), wide, tall], "\u{E712}", Font::Icon)?;
+                (right, until) = (right - wide - 6. * s, until - wide - 6. * s);
+            }
+            // What opens it.
+            let wide = (g.text_width("Enter", Font::Bold, 11. * s) + 14. * s).ceil();
+            mark([(right - wide).round(), (y + (high - tall) / 2.).round(), wide, tall], "Enter", Font::Bold)?;
+            until -= wide + 8. * s;
+        }
+        c.text(&hit.name, if sum || chosen == Some(i) { Font::Bold } else { Font::Text }, if sum { 24. } else { t.size.list } * s, [from, y, until - from - 12. * s, high], Align::Left, main)?;
+        c.text(&hit.detail, Font::Text, t.size.small * s, [until, y, aside + 1., high], Align::Right, side)?;
+    }
+    Ok(())
 }
 
 pub struct Panel {
@@ -79,6 +125,10 @@ pub struct Panel {
     text: f32,
     shown: bool,
     rows: Vec<(f32, f32, bool)>,
+    /// The row that shows the button for more.
+    more: Option<usize>,
+    /// The corner of the window on the screen.
+    corner: (i32, i32),
     blinks: bool,
 }
 
@@ -102,11 +152,25 @@ impl Panel {
         let top = on.Children()?;
         for v in [&glow, &list, &field, &caret] { top.InsertAtTop(v)? }
         top.InsertAtTop(&icons)?;
-        let mut p = Self { access, scene, surface, monitor, glass, field, caret, list, glow, icons, pictures: HashMap::new(), clock: 0, shift: 0., height: FIELD, window: 0, text: t.size.input, shown: false, rows: vec![], blinks: t.animate };
+        let mut p = Self { access, scene, surface, monitor, glass, field, caret, list, glow, icons, pictures: HashMap::new(), clock: 0, shift: 0., height: FIELD, window: 0, text: t.size.input, shown: false, rows: vec![], more: None, corner: (0, 0), blinks: t.animate };
         p.draw(g, t, &Line::default(), &[], false, None, false)?;
         Ok(p)
     }
     pub fn id(&self) -> WinId { self.surface.id() }
+    pub fn activate(&self) { self.surface.activate(); }
+    /// A point in the window, on the screen.
+    pub fn on_screen(&self, x: i32, y: i32) -> (i32, i32) { (self.corner.0 + x, self.corner.1 + y) }
+    /// Where the menu of the chosen row belongs: below its button.
+    pub fn below_more(&self) -> (i32, i32) {
+        let [x, y, _, h] = self.more.and_then(|i| self.rows.get(i)).map_or([0.; 4], |r| more_in(*r));
+        let s = self.monitor.scale;
+        self.on_screen(((EDGE + x) * s) as i32, ((EDGE + y + h + 4.) * s) as i32)
+    }
+    /// Whether this is the button for more. It takes the whole height of the row, so it is easy to hit.
+    pub fn on_more(&self, x: i32, y: i32) -> bool {
+        let row = self.row(x, y);
+        row.is_some() && row == self.more && self.inside(x, y).0 >= more_in(self.rows[row.unwrap()])[0] - 3.
+    }
 
     pub fn show(&mut self, g: &Gfx, t: &Theme) -> Result<()> {
         let s = self.monitor.scale;
@@ -133,6 +197,7 @@ impl Panel {
         let s = self.monitor.scale;
         let (rows, height) = layout(hits, recent);
         (self.rows, self.height) = (rows, height);
+        self.more = chosen.filter(|i| hits.get(*i).is_some_and(has_more));
         let (w, h) = ((WIDTH * s).round(), (height * s).round());
         let r = self.monitor.rect;
         // On a very low screen, move up rather than run off the bottom.
@@ -159,6 +224,7 @@ impl Panel {
         let (w, e) = ((WIDTH * s).round() as i32, (EDGE * s).round() as i32);
         let left = r.left + (r.width() - w) / 2;
         let top = (r.top + (r.height() as f32 * 0.2) as i32).min(r.bottom - h - (PAD * s) as i32).max(r.top);
+        self.corner = (left - e, top - e);
         self.surface.place(Rect::new(left - e, top - e, left + w + e, top + h + e));
     }
 
@@ -201,30 +267,7 @@ impl Panel {
         self.list.SetOffset(v3(0., top))?;
         self.list.SetSize(v2(w, h - top))?;
         let rows = &self.rows;
-        self.list.SetBrush(&g.draw(w, h - top, |c| {
-            for (i, (hit, (y, high, new))) in hits.iter().zip(rows).enumerate() {
-                let (y, high) = (y * s - top, high * s);
-                if *new { c.text(if recent { RECENT } else { heading(hit) }, Font::Bold, t.size.small * s, [SIDE * s, y - HEAD * s, w - 40. * s, HEAD * s], Align::Left, t.text2)? }
-                let (main, side) = if chosen == Some(i) { (t.on_pick, t.on_pick2) } else { (t.text, t.text2) };
-                let sum = matches!(hit.open, Open::Copy(_));
-                let icon = match hit.open { Open::Page(_) => "\u{E713}", Open::Web(_) => "\u{E774}", _ => "" };
-                if !icon.is_empty() { c.text(icon, Font::Icon, 19. * s, [SIDE * s, y, ICON * s, high], Align::Center, main)? }
-                let from = if sum { SIDE } else { SIDE + ICON + 14. } * s;
-                let aside = g.text_width(&hit.detail, Font::Text, t.size.small * s).min(200. * s);
-                let mut until = w - SIDE * s - aside;
-                if chosen == Some(i) {
-                    // What opens it.
-                    let (wide, tall) = ((g.text_width("Enter", Font::Bold, 11. * s) + 14. * s).ceil(), 20. * s);
-                    let key = [(w - (SIDE - 3.) * s - wide).round(), (y + (high - tall) / 2.).round(), wide, tall];
-                    if t.contrast { paint::outline(c, key, 5. * s, s, t.on_pick)? } else { c.fill(key, 5. * s, t.press)? }
-                    c.text("Enter", Font::Bold, 11. * s, key, Align::Center, t.on_pick)?;
-                    until -= wide + 8. * s;
-                }
-                c.text(&hit.name, if sum || chosen == Some(i) { Font::Bold } else { Font::Text }, if sum { 24. } else { t.size.list } * s, [from, y, until - from - 12. * s, high], Align::Left, main)?;
-                c.text(&hit.detail, Font::Text, t.size.small * s, [until, y, aside + 1., high], Align::Right, side)?;
-            }
-            Ok(())
-        })?)?;
+        self.list.SetBrush(&g.draw(w, h - top, |c| paint_rows(g, c, t, hits, rows, recent, chosen, w, s))?)?;
         if let Some((y, high, _)) = chosen.and_then(|i| rows.get(i)) {
             let (gw, gh) = (w - 2. * PAD * s, high * s);
             self.glow.SetOffset(v3(PAD * s, y * s))?;
@@ -299,6 +342,10 @@ impl Panel {
             for (i, (h, r)) in hits.iter().zip(&self.rows).enumerate() {
                 c.push(Control::new(ROWS + i as u64, format!("{}, {}", h.name, h.detail), Role::ListBoxOption, area(r.0, r.1)).state(State::Chosen(chosen == Some(i))).inside(LIST_ID));
             }
+            if let Some(i) = self.more {
+                let [x, y, w, h] = more_in(self.rows[i]);
+                c.push(Control::new(MORE_ID, "Options", Role::Button, Rect::new(((EDGE + x) * s) as i32, ((EDGE + y) * s) as i32, ((EDGE + x + w) * s) as i32, ((EDGE + y + h) * s) as i32)).help(hits[i].name.clone()));
+            }
         }
         self.access.set_with("Launcher", Role::Dialog, &c, FIELD_ID, chosen.filter(|_| moved).map_or(0, |i| ROWS + i as u64));
     }
@@ -316,5 +363,35 @@ mod tests {
         assert_eq!(rows.iter().map(|r| r.2).collect::<Vec<_>>(), [true, true, false, true]);
         assert_eq!(layout(&[app(), hit(Open::Page("")), app()], true).0.iter().map(|r| r.2).collect::<Vec<_>>(), [true, false, false], "what was opened lately is one group");
         assert_eq!(all, FIELD + 3. * HEAD + SUM + 3. * ROW + PAD);
+    }
+    /// Draws the results into `target/pictures`, without a window: cargo test -p launcher pictures -- --ignored
+    #[test]
+    #[ignore = "makes pictures to look at"]
+    fn pictures() {
+        let _session = platform::window::start().unwrap().expect("another copy is running");
+        let g = Gfx::new().unwrap();
+        let hits = [
+            Hit { open: Open::App(App::new("Visual Studio Code", None, None)), name: "Visual Studio Code".into(), detail: "App".into() },
+            Hit { open: Open::File { path: String::new(), folder: false }, name: "Notes about code.docx".into(), detail: "Documents".into() },
+            Hit { open: Open::Web("code".into()), name: "Search the web for \u{201C}code\u{201D}".into(), detail: "Default browser".into() },
+        ];
+        let (rows, height) = layout(&hits, false);
+        let s = 1.5;
+        let (w, h) = ((WIDTH * s) as u32, ((height - FIELD) * s) as u32);
+        let mut all = vec![];
+        for (dark, chosen) in [(true, 0), (false, 1), (true, 2)] {
+            let t = Theme::new(&platform::theme::System { dark, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None }, &Default::default());
+            all.extend(g.pixels(w, h, |c| {
+                c.fill([0., 0., w as f32, h as f32], 0., t.solid)?;
+                paint::picked(c, &t, [PAD * s, (rows[chosen].0 - FIELD) * s, w as f32 - 2. * PAD * s, ROW * s], false, s)?;
+                paint_rows(&g, c, &t, &hits, &rows, false, Some(chosen), w as f32, s)
+            }).unwrap());
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut f = b"BM".to_vec();
+        for v in [54 + all.len() as u32, 0, 54, 40, w, (3 * h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend(v.to_le_bytes()) }
+        f.extend(all);
+        std::fs::write(dir.join("launcher-rows.bmp"), f).unwrap();
     }
 }

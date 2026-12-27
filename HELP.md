@@ -34,6 +34,17 @@ Settings is in the menu at the left of the top bar, and in the menu you get by r
 
 On some keyboards, the right Alt key with one of these letters types a character, such as ć on a Polish keyboard. You can't type that character this way while Skerry is running. Only the launcher's shortcut can be changed so far.
 
+## More than opening an app
+
+When you search, the chosen app or file has a button with three dots. Click it, right-click the result, or press the right arrow at the end of what you typed. In Start, right-click an app. The menu has what Windows offers for that app:
+
+- **Run as administrator.** Windows asks you before it starts. While searching, `Ctrl+Shift+Enter` does the same without the menu.
+- **New window** and **Open file location**
+- **Recent**: the files and folders you opened in that app lately. In Settings, under Launcher, you can turn this off together with “Show what you opened lately” and “Recent files in Start”.
+- **Pin to Start**, **Pin to dock** and **Uninstall or change**
+
+Not every app has all of them. Those from the Microsoft Store often can't run as administrator, for example.
+
 ## The top bar
 
 The top bar hides while you don't use it, so your apps get the whole screen. Rest the pointer at the top edge, and it slides in. In the top right corner it leaves the edge to the close button of a maximised window. If you want it to stay, turn off **Hide it when it isn't used** in Settings, under Top bar. Maximised windows then end below it.

@@ -12,6 +12,7 @@ use platform::window::timer;
 use platform::worker::{Job, Worker};
 use platform::{Event, Key, Result, WinId, With, apps, clipboard};
 use shell_core::apps::{App, Handle, pin_at};
+use shell_core::options::{self, Offer, Options};
 use shell_core::overview::Way;
 use shell_core::pointer::Pointer;
 use shell_core::search::Open;
@@ -20,6 +21,7 @@ use shell_core::start::{FILES, File, List, PHONE, Shape, Spot, usual};
 use shell_core::winkey::Left;
 use std::rc::Rc;
 use ui::menu::From;
+use ui::options::offers;
 use ui::{Menu, Outcome, Row, Theme};
 
 const TIMER_GONE: usize = 70;
@@ -40,7 +42,10 @@ pub enum Request {
 }
 
 #[derive(Clone)]
-enum Act { Launch(App), OpenFile(String), ShowFile(String), Pin(App), Unpin(App), Shift(App, isize), First(App), Dock(App), Uninstall, Account, Ask(Power), Do(Power), Nothing }
+enum Act { Launch(App), Take(App, Offer), OpenFile(String), ShowFile(String), Pin(App), Unpin(App), Shift(App, isize), First(App), Dock(App), Uninstall, Account, Ask(Power), Do(Power), Nothing }
+
+/// The menu of an app waits for Windows to say what the app offers.
+struct Waiting { app: App, spot: Spot, at: Option<(i32, i32)>, keyboard: bool }
 
 pub struct Start {
     g: Rc<Gfx>,
@@ -63,6 +68,7 @@ pub struct Start {
     /// Fading out.
     closing: Option<Panel>,
     menu: Option<Menu<Act>>,
+    asked: Option<Waiting>,
     pointer: Pointer,
     /// When it last closed because something else came to the front, by the age of the program.
     left: Left,
@@ -75,7 +81,7 @@ impl Start {
         finder.person();
         // The launcher asks for these too, if there is one.
         if !set.launcher.enabled || all.is_empty() { finder.apps() }
-        let mut s = Self { g, worker, finder, control, theme, set, list: List::default(), listed: None, chosen, pins: vec![], files: vec![], person: String::new(), pictures: Pictures::new(), back: 0, panel: None, closing: None, menu: None, pointer: Pointer::default(), left: Left::default(), out: vec![] };
+        let mut s = Self { g, worker, finder, control, theme, set, list: List::default(), listed: None, chosen, pins: vec![], files: vec![], person: String::new(), pictures: Pictures::new(), back: 0, panel: None, closing: None, menu: None, asked: None, pointer: Pointer::default(), left: Left::default(), out: vec![] };
         s.know(all);
         if s.set.start.files { s.finder.recent(FILES) }
         s.look_back();
@@ -124,7 +130,7 @@ impl Start {
         Ok(true)
     }
     pub fn close(&mut self, give_back: bool) -> Result<()> {
-        self.menu = None;
+        (self.menu, self.asked) = (None, None);
         let Some(p) = self.panel.take() else { return Ok(()) };
         self.out.push(Request::Shown(false));
         if give_back && self.back != 0 && !apps::minimized(self.back) { apps::focus(self.back) }
@@ -186,28 +192,40 @@ impl Start {
 
     fn context(&mut self, s: Spot, at: Option<(i32, i32)>, keyboard: bool) -> Result<()> {
         let app = match s { Spot::Pin(i) => self.pins.get(i), Spot::App(i) => self.list.apps.get(i), _ => None }.cloned();
-        if let Some(a) = app {
-            let mut rows = vec![Row::new("Open", Act::Launch(a.clone())), Row::Line];
-            match self.pins.iter().position(|p| p.key == a.key) {
-                Some(n) => {
-                    rows.push(Row::new("Unpin from Start", Act::Unpin(a.clone())));
-                    if matches!(s, Spot::Pin(_)) {
-                        if n > 0 { rows.extend([Row::new("Move to front", Act::First(a.clone())), Row::new("Move left", Act::Shift(a.clone(), -1))]) }
-                        if n + 1 < self.pins.len() { rows.push(Row::new("Move right", Act::Shift(a.clone(), 1))) }
-                    }
-                }
-                None => rows.push(Row::new("Pin to Start", Act::Pin(a.clone()))),
-            }
-            if self.set.dock.enabled { rows.push(Row::new("Pin to dock", Act::Dock(a.clone()))) }
-            rows.extend([Row::Line, Row::new("Uninstall or change...", Act::Uninstall)]);
-            return self.open_menu(&a.name, s, at, rows, keyboard);
+        if let Some(app) = app {
+            self.finder.options(app.clone(), if self.set.start.files { options::RECENT } else { 0 });
+            self.asked = Some(Waiting { app, spot: s, at, keyboard });
+            return Ok(());
         }
         let Spot::File(i) = s else { return Ok(()) };
         let Some(f) = self.files.get(i).cloned() else { return Ok(()) };
         self.open_menu(&f.name, s, at, vec![Row::new("Open", Act::OpenFile(f.path.clone())), Row::new("Show in its folder", Act::ShowFile(f.path))], keyboard)
     }
+    /// Windows said what an app offers.
+    fn offered(&mut self, o: &Options) -> Result<()> {
+        let Some(Waiting { app: a, spot: s, at, keyboard }) = self.asked.take_if(|x| x.app.key == o.key) else { return Ok(()) };
+        // The pointer may have moved on.
+        self.light(Some(s), keyboard)?;
+        let mut rows = vec![Row::new("Open", Act::Launch(a.clone()))];
+        rows.extend(offers(&a, o, |x| Act::Take(a.clone(), x)));
+        rows.push(Row::Line);
+        match self.pins.iter().position(|p| p.key == a.key) {
+            Some(n) => {
+                rows.push(Row::new("Unpin from Start", Act::Unpin(a.clone())));
+                if matches!(s, Spot::Pin(_)) {
+                    if n > 0 { rows.extend([Row::new("Move to front", Act::First(a.clone())), Row::new("Move left", Act::Shift(a.clone(), -1))]) }
+                    if n + 1 < self.pins.len() { rows.push(Row::new("Move right", Act::Shift(a.clone(), 1))) }
+                }
+            }
+            None => rows.push(Row::new("Pin to Start", Act::Pin(a.clone()))),
+        }
+        if self.set.dock.enabled { rows.push(Row::new("Pin to dock", Act::Dock(a.clone()))) }
+        rows.extend([Row::Line, Row::new("Uninstall or change...", Act::Uninstall)]);
+        self.open_menu(&a.name, s, at, rows, keyboard)
+    }
 
     fn open_menu(&mut self, title: &str, s: Spot, at: Option<(i32, i32)>, rows: Vec<Row<Act>>, keyboard: bool) -> Result<()> {
+        self.asked = None;
         let (g, t) = (self.g.clone(), self.theme.clone());
         self.menu = self.with(|p, _, _, f, _| {
             let [x, y, w, h] = p.map(f).place(s).unwrap_or_default();
@@ -221,6 +239,14 @@ impl Start {
     fn act(&mut self, a: Act) -> Result<()> {
         match a {
             Act::Launch(app) => { self.out.push(Request::Opened(Open::App(app.clone()))); self.worker.send(Job::Launch(app)); self.close(false) }
+            Act::Take(app, o) => {
+                if o.starts() { self.out.push(Request::Opened(Open::App(app))) }
+                self.resume()?;
+                let asks = o.asks();
+                self.finder.take_up(self.panel.as_ref().map_or(0, |p| p.id()), o);
+                // Windows asks in front of this window. It closes with the answer.
+                if asks { Ok(()) } else { self.close(false) }
+            }
             Act::OpenFile(path) => { self.out.push(Request::Opened(Open::File { path: path.clone(), folder: false })); self.worker.send(Job::Open(path)); self.close(false) }
             Act::ShowFile(path) => { self.finder.show(&path); self.close(false) }
             Act::Uninstall => { self.worker.send(Job::Open("ms-settings:appsfeatures".into())); self.close(false) }
@@ -240,6 +266,14 @@ impl Start {
         }
     }
     fn pin(&mut self, app: App, at: usize) -> Result<()> { pin_at(&mut self.pins, app, at); self.pinned() }
+    /// Pins an app that was chosen elsewhere. The pins to store, if they changed.
+    pub fn add(&mut self, app: App) -> Result<Option<Vec<App>>> {
+        if self.pins.iter().any(|p| p.key == app.key) { return Ok(None) }
+        self.pins.push(app);
+        self.chosen = Some(self.pins.clone());
+        self.fill()?;
+        Ok(self.chosen.clone())
+    }
     fn pinned(&mut self) -> Result<()> {
         self.chosen = Some(self.pins.clone());
         self.out.push(Request::Pins(self.pins.clone()));
@@ -266,6 +300,8 @@ impl Start {
             }
         }
         match e {
+            Event::Options(o) => return self.offered(o),
+            Event::Elevated(true) if self.panel.is_some() => return self.close(false),
             Event::Timer(TIMER_GONE) => { self.closing = None; return Ok(()) }
             Event::Foreground if self.panel.is_none() => { self.look_back(); return Ok(()) }
             Event::Apps(all) => {

@@ -40,7 +40,7 @@ try {
   $w = [System.Windows.Automation.AutomationElement]::FromHandle([Desk]::GetForegroundWindow())
   $w.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Character Map'))).SetFocus(); Start-Sleep -Milliseconds 400
   $c = Find 'Character Map' 'Start' 'ListItem'; Check 'what gets the keyboard scrolls into view' ($c.Y -gt 0 -and $c.Y -lt $high) $c.Rect
-  [Desk]::Keys(0x5D); [void](Wait-For { Find 'Pin to Start' '*' 'MenuItem' }); Click-On (Find 'Pin to Start' '*' 'MenuItem')
+  [Desk]::Keys(0x5D); [void](Wait-For { Find 'Pin to Start' '*' 'MenuItem' }); Check 'an app can run as administrator' ($null -ne (Find 'Run as administrator' '*' 'MenuItem')); Click-On (Find 'Pin to Start' '*' 'MenuItem')
   Check 'pinning is saved' (Wait-For { (Test-Path "$data\start.toml") -and (Get-Content "$data\start.toml" -Raw) -match 'charmap' })
   Check 'and Start stays open' (Is-Open) ([Desk]::Front())
   Click-On (Find 'Power'); Check 'power offers what Windows does' ((Find 'Sleep' '*' 'MenuItem') -and (Find 'Shut down...' '*' 'MenuItem') -and (Find 'Sign out...' '*' 'MenuItem'))

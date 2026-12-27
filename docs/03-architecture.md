@@ -138,6 +138,15 @@ We change the Windows experience only with supported methods and the user's cons
 - inject code, patch Explorer, or hide the taskbar window by force
 - use accessibility APIs to control other apps, except to choose the browser tab that plays, after a click on it
 
+### What an app offers
+
+The launcher and Start show a menu for each app (`core::options`, `ui::options`).
+
+- **What Windows can do with it** comes from the app's own menu in Windows (`IContextMenu`), by the names `runas`, `opennewwindow` and `openfilelocation`, which are the same in every language. So "Run as administrator" is missing where Windows doesn't offer it. This takes about 0.1 s, so it happens on a thread of its own, and the menu opens with the answer.
+- **What was opened in it lately** comes from `IApplicationDocumentLists`. An app's own additions to its taskbar menu, such as VS Code's "Agents Window", are kept in a format that Microsoft doesn't document, so we leave them out.
+- **Running as administrator:** Windows asks, not we, and the app itself keeps running as a normal user. The question only comes to the front if the window that asked is still there, so the launcher and Start stay open until it is answered. After a no, they stay.
+- **For a file,** only programs and lists of commands get "Run as administrator", by their ending. Asking Windows for a file's menu would load the extensions of other programs into ours.
+
 ### Taskbar and dock on the same edge (proven in M0)
 
 An auto-hidden taskbar appears when the pointer touches its screen edge, so it can slide over a dock at the bottom. Extending the input window to the screen edge prevents this. Along the whole edge, `shell::Guard` does the same with an invisible strip, but only if the user lets us hide the taskbar.

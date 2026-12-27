@@ -95,6 +95,7 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | L6 | Rank frequently used results higher, storing history only on the PC | Must |
 | L7 | Work fully from the keyboard | Must |
 | L8 | Find Windows settings pages | Should |
+| L9 | Offer what else Windows can do with an app: run it as administrator, open a new window, show where it is, open what was used in it lately, pin and uninstall. Start offers the same | Should |
 
 ### Settings
 

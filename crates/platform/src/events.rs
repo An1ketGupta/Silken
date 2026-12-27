@@ -111,6 +111,10 @@ pub enum Event {
     /// An app to pin to the dock, with everything the dock needs to recognise its windows.
     PinToDock(App),
     Found { query: String, files: Vec<Found> },
+    /// What an app offers besides being opened.
+    Options(shell_core::options::Options),
+    /// Whether an app was started as administrator. If not, the user probably said no.
+    Elevated(bool),
     Picture { key: String, size: u32, pixels: Vec<u8> },
     /// The networks or devices around us. Only sent while someone holds a [`crate::nearby::Nearby`].
     Nearby(crate::radio::Air, shell_core::nearby::Around),

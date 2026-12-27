@@ -194,5 +194,7 @@ Questions 2 and 4 were about selling and are gone. 1, 5 and 6 were decided on 27
 | 2026-12-27 | Microsoft's C runtime is part of the program | A new Windows has no `VCRUNTIME140.dll`, so the program wouldn't start | Confirmed: the program no longer asks for it |
 | 2026-12-27 | A choice in Task Manager against starting with Windows is respected and shown | Windows keeps it apart from the `Run` key, so our switch said "on" while nothing started. We only read that note, and delete it when uninstalling | Proposed |
 | 2026-12-27 | The 24-hour test counts only hours awake, and compares the lowest memory of the first and last quarter | Sleep counted as running, and using the app near the end could fail it without a leak | Proposed |
+| 2026-12-27 | Search results and the apps in Start offer "Run as administrator" and more, in a menu: "…" on the chosen result, a right-click, the Menu key or the right arrow. `Ctrl+Shift+Enter` runs as administrator at once | You asked for what Windows Search offers. A menu keeps the launcher one calm column, instead of a second pane beside it | Proposed |
+| 2026-12-27 | The menu leaves out what apps add to their own taskbar menu, such as VS Code's "Agents Window" | Only an undocumented file holds these. New windows and recent files come from documented calls | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

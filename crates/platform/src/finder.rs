@@ -2,7 +2,7 @@
 //! Two threads, so a slow index never holds up pictures. Both end when the last `Finder` goes.
 use crate::events::{Event, post};
 use crate::{apps, wide};
-use shell_core::{apps::App, search::Found, start::File};
+use shell_core::{apps::App, options::{Offer, Options}, search::Found, start::File};
 use std::mem::{ManuallyDrop, offset_of};
 use std::sync::{atomic::{AtomicBool, Ordering}, mpsc::{Sender, channel}};
 use windows::Win32::System::{Com::*, Search::*};
@@ -69,6 +69,16 @@ impl Finder {
             if !gone.is_empty() { post(Event::Missing(gone)) }
         });
     }
+    /// Answers with [`Event::Options`], with at most `most` files that were opened in the app lately. Takes about 0.1 s.
+    pub fn options(&self, a: App, most: usize) {
+        alone("options", move || { let (verbs, recent) = (apps::verbs(&a), apps::recent(&a, most)); post(Event::Options(Options { key: a.key, verbs, recent })) });
+    }
+    /// Does what the user chose. `win` is our window that they chose it in. If Windows asks them first, it has to stay
+    /// open until [`Event::Elevated`], or the question would wait unseen behind other windows.
+    pub fn take_up(&self, win: crate::WinId, o: Offer) {
+        // Windows' question can stay open for minutes, so nothing else may wait for this.
+        alone("offer", move || { let done = apps::take_up(win, &o); if o.asks() { post(Event::Elevated(done)) } });
+    }
     /// Answers with [`Event::Person`].
     pub fn person(&self) {
         static BUSY: AtomicBool = AtomicBool::new(false);
@@ -83,15 +93,17 @@ impl Finder {
     pub fn files(&self, query: &str) { let _ = self.files.send(query.into()); }
 }
 
+/// Does something slow on a thread of its own.
+fn alone(name: &str, f: impl FnOnce() + Send + 'static) -> bool {
+    std::thread::Builder::new().name(name.into()).spawn(move || {
+        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); }
+        f();
+    }).is_ok()
+}
 /// Does something slow once on a thread of its own, unless it is being done already.
 fn aside(name: &str, busy: &'static AtomicBool, f: impl FnOnce() + Send + 'static) {
     if busy.swap(true, Ordering::Relaxed) { return }
-    let started = std::thread::Builder::new().name(name.into()).spawn(move || {
-        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); }
-        f();
-        busy.store(false, Ordering::Relaxed);
-    });
-    if started.is_err() { busy.store(false, Ordering::Relaxed) }
+    if !alone(name, move || { f(); busy.store(false, Ordering::Relaxed) }) { busy.store(false, Ordering::Relaxed) }
 }
 /// Whether a path is on a drive. Other computers can take long to answer, and may be off.
 fn here(path: &str) -> bool { !path.starts_with(r"\\") }
@@ -253,5 +265,26 @@ mod tests {
             let sane = f.iter().all(|x| x.path.to_lowercase().ends_with(&x.name.to_lowercase()) && x.age > -2.);
             println!("{} letters: {} files, {} folders, {:?}, sane={sane}", q.len(), f.len(), f.iter().filter(|x| x.folder).count(), t.elapsed());
         }
+    }
+    /// What the apps on this PC offer besides being opened. Prints no names: cargo test -p platform live_options -- --ignored --nocapture
+    #[test]
+    #[ignore = "reads this PC"]
+    fn live_options() {
+        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); }
+        let all = installed();
+        let (mut slowest, mut counts, mut files) = (std::time::Duration::ZERO, [0; 3], 0);
+        for a in &all {
+            let t = std::time::Instant::now();
+            let (verbs, recent) = (apps::verbs(a), apps::recent(a, 5));
+            slowest = slowest.max(t.elapsed());
+            for v in verbs { counts[v as usize] += 1 }
+            assert!(recent.len() <= 5 && recent.iter().all(|r| !r.name.is_empty() && r.path.contains(':') | r.path.starts_with("\\\\")));
+            files += !recent.is_empty() as usize;
+        }
+        println!("of {} apps, {} can run as administrator, {} open a new window, {} show their place and {files} have recent files. The slowest took {slowest:.0?}", all.len(), counts[0], counts[1], counts[2]);
+        assert!(counts[0] > 10 && counts[2] > 10);
+        let cmd = all.iter().find(|a| a.aumid.as_deref().is_some_and(|i| i.to_lowercase().ends_with("\\cmd.exe"))).expect("the command prompt");
+        assert!(apps::verbs(cmd).contains(&shell_core::options::Verb::Admin));
+        assert!(apps::recent(cmd, 0).is_empty());
     }
 }
