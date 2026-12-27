@@ -75,6 +75,8 @@ pub enum Event {
     /// Whether an app that was told to quit is gone.
     Quitted { app: App, gone: bool },
     Wallpaper(crate::wallpaper::Wall),
+    /// Small pictures of themes' wallpapers, which the worker was asked for.
+    Scenes(Vec<(crate::worker::Scene, Vec<u8>)>),
     /// The main colour of the wallpaper, if it has one.
     WallColour(Option<crate::theme::Rgb>),
     /// A window flashes to be noticed. Windows sends this at every blink.

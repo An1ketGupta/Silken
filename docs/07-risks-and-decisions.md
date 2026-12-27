@@ -202,5 +202,10 @@ Questions 2 and 4 were about selling and are gone. 1, 5 and 6 were decided on 27
 | 2026-12-27 | The invisible strip over the bottom edge takes the keyboard when no window is left, and passes it to the desktop | You saw the taskbar come up after minimising or closing an app. Windows gave it the keyboard, and it came even if it lost that at once, and sometimes stayed. The strip is chosen in its place, without hooks or force | Passed test-last.ps1 on 27 December |
 | 2026-12-27 | While a fullscreen app is in front, the strip waits outside the screen instead of going away | You asked for this case, too. Closing the app must not bring the taskbar up, and the app keeps all of its screen | Proposed |
 | 2026-12-27 | The first run says how to turn off "Show flashing on taskbar apps", in the step about hiding the taskbar | You want everyone to have both. Hiding stays a question, and flashing is only explained, because Windows has no supported way for apps to set it | Agreed |
+| 2026-12-27 | 15 more themes for 1.1, instead of four to six: eight with palettes known from editors, seven of ours. Tide stays the default | You asked for about 15, for developers and others, and approved them from pictures | Agreed |
+| 2026-12-27 | The known palettes keep their names, and their licences (MIT and Apache-2.0) are in the app's list | People look for them by name, and the licences ask for the notice | Agreed |
+| 2026-12-27 | Where a palette's text would be hard to read on glass, its colour changes a little and the glass lets less through | An editor has a solid background, and we don't. The contrast tests run for every theme | Proposed |
+| 2026-12-27 | The app draws the new wallpapers from the theme's colours when they are needed | 30 pictures would make the program several MB larger. Drawing one takes at most about a quarter of a second, on the worker thread | Proposed |
+| 2026-12-27 | The setup has a step of its own for the theme | 16 pictures don't fit beside light, dark, accent and wallpaper | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

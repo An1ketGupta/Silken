@@ -9,12 +9,15 @@ use platform::comp::*;
 use platform::gfx::{Align, Canvas, Font, Gfx, Rgba, Scene};
 use platform::shell::Monitor;
 use platform::startup::Startup;
+use platform::worker::{Job, Scene as Small, Worker};
 use platform::window::{Keys, Kind, Surface, cancel_timer, timer};
 use platform::{Event, Key, Rect, Result, Value, WinId, With};
 use shell_core::product::NAME;
 use shell_core::settings::{Mode, Settings, parse_color};
+use std::collections::HashMap;
 use std::rc::Rc;
-use ui::look::TIDE;
+use ui::look::Look;
+use ui::themes::find;
 use ui::motion::{v2, v3};
 use ui::{Theme, paint::{lit, outline, picked, ring, soft}};
 use ui::text::wrap;
@@ -68,6 +71,7 @@ struct Spot { id: u64, group: u64, area: [f32; 4], act: Act, label: String, help
 
 pub struct Window {
     g: Rc<Gfx>,
+    worker: Worker,
     control: WinId,
     access: Access,
     _scene: Scene,
@@ -96,26 +100,27 @@ pub struct Window {
     scroll: f32,
     tall: f32,
     pending: bool,
-    /// Small wallpapers for light and dark, in the size they were last drawn at.
-    walls: Option<Walls>,
+    /// Small wallpapers for what is on the page. Those that the worker still makes are empty.
+    walls: Walls,
     out: Vec<Request>,
 }
-/// The size, and the pixels of both.
-type Walls = ((u32, u32), [Vec<u8>; 2]);
+type Walls = HashMap<Small, Vec<u8>>;
 
 fn inside([x, y, w, h]: [f32; 4], px: f32, py: f32) -> bool { px >= x && px < x + w && py >= y && py < y + h }
 /// Content controls are numbered from here, 20 to a row. The pages in the side list come first.
 const FIRST: u64 = 100;
 
 impl Window {
-    pub fn open(g: Rc<Gfx>, control: WinId, theme: Theme, set: Settings, monitor: Monitor, start: Start, known: Known) -> Result<Self> {
-        let w = Self::build(g, control, theme, set, monitor, start, known)?;
+    #[allow(clippy::too_many_arguments)]
+    pub fn open(g: Rc<Gfx>, worker: Worker, control: WinId, theme: Theme, set: Settings, monitor: Monitor, start: Start, known: Known) -> Result<Self> {
+        let w = Self::build(g, worker, control, theme, set, monitor, start, known)?;
         w.surface.show(true);
         w.surface.activate();
         Ok(w)
     }
     /// Everything but showing it.
-    fn build(g: Rc<Gfx>, control: WinId, theme: Theme, set: Settings, monitor: Monitor, start: Start, known: Known) -> Result<Self> {
+    #[allow(clippy::too_many_arguments)]
+    fn build(g: Rc<Gfx>, worker: Worker, control: WinId, theme: Theme, set: Settings, monitor: Monitor, start: Start, known: Known) -> Result<Self> {
         let surface = Surface::new(Kind::Window, &title(start == Start::Setup))?;
         let access = Access::new(&surface);
         let scene = g.scene(&surface)?;
@@ -128,8 +133,8 @@ impl Window {
         scene.root.Children()?.InsertAtTop(&view)?;
         scene.root.Children()?.InsertAtTop(&ring)?;
         let mut w = Self {
-            g, control, access, _scene: scene, surface, back, side, view, content, ring, theme, scale: monitor.scale, set, startup: None, known, page: if let Start::Page(p) = start { p } else { Page::General }, step: (start == Start::Setup).then_some(0), recording: false,
-            spots: vec![], texts: vec![], focus: 0, keyboard: false, hover: 0, pressed: 0, scroll: 0., tall: 0., pending: false, walls: None, out: vec![],
+            g, worker, control, access, _scene: scene, surface, back, side, view, content, ring, theme, scale: monitor.scale, set, startup: None, known, page: if let Start::Page(p) = start { p } else { Page::General }, step: (start == Start::Setup).then_some(0), recording: false,
+            spots: vec![], texts: vec![], focus: 0, keyboard: false, hover: 0, pressed: 0, scroll: 0., tall: 0., pending: false, walls: Walls::new(), out: vec![],
         };
         w.place(monitor);
         w.start_focus();
@@ -206,20 +211,21 @@ impl Window {
         }
         self.side.SetIsVisible(!self.plain())?;
 
-        let paint = lay_out(&g, s, w, h, &items, self.plain(), self.step, left, &mut spots, &mut texts);
+        let paint = lay_out(&g, s, w, h, &items, self.plain(), self.step, (find(&self.set.theme), t.dark), left, &mut spots, &mut texts);
         self.tall = paint.tall;
         self.scroll = self.scroll.clamp(0., (self.tall - h).max(0.));
         self.view.SetOffset(v3((left * s).round(), 0.))?;
         self.view.SetSize(v2(w * s, h * s))?;
         self.content.SetOffset(v3(0., -(self.scroll * s).round()))?;
         self.content.SetSize(v2(w * s, self.tall * s))?;
-        if let Some(p) = spots.iter().find(|p| p.role == Role::RadioButton && p.help == LOOKS) {
-            let size = (((p.area[2] - 2. * FRAME) * s).round() as u32, ((p.area[3] - FRAME - CAPTION) * s).round() as u32);
-            if self.walls.as_ref().is_none_or(|w| w.0 != size) {
-                self.walls = Some((size, TIDE.small_wall.map(|f| platform::picture::read(f, size).unwrap_or_else(|| vec![128; (size.0 * size.1 * 4) as usize]))));
-            }
-        }
-        let now = Now { hover: self.hover, pressed: self.pressed, recording: self.recording, walls: self.walls.as_ref() };
+        // Only what this page shows is kept, and the worker makes what is missing.
+        let needed: Vec<(Small, &Look)> = paint.parts.iter().filter_map(|p| match p { Paint::Spot(i, Draw::Look(l, m)) => Some((spots[*i].area, *l, *m)), _ => None })
+            .flat_map(|(area, l, m)| [false, true].into_iter().filter(move |dark| m == Mode::Auto || (m == Mode::Dark) == *dark).map(move |dark| ((l.id, dark, pictured(area, s)), l))).collect();
+        self.walls.retain(|k, _| needed.iter().any(|n| n.0 == *k));
+        let mut missing = vec![];
+        for (k, l) in needed { self.walls.entry(k).or_insert_with(|| { missing.push((k, l.wall)); vec![] }); }
+        if !missing.is_empty() { self.worker.send(Job::Scenes(missing)) }
+        let now = Now { hover: self.hover, pressed: self.pressed, recording: self.recording, walls: &self.walls };
         self.content.SetBrush(&g.draw(w * s, self.tall * s, |c| paint.draw(c, &t, s, left, &spots, &now))?)?;
         (self.spots, self.texts) = (spots, texts);
         self.mark()
@@ -295,9 +301,19 @@ impl Window {
         let same: Vec<(u64, Act)> = self.spots.iter().filter(|q| q.group == p.group).map(|q| (q.id, q.act)).collect();
         if same.len() < 2 || matches!(p.state, State::None) { return Ok(()) }
         let i = same.iter().position(|q| q.0 == p.id).unwrap() as i32;
+        // From one row to another there is no way around the end.
+        if by.abs() > 1 && !(0..same.len() as i32).contains(&(i + by)) { return self.mark() }
         let (id, act) = same[(i + by).rem_euclid(same.len() as i32) as usize];
         self.focus = id;
         self.act(act)
+    }
+
+    /// How many controls of a group are in one row: Up and Down move by that many.
+    fn columns(&self) -> i32 {
+        let Some(p) = self.spots.iter().find(|p| p.id == self.focus && p.role == Role::RadioButton) else { return 1 };
+        let same = || self.spots.iter().filter(|q| q.group == p.group);
+        let row = same().filter(|q| q.area[1] == p.area[1]).count();
+        if same().any(|q| q.area[1] != p.area[1]) { same().map(|q| q.area[1]).fold(row, |n, y| n.max(same().filter(|q| q.area[1] == y).count())) as i32 } else { 1 }
     }
 
     fn resize(&mut self, to: f32) -> Result<()> {
@@ -376,6 +392,10 @@ impl Window {
         let me = self.id();
         match *e {
             Event::Startup(s) => { self.startup = Some(s); return self.draw() }
+            Event::Scenes(ref all) => {
+                for (k, px) in all { if let Some(w) = self.walls.get_mut(k) { w.clone_from(px) } }
+                return self.draw();
+            }
             Event::Timer(TIMER_APPLY) => { self.settle(); return Ok(()) }
             Event::Rescaled { win, scale } if win == me => { self.scale = scale; return self.draw() }
             Event::Close { win } if win == me => { if self.step.is_some() { self.finish() } else { self.settle(); self.out.push(Request::Close) } }
@@ -427,8 +447,8 @@ impl Window {
             Key::Tab => { self.record(false)?; self.tab(with.shift) }
             Key::Escape => self.record(false),
             Key::Enter => self.press(self.focus),
-            Key::Left | Key::Up => { let vertical = k == Key::Up && self.spots.iter().any(|p| p.id == self.focus && p.role == Role::Slider); self.arrow(if vertical { 1 } else { -1 }) }
-            Key::Right | Key::Down => { let vertical = k == Key::Down && self.spots.iter().any(|p| p.id == self.focus && p.role == Role::Slider); self.arrow(if vertical { -1 } else { 1 }) }
+            Key::Left | Key::Up => { let vertical = k == Key::Up && self.spots.iter().any(|p| p.id == self.focus && p.role == Role::Slider); self.arrow(if vertical { 1 } else if k == Key::Up { -self.columns() } else { -1 }) }
+            Key::Right | Key::Down => { let vertical = k == Key::Down && self.spots.iter().any(|p| p.id == self.focus && p.role == Role::Slider); self.arrow(if vertical { -1 } else if k == Key::Down { self.columns() } else { 1 }) }
             Key::Home if self.spots.iter().any(|p| p.id == self.focus && p.role == Role::Slider) => self.resize(32.),
             Key::End if self.spots.iter().any(|p| p.id == self.focus && p.role == Role::Slider) => self.resize(72.),
             _ => self.mark(),
@@ -441,17 +461,17 @@ const KNOB: f32 = 9.;
 
 fn title(setup: bool) -> String { if setup { format!("Set up {NAME}") } else { format!("{NAME} Settings") } }
 
-/// What the look is called to assistive tools, which is also how we find its pictures.
-const LOOKS: &str = "Colours";
 /// Around a picture of the look, and below it for its name.
 const FRAME: f32 = 6.;
 const CAPTION: f32 = 32.;
+/// The size of the picture inside, in pixels.
+fn pictured([_, _, w, h]: [f32; 4], s: f32) -> (u32, u32) { (((w - 2. * FRAME) * s).round() as u32, ((h - FRAME - CAPTION) * s).round() as u32) }
 
 enum Paint { Card([f32; 4]), Text { text: String, font: Font, px: f32, area: [f32; 4], align: Align, second: bool }, Warn([f32; 4]), Line([f32; 3]), /** Behind the options of a choice. */ Groove([f32; 4]), /** How far setup has come. */ Dots([f32; 4], usize), Spot(usize, Draw) }
-enum Draw { Switch, Option, Look(Mode), Colour(Option<[u8; 3]>), Slider, Shortcut(String), Button { main: bool } }
+enum Draw { Switch, Option, /** A theme, and whether to show it in light, dark or half of each. */ Look(&'static Look, Mode), Colour(Option<[u8; 3]>), Slider, Shortcut(String), Button { main: bool } }
 struct Painting { parts: Vec<Paint>, tall: f32 }
 /// What changes while the pointer moves.
-struct Now<'a> { hover: u64, pressed: u64, recording: bool, walls: Option<&'a Walls> }
+struct Now<'a> { hover: u64, pressed: u64, recording: bool, walls: &'a Walls }
 
 struct Maker<'a> {
     g: &'a Gfx,
@@ -515,7 +535,7 @@ impl Maker<'_> {
 
 /// Gives every item its place. Positions are at 100% scaling, across the whole window and down the page.
 #[allow(clippy::too_many_arguments)]
-fn lay_out(g: &Gfx, s: f32, w: f32, h: f32, items: &[Item], setup: bool, step: Option<usize>, left: f32, spots: &mut Vec<Spot>, texts: &mut Vec<(Role, String, [f32; 4])>) -> Painting {
+fn lay_out(g: &Gfx, s: f32, w: f32, h: f32, items: &[Item], setup: bool, step: Option<usize>, (look, dark): (&'static Look, bool), left: f32, spots: &mut Vec<Spot>, texts: &mut Vec<(Role, String, [f32; 4])>) -> Painting {
     let (edge, wide) = (left + MARGIN, w - 2. * MARGIN);
     let mut m = Maker { g, s, x: edge, right: edge + wide, y: MARGIN, row: 0, parts: vec![], card: None, spots, texts };
     for item in items {
@@ -536,15 +556,17 @@ fn lay_out(g: &Gfx, s: f32, w: f32, h: f32, items: &[Item], setup: bool, step: O
                 m.spot(0, [x, top, inner, m.y - top], *act, label, help, Role::Switch, State::On(*on), *disabled, Draw::Switch);
                 m.row += 1;
             }
-            Item::Looks { label, options, chosen } => {
-                let gap = 12.;
-                let one = (inner - gap * (options.len() - 1) as f32) / options.len() as f32;
+            Item::Looks { label, options, chosen, columns } => {
+                let gap = if *columns > 4 { 10. } else { 12. };
+                let one = (inner - gap * (columns - 1) as f32) / *columns as f32;
                 let high = ((one - 2. * FRAME) * 0.56).round() + FRAME + CAPTION;
                 for (n, (name, act)) in options.iter().enumerate() {
-                    let Act::Mode(mode) = *act else { continue };
-                    m.spot(n as u64, [x + n as f32 * (one + gap), m.y, one, high], *act, name, label, Role::RadioButton, State::Chosen(n == *chosen), false, Draw::Look(mode));
+                    // Themes are shown in the mode that is on.
+                    let how = match *act { Act::Mode(m) => Draw::Look(look, m), Act::Theme(id) => Draw::Look(find(id), if dark { Mode::Dark } else { Mode::Light }), _ => continue };
+                    let (column, line) = ((n % columns) as f32, (n / columns) as f32);
+                    m.spot(n as u64, [x + column * (one + gap), m.y + line * (high + gap), one, high], *act, name, label, Role::RadioButton, State::Chosen(n == *chosen), false, how);
                 }
-                m.y += high + 12.;
+                m.y += options.len().div_ceil(*columns) as f32 * (high + gap);
                 m.row += 1;
             }
             Item::Choice { label, options, chosen } => {
@@ -615,15 +637,16 @@ fn lay_out(g: &Gfx, s: f32, w: f32, h: f32, items: &[Item], setup: bool, step: O
 }
 
 /// A small picture of the desktop in this look, drawn over its wallpaper.
-fn desk(c: &Canvas, [x, y, w, h]: [f32; 4], dark: bool, accent: Rgba) -> Result<()> {
-    let shade = if dark { &TIDE.dark } else { &TIDE.light };
+fn desk(c: &Canvas, [x, y, w, h]: [f32; 4], look: &Look, dark: bool, accent: Rgba) -> Result<()> {
+    let shade = if dark { &look.dark } else { &look.light };
     let glass = shade.mix.tint();
     let glass = [glass[0], glass[1], glass[2], 0.8];
     let (k, high) = (w / 100., w / 26.);
     for area in [[x + 2. * k, y + 2. * k, 14. * k, high], [x + 78. * k, y + 2. * k, 20. * k, high]] { c.fill(area, high * 0.4, glass)? }
     let (dw, dh) = (31. * k, 8. * k);
     let (dx, dy) = (x + (w - dw) / 2., y + h - dh - 2.5 * k);
-    c.fill([dx, dy, dw, dh], dh * 0.36, glass)?;
+    // Tide's dock has corners of 22.
+    c.fill([dx, dy, dw, dh], dh * 0.36 * (look.radius.large / 22.).min(1.3), glass)?;
     let colours = [[0.96, 0.69, 0.2, 1.], [0.15, 0.39, 0.92, 1.], [0.88, 0.2, 0.42, 1.], [0.18, 0.62, 0.45, 1.], accent];
     for (i, ink) in colours.into_iter().enumerate() { c.fill([dx + (2.8 + i as f32 * 5.4) * k, dy + 2. * k, 4. * k, 4. * k], 1.1 * k, ink)? }
     Ok(())
@@ -679,16 +702,23 @@ impl Painting {
                             } else if over { lit(c, t, a, r - s, down, s)? }
                             c.text(&p.label, if on { Font::Bold } else { Font::Text }, NORMAL * s, a, Align::Center, if on && t.contrast { t.on_accent } else { t.text })?;
                         }
-                        Draw::Look(mode) => {
+                        Draw::Look(look, mode) => {
                             let ra = t.radius.medium * s;
                             if on { outline(c, a, ra, 2. * s, t.accent)? } else { outline(c, a, ra, if over { 2. } else { 1. } * s, if over { t.text2 } else { t.line })? }
-                            if let Some(((pw, ph), walls)) = now.walls {
-                                let at = [(x + FRAME * s).round(), (y + FRAME * s).round()];
-                                let area = [at[0], at[1], *pw as f32, *ph as f32];
-                                let one = |c: &Canvas, dark: bool| { c.photo(&walls[dark as usize], (*pw, *ph), at, ra - FRAME * s * 0.6)?; desk(c, area, dark, t.accent) };
-                                one(c, *mode == Mode::Dark)?;
-                                if *mode == Mode::Auto { c.within([at[0] + (*pw as f32 / 2.).round(), at[1], *pw as f32, *ph as f32], |c| one(c, true))? }
-                            }
+                            let size = pictured(p.area, s);
+                            let (pw, ph) = (size.0 as f32, size.1 as f32);
+                            let at = [(x + FRAME * s).round(), (y + FRAME * s).round()];
+                            let one = |c: &Canvas, dark: bool| {
+                                let (round, shade) = ((ra - FRAME * s * 0.6).max(0.), if dark { &look.dark } else { &look.light });
+                                // Until its picture is there, the colour of its panels stands in.
+                                let full = |c: [u8; 3]| { let [r, g, b] = c.map(|v| v as f32 / 255.); [r, g, b, 1.] };
+                                match now.walls.get(&(look.id, dark, size)).filter(|w| !w.is_empty()) { Some(w) => c.photo(w, size, at, round)?, None => c.fill([at[0], at[1], pw, ph], round, full(shade.solid))? }
+                                // Each theme in the list has its own accent. The chosen one has the user's.
+                                let accent = if matches!(p.act, Act::Theme(_)) { full(shade.accent) } else { t.accent };
+                                desk(c, [at[0], at[1], pw, ph], look, dark, accent)
+                            };
+                            one(c, *mode == Mode::Dark)?;
+                            if *mode == Mode::Auto { c.within([at[0] + (pw / 2.).round(), at[1], pw, ph], |c| one(c, true))? }
                             c.text(&p.label, Font::Bold, NORMAL * s, [x, y + h - CAPTION * s, w, CAPTION * s], Align::Center, t.text)?;
                         }
                         Draw::Colour(rgb) => {
@@ -755,17 +785,24 @@ mod leaks {
         // Each one replaces the last before Windows has shown it.
         let burst = || for _ in 0..7 { redraw() };
         // Opens Settings, visits every page with time for each to be shown, and closes it.
+        let worker = Worker::start(&std::env::temp_dir().join(format!("shell-leaks-{}", std::process::id())));
         let visit = || {
-            let mut w = Window::build(g.clone(), control, theme.clone(), Settings::default(), m, Start::Page(Page::General), Known::default()).unwrap();
-            for p in PAGES { settle(control, 15); w.act(Act::Go(p.0)).unwrap() }
+            let mut w = Window::build(g.clone(), worker.clone(), control, theme.clone(), Settings::default(), m, Start::Page(Page::General), Known::default()).unwrap();
+            for p in PAGES {
+                settle(control, 15);
+                w.act(Act::Go(p.0)).unwrap();
+                let made: Vec<_> = w.walls.keys().map(|k| (*k, platform::picture::of_theme(&find(k.0).wall, k.1, k.2).unwrap())).collect();
+                if !made.is_empty() { w.handle(&Event::Scenes(made)).unwrap() }
+            }
             settle(control, 15);
         };
         let rush = || {
-            let mut w = Window::build(g.clone(), control, theme.clone(), Settings::default(), m, Start::Page(Page::General), Known::default()).unwrap();
+            let mut w = Window::build(g.clone(), worker.clone(), control, theme.clone(), Settings::default(), m, Start::Page(Page::General), Known::default()).unwrap();
             for p in PAGES { w.act(Act::Go(p.0)).unwrap() }
         };
         // Rounds per reading, and the growth in KB that is too much. Closing unshown windows swings the most.
-        let kinds: [(&str, &dyn Fn(), usize, i64); 4] = [("redrawing once", &redraw, 20, 4_000), ("redrawing in bursts", &burst, 20, 4_000), ("opening and closing Settings", &visit, 15, 4_000), ("closing it before it is shown", &rush, 5, 60_000)];
+        // Every visit shows the themes' pictures, almost 1 MB at 125%, so keeping them would add 57 MB. Over 375 visits the readings went up and down by 15 MB or more, and levelled off.
+        let kinds: [(&str, &dyn Fn(), usize, i64); 4] = [("redrawing once", &redraw, 20, 4_000), ("redrawing in bursts", &burst, 20, 4_000), ("opening and closing Settings", &visit, 15, 8_000), ("closing it before it is shown", &rush, 5, 60_000)];
         let mut grew = vec![];
         for (name, make, rounds, limit) in kinds {
             let at: Vec<i64> = (0..9).map(|_| {
@@ -787,13 +824,8 @@ mod look {
     use super::*;
     use platform::gfx::Gfx;
 
-    /// Draws the first run's step about the taskbar into `target/pictures`, and checks that it fits:
-    /// cargo test -p settings pictures -- --ignored
-    #[test]
-    #[ignore = "makes pictures to look at"]
-    fn pictures() {
-        let _session = platform::window::start().unwrap().expect("another copy is running");
-        let g = Gfx::new().unwrap();
+    /// Draws the first run's step about the taskbar into `target/pictures`, and checks that it fits. `tests::pictures` calls this, as only one test at a time can be the running copy.
+    pub fn taskbar_step(g: &Gfx) {
         let (s, (w, h)) = (1.5, SETUP);
         let (wide, high) = ((w * s) as u32, (h * s) as u32);
         let mut all = vec![];
@@ -801,14 +833,14 @@ mod look {
         for (dark, flashes) in kinds {
             let set = Settings { hide_taskbar: true, ..Settings::default() };
             let known = Known { flashes, ..Known::default() };
-            let items = Facts { set: &set, startup: None, recording: false, known: &known }.step(3);
+            let items = Facts { set: &set, startup: None, recording: false, known: &known }.step(4);
             let (mut spots, mut texts) = (vec![], vec![]);
-            let paint = lay_out(&g, s, w, h, &items, true, Some(3), 0., &mut spots, &mut texts);
+            let paint = lay_out(g, s, w, h, &items, true, Some(4), (find(&set.theme), dark), 0., &mut spots, &mut texts);
             assert_eq!(paint.tall, h, "it has to be scrolled, flashing {flashes}");
             let next = spots.iter().find(|p| p.act == Act::Next).unwrap().area;
             assert!(spots.iter().filter(|p| !matches!(p.act, Act::Next | Act::Back | Act::Skip)).all(|p| p.area[1] + p.area[3] <= next[1]), "something reaches the buttons at the bottom");
             let t = Theme::new(&platform::theme::System { dark, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None }, &Default::default());
-            let now = Now { hover: 0, pressed: 0, recording: false, walls: None };
+            let now = Now { hover: 0, pressed: 0, recording: false, walls: &Walls::new() };
             all.extend(g.pixels(wide, high, |c| { c.fill([0., 0., wide as f32, high as f32], 0., t.solid)?; paint.draw(c, &t, s, 0., &spots, &now) }).unwrap());
         }
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
@@ -817,5 +849,64 @@ mod look {
         for v in [54 + all.len() as u32, 0, 54, 40, wide, (kinds.len() as i32 * high as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend(v.to_le_bytes()) }
         f.extend(all);
         std::fs::write(dir.join("setup-taskbar.bmp"), f).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use platform::theme::System;
+    use platform::window::start;
+
+    /// Draws the pages about the look into `target/pictures`, without a window: cargo test --profile fast -p settings pictures -- --ignored
+    #[test]
+    #[ignore = "makes pictures to look at"]
+    fn pictures() {
+        let _session = start().unwrap().expect("another copy is running");
+        let (g, s) = (Gfx::new().unwrap(), 1.5);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+        std::fs::create_dir_all(&dir).unwrap();
+        look::taskbar_step(&g);
+        for (theme, dark) in [("tide", false), ("tokyo-night", true), ("phosphor", true), ("blossom", false)] {
+            let set = Settings { theme: theme.into(), ..Settings::default() };
+            let t = Theme::new(&System { dark, accent: [0, 120, 212], transparency: true, animations: true, energy_saver: false, contrast: None, wall: None }, &set);
+            let known = Known::default();
+            let facts = Facts { set: &set, startup: None, recording: false, known: &known };
+            for (name, items, step, (w, h)) in [("Appearance", facts.page(Page::Appearance), None, (WIDE - SIDE, HIGH)), ("setup-theme", facts.step(1), Some(1), SETUP), ("setup-look", facts.step(2), Some(2), SETUP)] {
+                let (mut spots, mut texts) = (vec![], vec![]);
+                let page = lay_out(&g, s, w, h, &items, step.is_some(), step, (find(theme), dark), 0., &mut spots, &mut texts);
+                // Without scrolling, the buttons of setup would be out of sight.
+                if step.is_some() { assert!(page.tall <= h, "{name} is {} high", page.tall) }
+                let mut walls = Walls::new();
+                for p in &page.parts {
+                    let Paint::Spot(i, Draw::Look(l, _)) = p else { continue };
+                    let size = pictured(spots[*i].area, s);
+                    for dark in [false, true] { walls.insert((l.id, dark, size), platform::picture::of_theme(&l.wall, dark, size).unwrap()); }
+                }
+                let now = Now { hover: 0, pressed: 0, recording: false, walls: &walls };
+                let size = ((w * s) as u32, (page.tall * s) as u32);
+                let px = g.pixels(size.0, size.1, |c| { c.fill([0., 0., size.0 as f32, size.1 as f32], 0., t.solid)?; page.draw(c, &t, s, 0., &spots, &now) }).unwrap();
+                std::fs::write(dir.join(format!("settings-{name}-{theme}.jpg")), platform::picture::jpeg(&px, size).unwrap()).unwrap();
+            }
+        }
+    }
+    #[test]
+    fn every_theme_has_a_place_of_its_own() {
+        let Some(_session) = start().unwrap() else { return println!("skipped: another copy is running") };
+        let g = Gfx::new().unwrap();
+        for (setup, columns) in [(false, 4), (true, 6)] {
+            let (set, known) = (Settings::default(), Known::default());
+            let facts = Facts { set: &set, startup: None, recording: false, known: &known };
+            let items = if setup { facts.step(1) } else { facts.page(Page::Appearance) };
+            let (mut spots, mut texts) = (vec![], vec![]);
+            lay_out(&g, 1., 596., 600., &items, setup, None, (find("tide"), false), 0., &mut spots, &mut texts);
+            let all: Vec<&Spot> = spots.iter().filter(|p| matches!(p.act, Act::Theme(_))).collect();
+            assert_eq!(all.len(), ui::themes::LOOKS.len());
+            assert_eq!(all.iter().filter(|p| p.area[1] == all[0].area[1]).count(), columns);
+            let mut ids: Vec<u64> = spots.iter().map(|p| p.id).collect();
+            ids.sort();
+            ids.dedup();
+            assert_eq!(ids.len(), spots.len(), "two controls have the same number");
+        }
     }
 }

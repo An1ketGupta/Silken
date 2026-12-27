@@ -1,7 +1,8 @@
 //! Shows our wallpaper, and puts the user's own back.
 use crate::theme::Rgb;
-use shell_core::{store, tint::main_colour, wallpaper::{Kept, Old, plan}};
+use shell_core::{scene::Picture, store, tint::main_colour, wallpaper::{Kept, Old, plan}};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::SystemTime;
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
 use windows::Win32::UI::Shell::{DSS_SLIDESHOW, DESKTOP_WALLPAPER_POSITION, DWPOS_FILL, DesktopWallpaper, IDesktopWallpaper};
@@ -12,7 +13,19 @@ use windows::core::*;
 pub enum Wall { Fine, /** A slideshow or Windows Spotlight, which we couldn't put back. */ Moving, /** The user has chosen another one since. */ Theirs }
 
 #[derive(Clone)]
-pub struct Ask { /** Where our pictures and the note about the user's own are kept. */ pub dir: PathBuf, /** JPEG files for light and dark. */ pub files: [&'static [u8]; 2], /** Which to show. None puts the user's own back. */ pub dark: Option<bool> }
+pub struct Ask {
+    /// Where our pictures and the note about the user's own are kept.
+    pub dir: PathBuf,
+    pub picture: Picture,
+    /// What its files for light and dark are called. Another theme needs other names, or Windows wouldn't see a change.
+    pub files: [String; 2],
+    /// The names that any of our themes uses. Whatever else is on the desktop is the user's.
+    pub all: Vec<String>,
+    /// Which to show. None puts the user's own back.
+    pub dark: Option<bool>,
+}
+/// How large a drawn wallpaper is. Its shapes are soft, so a larger screen can stretch it.
+pub const SIZE: (u32, u32) = (2560, 1440);
 
 fn take(p: PWSTR) -> String { unsafe { let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0 as _)); s } }
 fn open() -> Result<IDesktopWallpaper> { unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) } }
@@ -46,25 +59,49 @@ fn seen(p: &Path) -> String { p.canonicalize().map_or_else(|_| p.display().to_st
 fn copy() -> Option<PathBuf> { std::env::var_os("APPDATA").map(|d| Path::new(&d).join(r"Microsoft\Windows\Themes\TranscodedWallpaper")) }
 
 /// Takes some tenths of a second, as Explorer does the work.
-pub fn show(a: &Ask) -> Result<Wall> {
+pub fn show(a: &Ask) -> Result<Wall> { turn(&LEFT, || change(a)).unwrap_or(Ok(Wall::Fine)) }
+
+/// Puts the user's own back for good, before the program ends. Waits for a picture that is still being drawn, and lets none come after.
+pub fn leave(a: &Ask) -> Result<Wall> {
+    let mut left = LEFT.lock().unwrap_or_else(|e| e.into_inner());
+    *left = true;
+    change(&Ask { dark: None, ..a.clone() })
+}
+static LEFT: Mutex<bool> = Mutex::new(false);
+/// One at a time, and nothing once we have left.
+fn turn<T>(left: &Mutex<bool>, f: impl FnOnce() -> T) -> Option<T> {
+    let left = left.lock().unwrap_or_else(|e| e.into_inner());
+    (!*left).then(f)
+}
+
+fn change(a: &Ask) -> Result<Wall> {
     let note = a.dir.join("wallpaper.toml");
     if a.dark.is_none() && !note.exists() { return Ok(Wall::Fine) }
     let d = open()?;
     let kept: Kept = store::load(&note);
-    let files = ["wallpaper-light.jpg", "wallpaper-dark.jpg"].map(|n| a.dir.join(n));
     let mut now = now(&d)?;
-    if a.dark.is_some() {
+    if let Some(dark) = a.dark {
         if kept.old.is_empty() && moving(&d, &now) { return Ok(Wall::Moving) }
-        for (f, bytes) in files.iter().zip(a.files) { if std::fs::metadata(f).map_or(0, |m| m.len()) != bytes.len() as u64 { store::save_bytes(f, bytes).map_err(|e| Error::new(windows::Win32::Foundation::E_FAIL, e.to_string()))? } }
+        let file = a.dir.join(&a.files[dark as usize]);
+        let there = std::fs::metadata(&file).map_or(0, |m| m.len());
+        let save = |bytes: &[u8]| store::save_bytes(&file, bytes).map_err(|e| Error::new(windows::Win32::Foundation::E_FAIL, e.to_string()));
+        match &a.picture {
+            Picture::Files { whole, .. } => if there != whole[dark as usize].len() as u64 { save(whole[dark as usize])? },
+            // Only whole files ever get their name, so one that is there is finished.
+            p => if there == 0 { save(&crate::picture::jpeg(&crate::picture::of_theme(p, dark, SIZE).unwrap_or_default(), SIZE)?)? },
+        }
     }
-    let ours = files.map(|f| seen(&f));
+    // The folder is asked for its whole path, as a file may be gone while it is still on the desktop.
+    let home = PathBuf::from(seen(&a.dir));
+    let path = |n: &String| home.join(n).display().to_string();
+    let ours: Vec<String> = a.all.iter().map(path).collect();
     // The user may have deleted the file since choosing it. Windows still has a copy, so keep that.
     for o in now.iter_mut().filter(|o| kept.old.is_empty() && !o.path.is_empty() && !Path::new(&o.path).exists()) {
         let (Some(from), to) = (copy(), a.dir.join(YOURS)) else { continue };
         if std::fs::copy(from, &to).is_ok() { o.path = seen(&to) }
     }
     let position = unsafe { d.GetPosition()?.0 };
-    let (set, keep, theirs) = plan(&now, &kept, position, &ours, a.dark.map(|k| ours[k as usize].as_str()));
+    let (set, keep, theirs) = plan(&now, &kept, position, &ours, a.dark.map(|k| path(&a.files[k as usize])).as_deref());
     // Written first, so a crash in between loses nothing.
     if a.dark.is_some() && !theirs { store::save(&note, &keep).map_err(|e| Error::new(windows::Win32::Foundation::E_FAIL, e.to_string()))? }
     unsafe {
@@ -77,6 +114,11 @@ pub fn show(a: &Ask) -> Result<Wall> {
         }
     }
     if a.dark.is_none() || theirs { let _ = std::fs::remove_file(&note); }
+    // Pictures of a theme that was shown before would only take up space.
+    if a.dark.is_some() && !theirs {
+        let shown = in_use(&a.dir);
+        for n in a.all.iter().filter(|n| !a.files.contains(n) && !shown.iter().any(|s| s.eq_ignore_ascii_case(n))) { let _ = std::fs::remove_file(a.dir.join(n)); }
+    }
     Ok(if theirs { Wall::Theirs } else { Wall::Fine })
 }
 
@@ -125,6 +167,13 @@ impl Seen {
 #[cfg(test)]
 mod tests {
     /// Only reads. cargo test -p platform wallpaper -- --ignored --nocapture
+    #[test]
+    fn nothing_changes_the_wallpaper_after_leaving() {
+        let left = std::sync::Mutex::new(false);
+        assert_eq!(super::turn(&left, || 1), Some(1));
+        *left.lock().unwrap() = true;
+        assert_eq!(super::turn(&left, || 1), None);
+    }
     #[test]
     #[ignore = "depends on this PC's wallpaper"]
     fn main_colour_of_this_wallpaper() {

@@ -1,6 +1,7 @@
 //! What a theme decides. Only values, never code, so another theme can't slow drawing down.
 use platform::gfx::Rgba;
 use platform::theme::Rgb;
+use shell_core::scene::Picture;
 
 /// How the desktop shows through a panel: `base + keep * backdrop`, with the backdrop's colours made stronger first.
 /// A high `base` keeps light panels light over a dark window. A low `keep` keeps text readable.
@@ -8,7 +9,7 @@ use platform::theme::Rgb;
 pub struct Mix { pub base: [f32; 3], pub keep: f32, pub strength: f32 }
 
 /// The colours for light or dark mode.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shade {
     pub accent: Rgb,
     pub mix: Mix,
@@ -75,8 +76,10 @@ pub struct Springs {
     pub notch: Spring,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
+    /// What it is called in the settings file, and to the user.
+    pub id: &'static str,
     pub name: &'static str,
     pub light: Shade,
     pub dark: Shade,
@@ -84,9 +87,8 @@ pub struct Look {
     pub size: Size,
     pub time: Time,
     pub springs: Springs,
-    /// The wallpaper for light and dark, and small ones for previews. JPEG files.
-    pub wall: [&'static [u8]; 2],
-    pub small_wall: [&'static [u8]; 2],
+    /// The wallpaper for light and dark.
+    pub wall: Picture,
     /// Width and height of the mark under the app in front, and the width under the other running ones and the ones that want attention.
     pub mark: [f32; 4],
 }
@@ -96,9 +98,9 @@ const INK: [f32; 3] = [0.078, 0.102, 0.141];
 const fn ink(a: f32) -> Rgba { [INK[0], INK[1], INK[2], a] }
 const fn white(a: f32) -> Rgba { [WHITE, WHITE, WHITE, a] }
 
-/// Calm water. The theme of version 1.0.
+/// Calm water. The theme of version 1.0, and the one that the others are measured by.
 pub const TIDE: Look = Look {
-    name: "Tide",
+    id: "tide", name: "Tide",
     light: Shade {
         accent: [11, 122, 117], alert: [168, 72, 0],
         mix: Mix { base: [0.876, 0.886, 0.890], keep: 0.08, strength: 2.4 },
@@ -126,7 +128,9 @@ pub const TIDE: Look = Look {
         place: Spring { period: 48, damping: 0.72 }, follow: Spring { period: 45, damping: 0.85 }, mark: Spring { period: 40, damping: 0.6 },
         release: Spring { period: 36, damping: 0.45 }, panel: Spring { period: 46, damping: 0.74 }, leave: Spring { period: 40, damping: 1. }, notch: Spring { period: 62, damping: 0.72 },
     },
-    wall: [include_bytes!("wall/tide-light.jpg"), include_bytes!("wall/tide-dark.jpg")],
-    small_wall: [include_bytes!("wall/tide-light-small.jpg"), include_bytes!("wall/tide-dark-small.jpg")],
+    wall: Picture::Files {
+        whole: [include_bytes!("wall/tide-light.jpg"), include_bytes!("wall/tide-dark.jpg")],
+        small: [include_bytes!("wall/tide-light-small.jpg"), include_bytes!("wall/tide-dark-small.jpg")],
+    },
     mark: [18., 3.5, 5., 27.],
 };

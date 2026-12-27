@@ -22,6 +22,7 @@ pub mod pixels;
 pub mod pointer;
 pub mod product;
 pub mod runs;
+pub mod scene;
 pub mod search;
 pub mod settings;
 pub mod shortcut;

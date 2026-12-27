@@ -36,7 +36,18 @@ All sizes are at 100% scaling.
 
 ### Colour
 
-These belong to **Tide**, the theme of version 1.0. A theme is only values, in `crates/ui/src/look.rs`.
+There are 16 themes, each with a light and a dark side. A theme is only values: colours, how much shows through the glass, corners, the dock's marks and a wallpaper. They are in `crates/ui/src/themes.rs`.
+
+| For | Themes |
+|---|---|
+| Everyone, the default | Tide |
+| Developers, with palettes known from editors | Catppuccin, Tokyo Night, Dracula, Nord, Gruvbox, Rosé Pine, Solarized, One |
+| Ours, simple | Graphite (greys), Eclipse (black and white, with the strongest contrast) |
+| Ours, with character | Phosphor (an old screen), Neon (the eighties), Blossom, Dune, Fern |
+
+Some colours of the known palettes are a little lighter or darker here, and some glass lets less through, because text on glass must stay readable over any wallpaper. Tests check that for every theme.
+
+The values below belong to **Tide**, the theme of version 1.0. The others have the same strength, borders and shadows.
 
 | Token | Light | Dark |
 |---|---|---|
@@ -220,6 +231,8 @@ One window with these pages: General, Dock, Top bar, Notch, Launcher, Appearance
 
 It is an ordinary window with a title bar, and is in the dock like any other app. It opens from the bar's menu, the dock's menu, or by starting the program again. The last piece that is on can't be turned off.
 
+Appearance starts with a picture of every theme. A click, or the arrow keys, switches at once.
+
 The Launcher page also has the switches for what was opened lately and for the files in Start.
 
 While the taskbar hides, General also says that Windows still brings it up for an app that wants attention, and has a button for the Windows page where the user can turn that off. The text goes away once they have.
@@ -231,17 +244,18 @@ While a shortcut is being recorded, our own shortcuts are let go so they can be 
 ### First run
 
 1. Welcome, with a live dock already visible, and how to bring the top bar.
-2. Choose light or dark, an accent, and whether to use our wallpaper. It is off unless chosen.
-3. Choose which pieces to turn on.
-4. "Hide the Windows taskbar?" with **Yes** and **Keep it visible**, and a note that the Windows key then opens our Start, how to see the taskbar, and that exiting restores it. Below that, how to turn off "Show flashing on taskbar apps" in Windows, with a button to its page. Once it is off, the step says so instead.
-5. Choose the launcher shortcut.
-6. Ask whether to start with Windows.
+2. Choose a theme, from small pictures of all of them.
+3. Choose light or dark, an accent, and whether to use the theme's wallpaper. It is off unless chosen.
+4. Choose which pieces to turn on.
+5. "Hide the Windows taskbar?" with **Yes** and **Keep it visible**, and a note that the Windows key then opens our Start, how to see the taskbar, and that exiting restores it. Below that, how to turn off "Show flashing on taskbar apps" in Windows, with a button to its page. Once it is off, the step says so instead.
+6. Choose the launcher shortcut.
+7. Ask whether to start with Windows.
 
 The user can skip the setup at any step. Skipping leaves the taskbar unchanged.
 
 ### Wallpaper
 
-Ours is only shown if the user turns it on. Theirs is noted first and comes back when they turn ours off or exit, also after a crash. If they choose another one meanwhile, that one stays. With a slideshow or Windows Spotlight the switch is off, because we couldn't bring those back.
+Each theme has its own, for light and dark. Tide's is a picture, and the others are drawn from the theme's colours by `core::scene`. Ours is only shown if the user turns it on. Theirs is noted first and comes back when they turn ours off or exit, also after a crash. If they choose another one meanwhile, that one stays. With a slideshow or Windows Spotlight the switch is off, because we couldn't bring those back.
 
 ### Safe mode
 

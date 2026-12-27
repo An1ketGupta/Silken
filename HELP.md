@@ -73,6 +73,12 @@ Silken shows the ones that Windows saves in your Screenshots folder. In the Snip
 
 In Settings, under Notch, you can let it float, open it only with a click, keep it out of shared screens and screenshots, or turn it off. The top bar then shows what is playing again.
 
+## Themes
+
+Settings, under Appearance, shows a picture of every theme. Click one, or go through them with the arrow keys, and everything changes at once. Below them you choose light, dark or the same as Windows, and an accent colour of your own if you don't want the theme's.
+
+**Use our wallpaper** shows the one that belongs to the theme. Yours is kept, and comes back when you turn this off or exit Silken. Themes change Silken only, not your other apps or Windows itself.
+
 ## The Windows taskbar
 
 If you agree during setup, Silken sets the taskbar to hide itself. It no longer slides in when the pointer touches its edge of the screen. The Windows key then opens Silken’s own Start, and Windows Search is replaced by the launcher. To see the taskbar, click the arrow in the dock, or open the menu at the left of the top bar, and choose **Show Windows taskbar**. Choosing **Exit** from the menu puts it back the way it was.

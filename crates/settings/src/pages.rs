@@ -3,6 +3,7 @@ use platform::startup::Startup;
 use shell_core::agents::Link;
 use shell_core::product::{self, NAME};
 use shell_core::settings::{Edge, Engine, Hide, Mode, Settings, WALL_ACCENT, WINDOWS_ACCENT};
+use ui::themes::{LOOKS, find};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page { General, Dock, Bar, Notch, Launcher, Appearance, Privacy, About }
@@ -13,11 +14,11 @@ pub const PAGES: [(Page, &str, &str); 8] = [
 ];
 
 /// Questions asked the first time. `STEPS` is how many there are.
-pub const STEPS: usize = 6;
+pub const STEPS: usize = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
-    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchAgents, NotchSound, NotchShots, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, BackgroundButton, Wallpaper, AllMonitors, BarHides, Playing, Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
+    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchAgents, NotchSound, NotchShots, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, BackgroundButton, Wallpaper, AllMonitors, BarHides, Playing, /** By its `id`. */ Theme(&'static str), Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
     Files, Engine(Engine), Record, Forget, Startup, StartupApps, TaskbarPage, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
     CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens the source code. */ Source, /** Opens a page about the app. */ Read(&'static str), /** Opens the page with new versions. */ Releases,
 }
@@ -28,8 +29,8 @@ pub enum Item {
     /// Something the user needs to notice.
     Warning(String),
     Switch { label: &'static str, help: String, on: bool, disabled: bool, act: Act },
-    /// The look in light, in dark and as Windows does, as small pictures.
-    Looks { label: &'static str, options: Vec<(&'static str, Act)>, chosen: usize },
+    /// Themes, or one of them in light, in dark and as Windows does, as small pictures.
+    Looks { label: &'static str, options: Vec<(&'static str, Act)>, chosen: usize, columns: usize },
     Choice { label: &'static str, options: Vec<(&'static str, Act)>, chosen: usize },
     /// Like a choice, but shown as colours. Those without a colour of their own are shown as words.
     Colours { label: &'static str, options: Vec<(&'static str, Option<&'static str>)>, chosen: Option<usize> },
@@ -87,9 +88,13 @@ impl Facts<'_> {
             switch("Window overview", &format!("All open windows at once. Press Ctrl+Alt+W{}", self.known.above_tab.map_or(String::new(), |k| format!(", or hold Alt and press {k}, the key above Tab"))), self.set.overview.enabled, Act::Overview),
         ]
     }
+    fn theme(&self, columns: usize) -> Item {
+        let now = find(&self.set.theme).id;
+        Item::Looks { label: "Theme", chosen: LOOKS.iter().position(|l| l.id == now).unwrap_or(0), options: LOOKS.iter().map(|l| (l.name, Act::Theme(l.id))).collect(), columns }
+    }
     fn look(&self) -> Item {
         let modes = [("Light", Mode::Light), ("Dark", Mode::Dark), ("Same as Windows", Mode::Auto)];
-        Item::Looks { label: "Colours", chosen: modes.iter().position(|m| m.1 == self.set.mode).unwrap_or(2), options: modes.map(|m| (m.0, Act::Mode(m.1))).to_vec() }
+        Item::Looks { label: "Colours", chosen: modes.iter().position(|m| m.1 == self.set.mode).unwrap_or(2), options: modes.map(|m| (m.0, Act::Mode(m.1))).to_vec(), columns: 3 }
     }
     fn accent(&self) -> Item { Item::Colours { label: "Accent", options: ACCENTS.to_vec(), chosen: ACCENTS.iter().position(|a| a.1.map(str::to_lowercase) == self.set.accent.as_deref().map(str::to_lowercase)) } }
     fn wallpaper(&self) -> Item {
@@ -192,7 +197,7 @@ impl Facts<'_> {
             }
             Page::Appearance => {
                 v.push(Item::Title("Appearance"));
-                v.extend([self.look(), self.accent(), self.wallpaper()]);
+                v.extend([self.theme(4), self.look(), self.accent(), self.wallpaper()]);
                 v.push(switch("Matching icon tiles", "Puts every app icon in the dock on the same rounded tile", s.dock.tiles, Act::Tiles));
                 v.push(Item::Text("Transparency, animations and contrast follow your choices in Windows.".into()));
             }
@@ -225,15 +230,16 @@ impl Facts<'_> {
 
     pub fn step(&self, n: usize) -> Vec<Item> {
         let mut v = match n {
-            0 => vec![Item::Title("Welcome"), Item::Text("The dock is already on your screen. The top bar slides in when you rest the pointer at the top edge. Try them now if you like.".into()), Item::Text("Five short questions follow. You can skip them, and change everything later in Settings.".into())],
-            1 => vec![Item::Title("Choose your look"), Item::Text("You can change it at any time in Settings.".into()), self.look(), self.accent(), self.wallpaper()],
-            2 => { let mut v = vec![Item::Title("What would you like to use?")]; v.extend(self.pieces()); v }
-            3 => { let mut v = vec![
+            0 => vec![Item::Title("Welcome"), Item::Text("The dock is already on your screen. The top bar slides in when you rest the pointer at the top edge. Try them now if you like.".into()), Item::Text("Six short questions follow. You can skip them, and change everything later in Settings.".into())],
+            1 => vec![Item::Title("Choose a theme"), Item::Text("Each has a light and a dark side, which is the next question.".into()), self.theme(6)],
+            2 => vec![Item::Title("Choose your look"), Item::Text("You can change it at any time in Settings.".into()), self.look(), self.accent(), self.wallpaper()],
+            3 => { let mut v = vec![Item::Title("What would you like to use?")]; v.extend(self.pieces()); v }
+            4 => { let mut v = vec![
                 Item::Title("Hide the Windows taskbar?"),
                 Item::Text(format!("It no longer slides in at the screen edge.{} To see the taskbar, or an app that only has an icon there, use the arrow in the dock, or choose \"Show Windows taskbar\" in the menu of the top bar. Exiting puts it back the way it was.", if self.set.start.enabled { " The Windows key opens our Start instead of Windows' own." } else { "" })),
                 choice("Taskbar", self.set.hide_taskbar, vec![("Yes, hide it", true, Act::Taskbar(true)), ("Keep it visible", false, Act::Taskbar(false))]),
             ]; v.extend(self.flashing()); v }
-            4 => { let mut v = vec![Item::Title("Open the launcher with a shortcut"), Item::Text("Choose the box, then press the keys you want.".into())]; v.extend(self.shortcut()); v }
+            5 => { let mut v = vec![Item::Title("Open the launcher with a shortcut"), Item::Text("Choose the box, then press the keys you want.".into())]; v.extend(self.shortcut()); v }
             _ => vec![Item::Title("Start with Windows?"), self.startup(), Item::Text("That's everything. Settings is in the menu at the left of the top bar, and in the dock's own menu.".into())],
         };
         v.push(Item::Buttons(match n { 0 => vec![("Skip", Act::Skip), ("Start", Act::Next)], n if n + 1 == STEPS => vec![("Back", Act::Back), ("Done", Act::Next)], _ => vec![("Skip", Act::Skip), ("Back", Act::Back), ("Next", Act::Next)] }));
@@ -273,6 +279,7 @@ pub fn apply(s: &mut Settings, a: Act) -> bool {
         Act::BarHides => s.bar.hide ^= true,
         Act::AllMonitors => s.bar.all_monitors ^= true,
         Act::Playing => s.bar.now_playing ^= true,
+        Act::Theme(id) => s.theme = id.into(),
         Act::Mode(m) => s.mode = m,
         Act::Accent(c) => s.accent = c.map(Into::into),
         Act::Taskbar(on) => s.hide_taskbar = on,
@@ -302,9 +309,10 @@ mod tests {
         let mut base = Settings { accent: Some("#010203".into()), ..Settings::default() };
         // A choice that is already made changes nothing, so start from other values.
         (base.dock.edge, base.mode, base.launcher.engine) = (Edge::Left, Mode::Light, Engine::Bing);
+        base.theme = "nord".into();
         let known = Known::default();
         let f = Facts { set: &base, startup: Some(Startup::Off), recording: false, known: &known };
-        let chosen = [Act::Edge(Edge::Left), Act::Mode(Mode::Light), Act::Engine(Engine::Bing), Act::Taskbar(false), Act::Hide(Hide::Never), Act::NotchShape(false)];
+        let chosen = [Act::Edge(Edge::Left), Act::Theme("nord"), Act::Mode(Mode::Light), Act::Engine(Engine::Bing), Act::Taskbar(false), Act::Hide(Hide::Never), Act::NotchShape(false)];
         for v in PAGES.iter().map(|p| f.page(p.0)).chain((0..STEPS).map(|n| f.step(n))) {
             assert!(matches!(v[0], Item::Title(_)));
             for a in acts(&v) {
@@ -319,12 +327,12 @@ mod tests {
         let known = Known::default();
         let f = Facts { set: &s, startup: None, recording: false, known: &known };
         for n in 0..STEPS { let a = acts(&f.step(n)); assert!(a.contains(&Act::Next) && (a.contains(&Act::Skip) || n + 1 == STEPS)) }
-        assert!(!s.hide_taskbar && matches!(&f.step(3)[2], Item::Choice { chosen: 1, .. }));
+        assert!(!s.hide_taskbar && matches!(&f.step(4)[2], Item::Choice { chosen: 1, .. }));
     }
     #[test]
     fn setup_says_how_to_turn_flashing_off_until_it_is() {
         let s = Settings::default();
-        let step = |flashes, aside| { let known = Known { flashes, aside, ..Known::default() }; Facts { set: &s, startup: None, recording: false, known: &known }.step(3) };
+        let step = |flashes, aside| { let known = Known { flashes, aside, ..Known::default() }; Facts { set: &s, startup: None, recording: false, known: &known }.step(4) };
         let told = |v: &[Item]| v.iter().any(|i| matches!(i, Item::Text(t) if t.contains("Show flashing on taskbar apps")));
         assert!(told(&step(true, false)) && acts(&step(true, false)).contains(&Act::TaskbarPage));
         assert!(told(&step(false, false)) && !acts(&step(false, false)).contains(&Act::TaskbarPage), "it is off already");
@@ -350,6 +358,14 @@ mod tests {
         let known = Known { report: Some("Version 1\nfault".into()), ..Known::default() };
         let v = Facts { set: &s, startup: None, recording: false, known: &known }.page(Page::Privacy);
         assert!(v.iter().any(|i| matches!(i, Item::Report(r) if r == "Version 1\nfault")) && acts(&v).contains(&Act::DeleteReport));
+    }
+    #[test]
+    fn an_unknown_theme_counts_as_the_first() {
+        for (theme, at) in [("tide", 0), ("nord", 4), ("from a later version", 0), ("", 0)] {
+            let (set, known) = (Settings { theme: theme.into(), ..Settings::default() }, Known::default());
+            let Item::Looks { chosen, options, .. } = (Facts { set: &set, startup: None, recording: false, known: &known }).theme(4) else { panic!() };
+            assert_eq!((chosen, options.len()), (at, LOOKS.len()), "{theme}");
+        }
     }
     #[test]
     fn accents_are_real_colours() { for a in &ACCENTS[3..] { assert!(parse_color(a.1.unwrap()).is_some()) } }

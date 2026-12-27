@@ -109,6 +109,7 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | S6 | ~~Enter, view and deactivate a licence~~ Dropped: the app is free. About says so, and links to the source code | - |
 | S7 | Turn on crash reports; off by default | Must |
 | S8 | Take the accent colour and a little of the glass from the wallpaper, as a choice | Should |
+| S9 | Choose a theme from pictures, in Settings and at first run. Each has a light and a dark side and a wallpaper, and is readable over any other | Must for 1.1 |
 
 ### Control Center, overview and preview
 

@@ -1,8 +1,9 @@
 //! Puts everything back before the program is removed, whether it was closed well or not. The uninstaller starts this.
 use crate::{CRASHED, LAST_CRASH, Taskbar, WALL_COLOUR, claude, testing};
-use platform::{shell::taskbar, startup, wallpaper::{self, Ask}, window::close_running};
+use platform::{shell::taskbar, startup, wallpaper, window::close_running};
 use shell_core::agents::Link;
 use std::{fs, path::Path};
+use ui::themes;
 
 /// What couldn't be put back. Added up, they are the exit code, which tools\setup\setup.iss turns into words.
 pub const RUNNING: i32 = 1;
@@ -13,7 +14,8 @@ pub const FILES: i32 = 16;
 
 /// Every file we write. Only these are deleted, so nothing that someone else put there can be lost.
 const FILES_OF_OURS: [&str; 13] = ["settings.toml", "pins.toml", "start.toml", "apps.toml", "history.toml", "runs.toml", "restore.toml", "wallpaper.toml", WALL_COLOUR, CRASHED, LAST_CRASH, "licences.txt", "licence.bin"];
-const PICTURES: [&str; 3] = ["wallpaper-light.jpg", "wallpaper-dark.jpg", wallpaper::YOURS];
+/// Those of every theme, and our copy of the user's own.
+fn pictures() -> Vec<String> { themes::all_files().into_iter().chain([wallpaper::YOURS.to_string()]).collect() }
 const FOLDERS: [&str; 2] = ["logs", "icons"];
 
 pub fn undo(dir: &Path) -> i32 {
@@ -25,7 +27,7 @@ pub fn undo(dir: &Path) -> i32 {
         bar.restore();
         if taskbar::auto_hides() != was { left |= TASKBAR; let _ = shell_core::store::save(&bar.file, &crate::Original { auto_hide: Some(was) }); }
     }
-    let back = wallpaper::restore(&Ask { dir: dir.into(), files: ui::look::TIDE.wall, dark: None });
+    let back = wallpaper::restore(&themes::wallpaper(themes::find(""), dir, None));
     if back.is_err() { left |= WALLPAPER }
     // Only a test without a place for Claude Code's settings has nothing to do here.
     if claude::set(false) == Link::Failed { left |= CLAUDE }
@@ -43,8 +45,8 @@ fn clean(dir: &Path, shown: &[String], left: i32) -> bool {
         let f = dir.join(f);
         for f in [f.clone(), f.with_extension("tmp"), f.with_extension("bad")] { gone(fs::remove_file(f)) }
     }
-    for p in PICTURES {
-        if left & WALLPAPER != 0 || shown.iter().any(|s| s.eq_ignore_ascii_case(p)) { continue }
+    for p in pictures() {
+        if left & WALLPAPER != 0 || shown.iter().any(|s| s.eq_ignore_ascii_case(&p)) { continue }
         let p = dir.join(p);
         for f in [p.clone(), p.with_extension("tmp")] { gone(fs::remove_file(f)) }
     }
@@ -60,7 +62,7 @@ mod tests {
     fn folder(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("shell-leave-{name}-{}", std::process::id()));
         for f in FOLDERS { fs::create_dir_all(dir.join(f)).unwrap(); fs::write(dir.join(f).join("x"), "x").unwrap(); }
-        for f in FILES_OF_OURS.iter().chain(&PICTURES) { fs::write(dir.join(f), "x").unwrap(); }
+        for f in FILES_OF_OURS.iter().map(|f| f.to_string()).chain(pictures()) { fs::write(dir.join(f), "x").unwrap(); }
         fs::write(dir.join("settings.bad"), "x").unwrap();
         dir
     }
@@ -83,7 +85,10 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
         let dir = folder("failed");
         assert!(clean(&dir, &[], TASKBAR | WALLPAPER));
-        assert_eq!(names(&dir), ["restore.toml", "wallpaper-dark.jpg", "wallpaper-light.jpg", "wallpaper-yours.jpg", "wallpaper.toml"]);
+        let mut kept: Vec<String> = pictures().into_iter().chain(["restore.toml", "wallpaper.toml"].map(String::from)).collect();
+        kept.sort();
+        assert_eq!(names(&dir), kept);
+        assert!(kept.iter().any(|f| f == "wallpaper-nord-dark.jpg") && kept.iter().any(|f| f == "wallpaper-light.jpg"));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

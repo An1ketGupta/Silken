@@ -203,6 +203,18 @@ Built on 27 December 2026 on the branch `release-setup`, after you decided again
 
 **Open:** that long run. Whether "Show Windows taskbar" needs its second request more often than before. The 24-hour test hasn't run on this version. GitHub's builds haven't run, because nothing is public yet. Nobody has installed it on a clean PC.
 
+### M10: themes
+
+Built on 27 December 2026 on the branch `themes`: 15 more themes, a page of pictures in Settings, a step in the setup, and a wallpaper for each.
+
+- The contrast tests pass for all 16 themes, light and dark, over black, white and every pure colour. Lint and all unit tests pass.
+- Drawing a wallpaper of 2560 x 1440 takes 50 to 225 ms on the worker thread. The program is 4.4 MB.
+- Opening Settings 375 times, with all pictures, left no memory behind.
+
+- `test-wallpaper` passes, 10 of 10, on the branch before it was merged with the taskbar changes.
+
+**Open:** choosing a theme has only been seen in pictures, as `test-settings` was interrupted before it got there. `test-looks` hasn't run with the themes, no desktop test has run since the merge, and the time that switching takes on screen hasn't been measured.
+
 ### Earlier results
 
 | Measured on the release build | Result | Limit |
@@ -430,7 +442,7 @@ Your steps are in the [launch guide](08-launch-guide.md).
 
 ## M10: Themes
 
-- Four to six themes made by us, each with a light and a dark version, a wallpaper and an accent colour
+- 15 more themes, each with a light and a dark version, a wallpaper and an accent colour: eight with palettes that developers know, and seven made by us
 - A page in Settings that shows them as pictures and switches at once
 - ~~An accent colour taken from the user's wallpaper, as a choice~~ Built early, see [feel](#after-m8-feel)
 
