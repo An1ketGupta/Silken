@@ -197,5 +197,6 @@ Questions 2 and 4 were about selling and are gone. 1, 5 and 6 were decided on 27
 | 2026-12-27 | The menu leaves out what apps add to their own taskbar menu, such as VS Code's "Agents Window" | Only an undocumented file holds these. New windows and recent files come from documented calls | Proposed |
 | 2026-12-27 | The logo is "Calm water": a low sun over two waves, from our wallpaper | You chose it from six | Agreed |
 | 2026-12-27 | The app is called Silken, version 1.0.0. The setting `name_final` stays "no" until the trademark checks are done | You chose it. Changing a name after the release would cost far more | Agreed, checks open |
+| 2026-12-27 | After Win+S, the launcher takes the keyboard back once if the app from before gets it within 0.3 s | Seen in 1 of 8 tries: 42 ms after the launcher was told to open, that app was in front again and the launcher closed. Nobody chose that. Once only, so that it never fights with another window | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

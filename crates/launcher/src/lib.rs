@@ -5,7 +5,7 @@ mod panel;
 use panel::{MORE_ID, Panel, has_more};
 use platform::finder::Finder;
 use platform::gfx::Gfx;
-use platform::shell::{Monitor, here};
+use platform::shell::{Monitor, here, native};
 use platform::worker::{Job, Worker};
 use platform::window::timer;
 use platform::{Event, Key, Result, Value, WinId, With, apps, clipboard, system};
@@ -15,7 +15,7 @@ use shell_core::options::{self, Offer, Options, Verb, is_program};
 use shell_core::pointer::Pointer;
 use shell_core::search::{Found, History, Hit, Open, encode, instant, with_files};
 use shell_core::settings::Settings;
-use shell_core::winkey::Left;
+use shell_core::winkey::{Instead, Left};
 use std::rc::Rc;
 use ui::menu::From;
 use ui::options::offers;
@@ -75,6 +75,7 @@ pub struct Launcher {
     asked: Option<Waiting>,
     menu: Option<Menu<Act>>,
     left: Left,
+    instead: Instead,
     out: Vec<Request>,
 }
 
@@ -83,7 +84,7 @@ impl Launcher {
     pub fn new(g: Rc<Gfx>, worker: Worker, finder: Finder, control: WinId, theme: Theme, set: Settings, screens: &[Monitor], apps: Vec<App>, history: History) -> Result<Self> {
         let mut l = Self {
             g, worker, control, finder, theme, set, screens: screens.to_vec(), apps, listed: None, history, panel: None, open: false, back: 0, line: Line::default(), hits: vec![], files: vec![],
-            waiting: false, eager: false, chosen: None, moved: false, pointer: Pointer::default(), dragging: false, asked: None, menu: None, left: Left::default(), out: vec![],
+            waiting: false, eager: false, chosen: None, moved: false, pointer: Pointer::default(), dragging: false, asked: None, menu: None, left: Left::default(), instead: Instead::default(), out: vec![],
         };
         l.refresh_apps();
         // Built now, so the first use is as quick as the rest.
@@ -127,6 +128,19 @@ impl Launcher {
         Ok(())
     }
 
+    /// Opens in place of Windows' Search, which has just closed.
+    pub fn open_instead(&mut self) -> Result<()> {
+        if self.open { return Ok(()) }
+        self.toggle()?;
+        self.instead = Instead::at(system::age());
+        Ok(())
+    }
+    /// Whether it has just lost the keyboard to the app from before without anyone asking, and got it back.
+    fn retake(&mut self) -> bool {
+        let front = apps::front().map(|f| f.0);
+        let app = native().is_none() && front.is_none_or(|f| f == self.back);
+        self.open && self.menu.is_none() && self.instead.retake(system::age(), app) && self.panel.as_ref().is_some_and(Panel::take_over)
+    }
     /// Opens on the screen the user is working on, or closes if it is already open.
     pub fn toggle(&mut self) -> Result<()> {
         if self.open { return self.close(true) }
@@ -134,7 +148,7 @@ impl Launcher {
         let m = self.screens.iter().find(|m| m.rect.contains(x, y)).or(self.screens.first()).copied();
         self.prepare(m)?;
         self.look_back();
-        (self.open, self.pointer, self.dragging, self.left) = (true, Pointer::default(), false, Left::default());
+        (self.open, self.pointer, self.dragging, self.left, self.instead) = (true, Pointer::default(), false, Left::default(), Instead::default());
         self.typed()?;
         if let Some(p) = &mut self.panel { p.show(&self.g, &self.theme)? }
         if self.recent() { self.finder.missing(self.history.files()) }
@@ -381,7 +395,7 @@ impl Launcher {
                 self.draw()?;
                 self.more(Some(at), false)
             }
-            Event::Deactivated { win } if win == me => self.leave(),
+            Event::Deactivated { win } if win == me => if self.retake() { Ok(()) } else { self.leave() },
             Event::Close { win } if win == me => self.close(true),
             Event::Access { win, id: MORE_ID, focus } if win == me => if focus { Ok(()) } else { self.more(None, true) },
             Event::Access { win, id, focus } if win == me => {

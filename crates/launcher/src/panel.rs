@@ -181,6 +181,8 @@ impl Panel {
         self.surface.take_over();
         Ok(())
     }
+    /// Gets the keyboard, and says whether it has it.
+    pub fn take_over(&self) -> bool { self.surface.take_over() }
     pub fn hide(&mut self) -> Result<()> {
         self.shown = false;
         self.surface.show(false);
