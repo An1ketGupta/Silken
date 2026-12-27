@@ -15,8 +15,6 @@ use ui::theme::{blend, contrast};
 pub const TILE: f32 = 14.;
 /// And of the buttons for the pages.
 const TAB: f32 = 11.;
-/// And of the cover on the music card, whose right corners lie past the edge.
-const COVER: f32 = 24.;
 
 /// A picture in the middle of an area, made smaller if it has to be. Without one, a sign.
 fn thumb(c: &Canvas, t: &Theme, p: &Option<Arc<Thumb>>, [x, y, w, h]: [f32; 4], sign: &str, px: f32, s: f32) -> Result<()> {
@@ -160,16 +158,16 @@ pub fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
 }
 
 /// Where the highlight goes and how round it is, in pixels. A ring for the keyboard lies around a filled button,
-/// because on one it couldn't be told from it, and clear of the times below the slider.
+/// because on one it couldn't be told from it.
 pub fn glow(i: &Item, keyboard: bool, s: f32) -> ([f32; 4], f32) {
     let out = if keyboard && matches!(i.look, Look::Round(_) | Look::Player(player::Look::Main(_)) | Look::Tab { .. } | Look::Chip(_, true)) { AROUND } else { 0. };
     let [x, y, w, h] = i.area;
     let area = [x - out, y - out, w + 2. * out, h + 2. * out].map(|n| (n * s).round());
-    (area, match i.look { Look::Player(player::Look::Progress { .. }) | Look::File { .. } | Look::Clip { .. } => (TILE + out) * s, Look::Tab { .. } => (TAB + out) * s, Look::Player(player::Look::Side(_)) => COVER * s, _ => area[2].min(area[3]) / 2. })
+    (area, match i.look { Look::File { .. } | Look::Clip { .. } => (TILE + out) * s, Look::Tab { .. } => (TAB + out) * s, Look::Player(player::Look::Art(_)) => (player::ART + out) * s, _ => area[2].min(area[3]) / 2. })
 }
 /// The cover under the pointer says that it leads somewhere.
 pub fn leads(c: &Canvas, t: &Theme, [x, y, w, h]: [f32; 4], pressed: bool, s: f32) -> Result<()> {
-    c.fill([x, y, w + COVER * s, h], COVER * s, faint(t.solid, if pressed { 0.85 } else { 0.7 }))?;
+    c.fill([x, y, w, h], player::ART * s, faint(t.solid, if pressed { 0.85 } else { 0.7 }))?;
     c.text("\u{E8A7}", Font::Icon, 34. * s, [x, y, w, h], Align::Center, t.text)
 }
 
@@ -196,6 +194,8 @@ mod tests {
         let art: Vec<u8> = (0..n * n).flat_map(|i| { let (x, y) = ((i % n) as f32 / n as f32, (i / n) as f32 / n as f32); let sun = (((x - 0.55).powi(2) + (y - 0.42).powi(2)).sqrt() < 0.2) as u8 as f32; let sea = (y > 0.62) as u8 as f32; [40. + 60. * sea, 70. + 110. * sun * (1. - sea), 214. + 40. * sun - 90. * sea, 255.].map(|v: f32| v as u8) }).collect();
         let st = Media { cover: Some(Arc::new(Cover { size: n, pixels: art })), ..laptop().media.unwrap() };
         let plain = Media { cover: None, title: "A Rather Long Title That Needs Two Lines".into(), ..st.clone() };
+        let live = Media { time: None, seek: false, shuffle: None, repeat: None, previous: false, ..Media { cover: st.cover.clone(), ..plain.clone() } };
+        let long = Media { title: "How We Restored a Hundred-Year-Old Sailing Boat From Nothing, and What It Took in the End".into(), artist: "The Slow Harbour Workshop".into(), shuffle: None, time: Some(shell_core::track::Time { at: 4_210_000, length: 7_930_000, seen: 0, rate: 1000 }), ..st.clone() };
         let paused = Media { playing: false, ..st.clone() };
         // A wide and a high picture.
         let made = |w: u32, h: u32| Arc::new(Thumb { size: (w, h), pixels: (0..w * h).flat_map(|i| { let y = (i / w * 255 / h) as u8; [200 - y / 2, 90 + y / 3, 60 + y / 2, 255] }).collect() });
@@ -241,7 +241,7 @@ mod tests {
             ("named", crate::content::named_after(&g, 13., "Ada", 900.)), ("named-long", crate::content::named_after(&g, 13., "Wolfeschlegelsteinhausenbergerdorff", 900.)),
             ("playing", closed(&g, 13., Some(&st), 0, &None, 900.)), ("paused", closed(&g, 13., Some(&paused), 0, &None, 180.)),
             ("charging", news(&g, 13., &News::Charging(64), None)), ("low", news(&g, 13., &News::Low(20), None)), ("headphones", news(&g, 13., &News::Headphones("WH-1000XM5".into()), None)),
-            ("music", music(Some(&st), None, 0)), ("music-plain", music(Some(&plain), None, 0)), ("music-none", music(None, None, 0)), ("music-keys", music(Some(&st), None, 0)), ("music-source", music(Some(&st), None, 0)), ("shot", news(&g, 13., &News::Shot, Some(wide.clone()))),
+            ("music", music(Some(&st), None, 0)), ("music-plain", music(Some(&plain), None, 0)), ("music-live", music(Some(&live), None, 0)), ("music-long", music(Some(&long), None, 0)), ("music-none", music(None, None, 0)), ("music-keys", music(Some(&st), None, 0)), ("music-source", music(Some(&st), None, 0)), ("shot", news(&g, 13., &News::Shot, Some(wide.clone()))),
             ("counting", closed(&g, 13., None, 0, &clock, 900.)), ("playing-timer", closed(&g, 13., Some(&st), 0, &clock, 900.)), ("time", news(&g, 13., &News::Time(25), None)), ("copied", news(&g, 13., &News::Copied, None)),
             ("clips-off", clips(0, "", false, false)), ("clips-none", clips(0, "", false, true)), ("clips", clips(23, "", false, true)), ("clips-find", clips(23, "meet", true, true)), ("clips-nothing", clips(23, "xyz", true, true)), ("clips-keys", clips(3, "", false, true)),
             ("timer", times(0, 0)), ("timer-runs", times(1, 754_000)), ("timer-over", times(2, 0)), ("timer-keys", times(1, 754_000)), ("timer-over-keys", times(2, 0)),
