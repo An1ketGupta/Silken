@@ -233,7 +233,7 @@ While a shortcut is being recorded, our own shortcuts are let go so they can be 
 1. Welcome, with a live dock already visible, and how to bring the top bar.
 2. Choose light or dark, an accent, and whether to use our wallpaper. It is off unless chosen.
 3. Choose which pieces to turn on.
-4. "Hide the Windows taskbar?" with **Yes** and **Keep it visible**, and a note that the Windows key then opens our Start, how to see the taskbar, and that exiting restores it.
+4. "Hide the Windows taskbar?" with **Yes** and **Keep it visible**, and a note that the Windows key then opens our Start, how to see the taskbar, and that exiting restores it. Below that, how to turn off "Show flashing on taskbar apps" in Windows, with a button to its page. Once it is off, the step says so instead.
 5. Choose the launcher shortcut.
 6. Ask whether to start with Windows.
 

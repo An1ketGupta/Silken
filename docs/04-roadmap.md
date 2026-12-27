@@ -197,9 +197,11 @@ Built on 27 December 2026 on the branch `release-setup`, after you decided again
 - All 19 desktop tests ran on the release build on 27 December 2026. 18 pass. `test-settings` first failed 4 checks because it didn't know the Notch page; corrected, it passes all 39.
 - `test-overview` fails one of 31 checks: 2.6 MB more after 20 further openings, and 2 MB are allowed. With hidden windows, memory stays level over 225 openings (0.9 MB). The long run on screen, `test-overview.ps1 -Rounds 24`, was interrupted.
 
-- **The hidden taskbar came up after the last window was minimised or closed,** and after minimising from the dock it often stayed. Fixed on the branch `last-window`. The new `test-last` fails on the version before, and passes all 10 checks on the release build. `test-edge` 58, `test-startmenu` 23 and `test-dock` 28 pass with it. A taskbar that was already stuck before the app starts isn't brought down; using it once, for example with Ctrl+Esc, does that.
+- **The hidden taskbar came up after the last window was minimised or closed,** and after minimising from the dock it often stayed. Fixed on the branch `last-window`. The new `test-last` fails on the version before. The same now holds for a fullscreen app as the last window. On the release build, `test-last` 16, `test-edge` 58 and `test-dock` 28 pass, and `test-startmenu` 23 passed before the fullscreen part. One run of `test-edge` stopped early, as the app had to ask for the taskbar twice (see the architecture). A taskbar that was already stuck before the app starts isn't brought down; using it once, for example with Ctrl+Esc, does that.
 
-**Open:** that long run. The 24-hour test hasn't run on this version. GitHub's builds haven't run, because nothing is public yet. Nobody has installed it on a clean PC.
+- The first run's step about the taskbar also says how to turn off "Show flashing on taskbar apps". Seen in pictures (`setup-taskbar.bmp`); `test-settings`, which walks through these steps, hasn't run since.
+
+**Open:** that long run. Whether "Show Windows taskbar" needs its second request more often than before. The 24-hour test hasn't run on this version. GitHub's builds haven't run, because nothing is public yet. Nobody has installed it on a clean PC.
 
 ### Earlier results
 

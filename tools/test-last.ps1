@@ -16,7 +16,7 @@ public static class Last{
  [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
  [DllImport("user32.dll")]static extern bool IsWindow(IntPtr h);
  [DllImport("user32.dll")]public static extern bool IsIconic(IntPtr h);
- [DllImport("user32.dll")]static extern bool ShowWindowAsync(IntPtr h,int n);
+ [DllImport("user32.dll")]public static extern bool ShowWindowAsync(IntPtr h,int n);
  [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")]static extern IntPtr GetShellWindow();
@@ -48,7 +48,7 @@ public static class Last{
 '@ }
 $data = "$Root\scratch\test-last"
 # The test window, and its own buttons at the top right.
-function Open-Window { $script:Win = Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\window.ps1`" -Titles `"Last window`" -Seconds 40" -PassThru; Wait-For { $script:H = [Desk]::FindWindowW([NullString]::Value, "Last window"); $H -ne [IntPtr]::Zero -and [Desk]::IsWindowVisible($H) } 8000 }
+function Open-Window($title = 'Last window', $more = '') { $script:Win = Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\window.ps1`" -Titles `"$title`" -Seconds 40 $more" -PassThru; Wait-For { $script:H = [Desk]::FindWindowW([NullString]::Value, $title); $H -ne [IntPtr]::Zero -and [Desk]::IsWindowVisible($H) } 8000 }
 # Each of the three is 46 wide, inside an invisible border of 8. The window is 500 wide before scaling.
 function Title-Button($n) { $r = New-Object Desk+R; [void][Desk]::GetWindowRect($H, [ref]$r); $s = ($r.r - $r.l) / 500; [int]($r.r - (8 + 46 * $n - 23) * $s), [int]($r.t + 16 * $s) }
 $script:at = @([int]([Desk]::GetSystemMetrics(0) / 2), [int]([Desk]::GetSystemMetrics(1) / 2))
@@ -77,6 +77,13 @@ try {
     [void](Wait-For { [Last]::Top() -le 4 } 4000); Start-Sleep -Milliseconds 600; [Desk]::Click($false); Check 'and once more' (Wait-For { -not [Desk]::IsIconic($H) }); Start-Sleep -Milliseconds 500
   } else { $script:fail++; 'FAIL the dock has no icon for the test window' }
   $x, $y = Title-Button 1; Go $x $y; Try-It 'closed from its title' { [Desk]::Click($false) } { -not [Desk]::IsWindowVisible($H) }
+  # A fullscreen app has the whole screen, so our strip isn't at the edge then.
+  foreach ($how in 'minimised', 'closed') {
+    if (-not $Win.HasExited) { [void]$Win.WaitForExit(2000) }
+    Check "fullscreen: a window opens to be $how" ((Open-Window "Full window $how" '-Fullscreen') -and (Wait-For { [Desk]::GetForegroundWindow() -eq $H })); Start-Sleep -Milliseconds 1200
+    if ($how -eq 'minimised') { Try-It 'fullscreen, minimised' { [void][Last]::ShowWindowAsync($H, 6) } { [Desk]::IsIconic($H) }; Stop-Process -Id $Win.Id }
+    else { Try-It 'fullscreen, closed with Alt+F4' { [Desk]::Keys(0x12, 0x73) } { -not [Desk]::IsWindowVisible($H) } }
+  }
 } finally {
   if ($Win -and -not $Win.HasExited) { Stop-Process -Id $Win.Id }
   [Last]::Back(); if (-not $Running) { Stop-Shell }

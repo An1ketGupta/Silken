@@ -441,7 +441,7 @@ impl Shell<'_> {
     /// Covers the bottom edge while the taskbar is hidden there. A fullscreen app gets all of its screen.
     fn guard(&mut self) {
         let on = self.taskbar_away();
-        let areas = self.screens.iter().filter(|m| on && !platform::apps::fullscreen_on(m.rect)).map(|m| m.rect).collect();
+        let areas = self.screens.iter().filter(|_| on).map(|m| (m.rect, platform::apps::fullscreen_on(m.rect)));
         let r = self.guard.cover(areas);
         self.check("screen edge", r);
     }
@@ -799,7 +799,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
         if let Some(n) = &mut s.notch { let r = n.along(out); s.check("notch", r) }
         if rebuild { step("rebuilding"); let r = s.build(); s.check("rebuild", r); step("rebuilt") }
         if rebuild || matches!(e, Event::Foreground | Event::Fullscreen { .. } | Event::WindowList(_) | Event::Timer(TIMER_RESERVE | TIMER_REBUILD)) { s.guard(); s.take_windows_key() }
-        if matches!(e, Event::Foreground | Event::WindowList(_) | Event::Timer(TIMER_EDGE)) { s.guard.raise() }
+        if matches!(e, Event::Foreground | Event::Fullscreen { .. } | Event::WindowList(_) | Event::Timer(TIMER_EDGE)) { s.guard.raise() }
         // For about half a second after space was reserved, Windows puts the taskbar in front again and again, and tells nobody.
         if s.taskbar_away() && (rebuild || matches!(e, Event::Foreground | Event::Timer(TIMER_RESERVE | TIMER_REBUILD))) { timer(s.control, TIMER_EDGE, 1000) }
         if let Event::Move { win, x, y } = e && let Some(at) = s.guard.touched(win, x, y) && let Some(d) = &s.dock { d.touched(at) }

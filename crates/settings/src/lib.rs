@@ -593,11 +593,12 @@ fn lay_out(g: &Gfx, s: f32, w: f32, h: f32, items: &[Item], setup: bool, step: O
             }
             Item::Buttons(all) => {
                 m.y += 2.;
-                // In setup they sit at the bottom right, with the way out on the left.
-                if setup { m.y = m.y.max(h - 36. - MARGIN) }
-                let widths: Vec<f32> = all.iter().map(|b| (m.width(b.0, Font::Bold, NORMAL) + 32.).max(if setup { 88. } else { 0. })).collect();
-                let mut at = if setup { right - widths.iter().sum::<f32>() - 8. * (all.len() - 1) as f32 } else { x };
-                if let Some(n) = step { m.parts.push(Paint::Dots([x, m.y, inner, 36.], n)) }
+                // In setup, the ones that go on sit at the bottom right, with the way out on the left.
+                let foot = setup && all.iter().any(|b| b.1 == Act::Next);
+                if foot { m.y = m.y.max(h - 36. - MARGIN) }
+                let widths: Vec<f32> = all.iter().map(|b| (m.width(b.0, Font::Bold, NORMAL) + 32.).max(if foot { 88. } else { 0. })).collect();
+                let mut at = if foot { right - widths.iter().sum::<f32>() - 8. * (all.len() - 1) as f32 } else { x };
+                if let Some(n) = step && foot { m.parts.push(Paint::Dots([x, m.y, inner, 36.], n)) }
                 for (n, ((name, act), wn)) in all.iter().zip(&widths).enumerate() {
                     let here = if *act == Act::Skip { x } else { at };
                     m.spot(n as u64, [here, m.y, *wn, 36.], *act, name, "", Role::Button, State::None, false, Draw::Button { main: *act == Act::Next });
@@ -778,5 +779,43 @@ mod leaks {
             if by > limit { grew.push(name) }
         }
         assert!(grew.is_empty(), "memory keeps growing while {grew:?}");
+    }
+}
+
+#[cfg(test)]
+mod look {
+    use super::*;
+    use platform::gfx::Gfx;
+
+    /// Draws the first run's step about the taskbar into `target/pictures`, and checks that it fits:
+    /// cargo test -p settings pictures -- --ignored
+    #[test]
+    #[ignore = "makes pictures to look at"]
+    fn pictures() {
+        let _session = platform::window::start().unwrap().expect("another copy is running");
+        let g = Gfx::new().unwrap();
+        let (s, (w, h)) = (1.5, SETUP);
+        let (wide, high) = ((w * s) as u32, (h * s) as u32);
+        let mut all = vec![];
+        let kinds = [(true, true), (false, true), (true, false)];
+        for (dark, flashes) in kinds {
+            let set = Settings { hide_taskbar: true, ..Settings::default() };
+            let known = Known { flashes, ..Known::default() };
+            let items = Facts { set: &set, startup: None, recording: false, known: &known }.step(3);
+            let (mut spots, mut texts) = (vec![], vec![]);
+            let paint = lay_out(&g, s, w, h, &items, true, Some(3), 0., &mut spots, &mut texts);
+            assert_eq!(paint.tall, h, "it has to be scrolled, flashing {flashes}");
+            let next = spots.iter().find(|p| p.act == Act::Next).unwrap().area;
+            assert!(spots.iter().filter(|p| !matches!(p.act, Act::Next | Act::Back | Act::Skip)).all(|p| p.area[1] + p.area[3] <= next[1]), "something reaches the buttons at the bottom");
+            let t = Theme::new(&platform::theme::System { dark, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None }, &Default::default());
+            let now = Now { hover: 0, pressed: 0, recording: false, walls: None };
+            all.extend(g.pixels(wide, high, |c| { c.fill([0., 0., wide as f32, high as f32], 0., t.solid)?; paint.draw(c, &t, s, 0., &spots, &now) }).unwrap());
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut f = b"BM".to_vec();
+        for v in [54 + all.len() as u32, 0, 54, 40, wide, (kinds.len() as i32 * high as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend(v.to_le_bytes()) }
+        f.extend(all);
+        std::fs::write(dir.join("setup-taskbar.bmp"), f).unwrap();
     }
 }

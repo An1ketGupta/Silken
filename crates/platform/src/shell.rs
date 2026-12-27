@@ -165,37 +165,45 @@ pub mod taskbar {
 /// When the last open window goes away, Windows gives the keyboard to the first window in front that takes it. That was the
 /// taskbar, which then slides in for a second, even if it loses the keyboard at once. The strips lie in front of it, so they get it instead.
 #[derive(Default)]
-pub struct Guard(Vec<(Surface, Rect)>);
+pub struct Guard(Vec<Strip>);
+/// `edge` is where its taskbar waits, and `at` where the strip is.
+struct Strip { win: Surface, edge: Rect, at: Rect }
 impl Guard {
     /// How much of a hidden taskbar stays on the screen, in physical pixels at any scaling.
     const DEEP: i32 = 2;
-    /// Covers the bottom edge of these monitors.
-    pub fn cover(&mut self, monitors: Vec<Rect>) -> windows::core::Result<()> {
-        let areas: Vec<Rect> = monitors.iter().map(|m| m.foot(Self::DEEP)).collect();
-        if self.0.iter().map(|s| s.1).eq(areas.iter().copied()) { return Ok(()) }
-        self.0.truncate(areas.len());
-        for (i, a) in areas.into_iter().enumerate() {
-            if i == self.0.len() { self.0.push((Surface::new(Kind::Edge, "Screen edge")?, a)) }
-            self.0[i].1 = a;
-            self.0[i].0.show(true);
+    /// Where a strip waits while a fullscreen app has the monitor: outside every screen, but still there to take the keyboard.
+    const ASIDE: Rect = Rect { left: -32000, top: -32000, right: -32000 + Self::DEEP, bottom: -32000 + Self::DEEP };
+    /// Covers the bottom edge of these monitors, apart from those that a fullscreen app has for itself.
+    pub fn cover(&mut self, monitors: impl Iterator<Item = (Rect, bool)>) -> windows::core::Result<()> {
+        let places: Vec<(Rect, Rect)> = monitors.map(|(m, fullscreen)| { let edge = m.foot(Self::DEEP); (edge, if fullscreen { Self::ASIDE } else { edge }) }).collect();
+        if self.0.iter().map(|s| (s.edge, s.at)).eq(places.iter().copied()) { return Ok(()) }
+        self.0.truncate(places.len());
+        for (i, (edge, at)) in places.into_iter().enumerate() {
+            if i == self.0.len() { self.0.push(Strip { win: Surface::new(Kind::Edge, "Screen edge")?, edge, at }) }
+            let s = &mut self.0[i];
+            (s.edge, s.at) = (edge, at);
+            s.win.resize(at);
+            s.win.show(true);
         }
         self.raise();
         Ok(())
     }
     /// The taskbar goes to the front whenever it is used, and stays there when it hides again.
     /// The strips go just in front of it and no further, so a dock that is in front as well keeps its edge.
+    /// Windows puts the taskbar behind a fullscreen app, and gives the keyboard to what is next behind an app that closes.
+    /// So the strip goes there with it.
     pub fn raise(&self) {
-        for (s, a) in &self.0 {
-            let next = tray(a).and_then(|(h, _)| unsafe { GetWindow(h, GW_HWNDPREV) }.ok());
-            if next == Some(s.hwnd()) { continue }
-            let put = |after| unsafe { SetWindowPos(s.hwnd(), Some(after), a.left, a.top, a.width(), a.height(), SWP_NOACTIVATE) };
+        for s in &self.0 {
+            let next = tray(&s.edge).and_then(|(h, _)| unsafe { GetWindow(h, GW_HWNDPREV) }.ok());
+            if next == Some(s.win.hwnd()) { continue }
+            let put = |after| unsafe { SetWindowPos(s.win.hwnd(), Some(after), s.at.left, s.at.top, s.at.width(), s.at.height(), SWP_NOACTIVATE) };
             if next.is_none_or(|n| put(n).is_err()) { let _ = put(HWND_TOPMOST); }
         }
     }
     /// Where on the screen the pointer is, if it reached a strip while the taskbar there is hidden.
     pub fn touched(&self, win: WinId, x: i32, y: i32) -> Option<(i32, i32)> {
-        let a = self.0.iter().find(|s| s.0.id() == win)?.1;
-        tray(&a).is_none_or(|(_, r)| r.top >= a.top).then_some((a.left + x, a.top + y))
+        let s = self.0.iter().find(|s| s.win.id() == win)?;
+        tray(&s.edge).is_none_or(|(_, r)| r.top >= s.edge.top).then_some((s.at.left + x, s.at.top + y))
     }
 }
 

@@ -101,6 +101,15 @@ impl Facts<'_> {
         let help = if blocked { "Turned off in Windows Settings. You can turn it back on there, under Startup apps." } else { "Open when you sign in to this PC" };
         Item::Switch { label: "Start with Windows", help: help.into(), on: self.startup == Some(Startup::On), disabled: blocked || self.startup.is_none(), act: Act::Startup }
     }
+    /// The second thing that keeps the taskbar down. Windows has no supported way for us to change it, so the user is told how.
+    fn flashing(&self) -> Vec<Item> {
+        if self.known.aside { return vec![] }
+        if !self.known.flashes { return vec![Item::Text("\"Show flashing on taskbar apps\" is off in Windows, so apps that want attention don't bring the hidden taskbar up either.".into())] }
+        vec![
+            Item::Text("If you hide it, do one more thing in Windows. Otherwise the taskbar still comes up while an app wants attention. Open the taskbar page, then Taskbar behaviours, and turn off \"Show flashing on taskbar apps\". Then come back here.".into()),
+            Item::Buttons(vec![("Taskbar page in Windows", Act::TaskbarPage)]),
+        ]
+    }
     fn shortcut(&self) -> Vec<Item> {
         let mut v = vec![Item::Shortcut { label: "Shortcut to open it", now: self.set.launcher.shortcut.clone(), recording: self.recording }];
         if !self.known.problem.is_empty() { v.push(Item::Warning(self.known.problem.clone())) }
@@ -219,11 +228,11 @@ impl Facts<'_> {
             0 => vec![Item::Title("Welcome"), Item::Text("The dock is already on your screen. The top bar slides in when you rest the pointer at the top edge. Try them now if you like.".into()), Item::Text("Five short questions follow. You can skip them, and change everything later in Settings.".into())],
             1 => vec![Item::Title("Choose your look"), Item::Text("You can change it at any time in Settings.".into()), self.look(), self.accent(), self.wallpaper()],
             2 => { let mut v = vec![Item::Title("What would you like to use?")]; v.extend(self.pieces()); v }
-            3 => vec![
+            3 => { let mut v = vec![
                 Item::Title("Hide the Windows taskbar?"),
                 Item::Text(format!("It no longer slides in at the screen edge.{} To see the taskbar, or an app that only has an icon there, use the arrow in the dock, or choose \"Show Windows taskbar\" in the menu of the top bar. Exiting puts it back the way it was.", if self.set.start.enabled { " The Windows key opens our Start instead of Windows' own." } else { "" })),
                 choice("Taskbar", self.set.hide_taskbar, vec![("Yes, hide it", true, Act::Taskbar(true)), ("Keep it visible", false, Act::Taskbar(false))]),
-            ],
+            ]; v.extend(self.flashing()); v }
             4 => { let mut v = vec![Item::Title("Open the launcher with a shortcut"), Item::Text("Choose the box, then press the keys you want.".into())]; v.extend(self.shortcut()); v }
             _ => vec![Item::Title("Start with Windows?"), self.startup(), Item::Text("That's everything. Settings is in the menu at the left of the top bar, and in the dock's own menu.".into())],
         };
@@ -311,6 +320,16 @@ mod tests {
         let f = Facts { set: &s, startup: None, recording: false, known: &known };
         for n in 0..STEPS { let a = acts(&f.step(n)); assert!(a.contains(&Act::Next) && (a.contains(&Act::Skip) || n + 1 == STEPS)) }
         assert!(!s.hide_taskbar && matches!(&f.step(3)[2], Item::Choice { chosen: 1, .. }));
+    }
+    #[test]
+    fn setup_says_how_to_turn_flashing_off_until_it_is() {
+        let s = Settings::default();
+        let step = |flashes, aside| { let known = Known { flashes, aside, ..Known::default() }; Facts { set: &s, startup: None, recording: false, known: &known }.step(3) };
+        let told = |v: &[Item]| v.iter().any(|i| matches!(i, Item::Text(t) if t.contains("Show flashing on taskbar apps")));
+        assert!(told(&step(true, false)) && acts(&step(true, false)).contains(&Act::TaskbarPage));
+        assert!(told(&step(false, false)) && !acts(&step(false, false)).contains(&Act::TaskbarPage), "it is off already");
+        // At another edge Windows can't hide its taskbar.
+        assert!(!told(&step(true, true)));
     }
     #[test]
     fn the_button_for_background_apps_is_offered_only_while_the_taskbar_hides() {
