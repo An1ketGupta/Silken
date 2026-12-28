@@ -49,7 +49,7 @@ Type an address such as `github.com` to open it in your browser.
 The launcher also finds:
 
 - **Open windows**, by their title or app. `Enter` brings the window to the front.
-- **Texts you copied**, if you turned on the clipboard page of the notch. `Enter` copies the text again, so you can paste it. It looks through the beginning of long texts only.
+- **Texts and links you copied**, if you turned on the clipboard page of the notch. `Enter` copies the text again, so you can paste it. It looks through the beginning of long texts only.
 - **Commands.** Type `dark mode`, `lock`, `sleep`, `restart`, `shut down`, `sign out`, `mute`, `pause`, `next track`, `show desktop`, `overview` or `settings`. Restarting, shutting down and signing out ask you first. “Dark mode” changes the bar, the dock and our panels, like the switch in the Control Center. Windows and your other apps keep their own look.
 
 ## Doing something with a file
@@ -87,19 +87,27 @@ The top bar hides while you don't use it, so your apps get the whole screen. Res
 
 ## The notch
 
-The notch comes out of the middle of the top edge when you play something, and goes away when there is nothing to show. Rest the pointer on it, and it opens for your music. While it is hidden, rest the pointer at the middle of the top edge, and it comes out with your name. Click it to open it. For a few seconds it also says when your PC charges, the battery is low, headphones connect or you took a screenshot.
+The notch comes out of the middle of the top edge when you play something, and goes away when there is nothing to show. Rest the pointer on it, and it opens. While it is hidden, rest the pointer at the middle of the top edge, and it comes out with your name. Click it to open it. The buttons below the open notch lead to its pages, and `Ctrl+Tab` goes through them. For a few seconds it also says when your PC charges, the battery is low, headphones connect, you took a screenshot or a download is done.
 
-Click the cover or the title to go to what is playing. In a browser, the right tab opens, too. The cross hides the notch, so it isn’t in the way of a video. Rest the pointer at the middle of the top edge to bring it back. It also comes back when another app plays.
+Home has a little of everything: what is playing, the focus timer, the month and your next tasks. The cup at the top keeps your PC and its screens on until you click it again, exit Silken or the battery is low.
 
-Drop files on it to keep them at hand, and drag them out where you need them. New screenshots show up there by themselves. Your files stay where they are; the notch only remembers where, until you exit Silken. A right-click on a file has more, such as taking it off the list.
+On the music page, click the cover or the title to go to what is playing. In a browser, the right tab opens, too. The cross hides the notch, so it isn’t in the way of a video. Rest the pointer at the middle of the top edge to bring it back. It also comes back when another app plays.
 
-The button with the clipboard keeps the last 50 texts you copied, once you turn it on. From then on the notch also says “Copied” each time you copy something. Click one to copy it again, or type to find it. Pinned texts stay when others go, but everything is gone when you exit Silken or turn it off. Pictures and files aren't kept, and neither is what an app marks as private, as most password managers do.
+Drop files on it to keep them at hand, and drag them out where you need them. New screenshots and downloads show up there by themselves. Your files stay where they are; the notch only remembers where, until you exit Silken. A right-click on a file has more, such as taking it off the list. **Select** lets you choose several, to copy, remove or pack them into a ZIP archive, which is put beside the first one.
 
-The button with the clock has a focus timer and a stopwatch. While one of them runs, the closed notch shows the minutes, and it tells you when the time is up.
+**Clipboard** keeps the last 50 things you copied, once you turn it on: texts, links, colors, files and pictures. From then on the notch also says “Copied” each time you copy something. Click one to copy it again, or type to find it. Pinned ones stay when others go, but everything is gone when you exit Silken or turn it off. It keeps no more than 12 pictures, and nothing that an app marks as private, as most password managers do.
+
+**Timer** has a focus timer, breaks and a stopwatch. Drag the ruler or scroll on it to choose how long. While one of them runs, the closed notch shows the minutes, and it tells you when the time is up.
+
+**Tasks** understands a day and a length at the end, such as “Call Ada tomorrow 30m”. The triangle starts the focus timer for a task and adds the time you worked. The three dots change its day and length, or delete it.
+
+**Notes** saves while you write. Start a line with `#` and a space for a heading, `-` for a list, or `[]` for a box to tick. Tasks and notes are kept in Silken's folder on this PC. Uninstalling Silken deletes them, so copy what you want to keep first.
 
 When an app wants your attention, the notch shows its name for a few seconds. Click it to go to its window. To stop this, turn off “Say when something changes” in Settings, under Notch.
 
-The button with the robot is for Claude Code and Codex. Once you connect one, the notch tells you when it asks for permission or is done after a while, and you can allow or deny from there. Allow counts only this once, and is missing when a command is too long to show whole; go to the agent's window then. If you don't answer, nothing is allowed. A script that uses `claude -p` waits up to ten minutes for your answer instead of being refused at once.
+**Agents** is for Claude Code and Codex. Once you connect one, the notch tells you when it asks for permission or is done after a while, and you can allow or deny from there. Allow counts only this once, and is missing when a command is too long to show whole; go to the agent's window then. If you don't answer, nothing is allowed. A script that uses `claude -p` waits up to ten minutes for your answer instead of being refused at once.
+
+**Usage** on that page shows how much of your plan's session and week is used. Claude Code tells this only to its status line, so you turn it on there. If you have a status line of your own, it stays, and the notch can't show Claude Code's numbers. Codex's show up after it has finished something.
 
 ### Codex is connected, but the notch stays quiet
 
@@ -107,7 +115,7 @@ Codex only runs hooks that you trust. Type `/hooks` in Codex, look at the new on
 
 ### Taking Claude Code or Codex out again
 
-Turn off “Say when Claude Code waits” or “Say when Codex waits” in Settings, under Notch. Uninstalling Silken does the same. If our hooks are still there afterwards, delete the entries with `--agent-hook` from the file `.claude\settings.json` or `.codex\hooks.json` in your user folder.
+Turn off “Say when Claude Code waits” or “Say when Codex waits” in Settings, under Notch. Uninstalling Silken does the same. If our hooks are still there afterwards, delete the entries with `--agent-hook` and `--agent-line` from the file `.claude\settings.json` or `.codex\hooks.json` in your user folder.
 
 ### My screenshot doesn't show up
 

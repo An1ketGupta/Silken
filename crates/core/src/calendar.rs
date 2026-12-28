@@ -1,6 +1,7 @@
 //! Days and months for the calendar.
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Day { pub year: i32, pub month: u32, pub day: u32 }
 
 fn leap(y: i32) -> bool { y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) }
@@ -12,6 +13,19 @@ impl Day {
         let y = if self.month < 3 { self.year - 1 } else { self.year };
         let shift = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4][(self.month as usize - 1) % 12];
         ((y + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400) + shift + self.day as i32) - 1).rem_euclid(7) as u32
+    }
+    /// Whether there is such a day, as a file can say anything.
+    pub fn real(self) -> bool { (1..=9999).contains(&self.year) && (1..=12).contains(&self.month) && (1..=days_in(self.year, self.month)).contains(&self.day) }
+    /// Days since the beginning of the calendar, to count between two of them.
+    pub fn number(self) -> i32 {
+        let y = self.year - 1;
+        365 * y + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400) + (1..self.month).map(|m| days_in(self.year, m) as i32).sum::<i32>() + self.day as i32
+    }
+    /// The day `n` days later.
+    pub fn plus(self, n: u32) -> Day {
+        let mut d = Day { day: self.day + n, ..self };
+        while d.day > days_in(d.year, d.month) { let next = d.month_away(1); d = Day { day: d.day - days_in(d.year, d.month), ..next } }
+        d
     }
     /// The first day of the month `by` months away.
     pub fn month_away(self, by: i32) -> Day {
@@ -58,6 +72,13 @@ mod tests {
             assert_eq!(w.iter().flatten().count() as u32, days_in(2026, m));
         } }
         assert_eq!((days_in(2100, 2), days_in(2028, 2)), (28, 29));
+    }
+    #[test]
+    fn counts_days() {
+        let d = day(2026, 12, 28);
+        assert_eq!((d.plus(0), d.plus(3), d.plus(4), day(2028, 2, 28).plus(2), d.plus(400)), (d, day(2026, 12, 31), day(2027, 1, 1), day(2028, 3, 1), day(2028, 2, 1)));
+        for n in [0, 1, 30, 365, 2000] { let e = d.plus(n); assert!(e.number() - d.number() == n as i32 && e.weekday() == (d.weekday() + n) % 7 && e.real()) }
+        assert!(!day(2026, 2, 29).real() && !day(2026, 13, 1).real() && !day(0, 0, 0).real());
     }
     #[test]
     fn months_cross_the_year() {

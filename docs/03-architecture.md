@@ -64,7 +64,7 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 
 Magnified icons need empty space above the dock, and that space must not swallow clicks meant for other apps. We use two windows: a larger **picture window** that ignores all input, and an invisible **input window** that covers only the dock and the icon under the pointer.
 
-The notch does the same. Its picture window always has the size of the largest page, so nothing has to be resized while the shape springs from one size to another, and its input window has the size of the shape. The bar does it, too. Its picture window reaches across the whole screen, so the notch comes to the front whenever the bar may have. Its input window exists only where a group is, up to the edge of the screen. If the bar hides itself, the strip described next stays part of it, so the pointer that brought the bar also keeps it.
+The notch does the same. Its picture window always has the size of the largest page, so nothing has to be resized while the shape springs from one size to another, and its input window has the size of the shape. Open, it also covers the row of buttons below, and a region leaves out what is beside them, so clicks there go to the window behind. The bar does it, too. Its picture window reaches across the whole screen, so the notch comes to the front whenever the bar may have. Its input window exists only where a group is, up to the edge of the screen. If the bar hides itself, the strip described next stays part of it, so the pointer that brought the bar also keeps it.
 
 While the bar or the notch is hidden, its input window is a strip of 2 px along the edge of the screen. That one feels the pointer, so nothing has to watch where it is. The hidden notch lies over the bar's strip and tells `app` when the pointer is on it, and `app` tells the bar to come.
 
@@ -101,6 +101,8 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 | Wi-Fi and Bluetooth switches | `Windows.Devices.Radios` | Sends change events |
 | Headphones that take over the sound | `IMMNotificationClient` | Also works for headphones with a cable. Windows only says it for the output in use |
 | New screenshots | `FindFirstChangeNotification` on the folder for screenshots | Works for Win+PrtScn, and for the Snipping Tool while it saves by itself, as it does by default. Nothing is read from the clipboard |
+| New downloads | The same, on the folder for downloads | Only files that are complete: browsers write under another name first |
+| Keeping the PC awake | `PowerCreateRequest`, `PowerSetRequest` | Only while the user wants it. Windows ends it with our program |
 | Dragging files in and out | `RegisterDragDrop`, `SHDoDragDrop` | Files only. A picture dragged from a web page often isn't a file |
 | Copied texts | `AddClipboardFormatListener` | Only while the user wants it. A thread of its own reads them, because the app that copied may be slow to answer. Texts with `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore` or a 0 in `CanIncludeInClipboardHistory` aren't read at all. For pictures and files it only asks whether there are any |
 | Focus timer and stopwatch | `GetTickCount64` | Also counts while the PC sleeps, and changing the clock doesn't matter |
@@ -161,6 +163,7 @@ Claude Code starts our program with `--agent-hook`, and Codex with `--agent-hook
 
 - **What is passed on:** the session, the name of its folder, its window, the kind of event, and for a tool its name and what it is asked to do. Prompts, the agent's answers, and the contents of files are dropped before that. The app makes a few words of what a tool did, such as "Ran npm test", and keeps only the last for each session.
 - **The pipe** can only be opened by the same Windows user and not from another PC. The second copy checks that this user made it, so nobody else can answer. There is no network port.
+- **How much of a plan is used:** Claude Code gives it only to its status line, as JSON on its input. Once the user turned that on, Claude Code starts our program with `--agent-line`, which passes the numbers on and prints a short line. For Codex, the second copy looks through the last part of the session file that the hook names, for the numbers only. That file's form isn't documented.
 - **If anything goes wrong,** the second copy prints nothing, and the agent asks as always. That takes about 0.3 seconds with the app not running.
 - **The settings** are in `settings.json` for Claude Code and in `hooks.json` for Codex, which only holds hooks. If ours were the only ones, that file goes away again. Either is only changed when the user connects or disconnects, or when our program has moved. Anything in it that isn't ours stays, in its order. If we can't read it as it should be, we leave it alone. Hooks taken out by hand aren't put back.
 - **Hooks that decide nothing** run in the background, so they don't hold the agent up. Only Codex's `Stop` is waited for, as a run that ends at once would take a hook in the background with it.
@@ -323,7 +326,8 @@ Measured on a PC with 8 GB of memory and integrated graphics, using a release bu
 
 How we meet them:
 
-- React to events. The only regular timer is the clock, once a minute. While the music card is open and something plays, one more moves the time each second. The notch has the same for its music page, and one for its focus timer and stopwatch: it fires when a time that can be seen changes, and otherwise only at the end.
+- React to events. The only regular timer is the clock, once a minute. While the music card is open and something plays, one more moves the time each second. The notch has the same for its music page and its first page, and one for its focus timer and stopwatch: it fires when a time that can be seen changes, and otherwise only at the end.
+- Save tasks and notes 0.7 seconds after the last change and on closing, not with each letter.
 - Decode icons at the size shown, in a cache with a fixed limit.
 - Load Settings and other panels on demand, and free them after closing.
 - Stop all drawing while hidden or behind a fullscreen app. The clock stops while the screens are off, which also covers a locked PC.

@@ -33,7 +33,7 @@ A desktop layer for Windows 11 in native Rust, free and open source under the GP
 | Its tests, against a made-up GitHub; `--demo` shows it with made-up data | `python tools\admin\test_admin.py` |
 | Source lines for a crash report | `tools\read-crash.ps1 <report.txt>` |
 | After changing a dependency: the licence list in the app | `tools\make-licences.ps1` |
-| Memory left behind by closed windows (about a minute, up to three for the control center, shows nothing on screen) | `cargo test --profile fast -p settings leaks -- --ignored --nocapture`, or `-p control-center`, or `-p overview`, or `-p notch` |
+| Memory left behind by closed windows (about a minute, up to three for the control center and the notch, shows nothing on screen) | `cargo test --profile fast -p settings leaks -- --ignored --nocapture`, or `-p control-center`, or `-p overview`, or `-p notch` |
 | Cost of idling and hovering | `tools\stress-dock.ps1` |
 | Memory after opening Settings again and again on screen; takes the focus | `tools\leak-settings.ps1` |
 | What the glass costs in graphics and power | `tools\measure-glass.ps1` |
@@ -42,7 +42,7 @@ A desktop layer for Windows 11 in native Rust, free and open source under the GP
 
 Tests that use hidden windows skip themselves while a copy of the app runs. With `$env:SHELL_COPY = 'test'`, test builds go by another name and run beside it.
 The desktop tests move the real mouse, so run them one at a time and leave the PC alone. **Ask the user first, every time.** They refuse to start during a call or while the PC is in use, and stop if someone moves the mouse. Don't work around that. They use the `fast` build unless `$env:SHELL_PROFILE = 'release'`.
-`--data <dir>` keeps settings elsewhere, and `--split` treats one screen as two monitors with different scaling. `--look contrast,still` pretends Windows uses high contrast and no animations, and `--look solid` that transparency is off. `--timing` logs each step of starting and how long the launcher and overview take. `--only <text>` limits the overview to windows whose title starts with it, so tests never touch the user's windows. `--no-setup` skips the first-run questions. `--crash panic` or `fault` crashes on purpose. `--close` exits and waits, and `--uninstall` also undoes and deletes everything of ours: **without `--data` that means the user's own settings.** `--agent-hook` is what Claude Code starts, and `--agent-hook codex` what Codex does; with `--data`, their settings are only touched if `CLAUDE_CONFIG_DIR` or `CODEX_HOME` says where they are. `--startup` is what Windows starts, and leaves at once unless starting with Windows is on.
+`--data <dir>` keeps settings elsewhere, and `--split` treats one screen as two monitors with different scaling. `--look contrast,still` pretends Windows uses high contrast and no animations, and `--look solid` that transparency is off. `--timing` logs each step of starting and how long the launcher and overview take. `--only <text>` limits the overview to windows whose title starts with it, so tests never touch the user's windows. `--no-setup` skips the first-run questions. `--crash panic` or `fault` crashes on purpose. `--close` exits and waits, and `--uninstall` also undoes and deletes everything of ours: **without `--data` that means the user's own settings.** `--agent-hook` is what Claude Code starts, `--agent-hook codex` what Codex does, and `--agent-line` Claude Code's status line; with `--data`, their settings are only touched if `CLAUDE_CONFIG_DIR` or `CODEX_HOME` says where they are. `--startup` is what Windows starts, and leaves at once unless starting with Windows is on.
 
 ## Rules
 
@@ -53,7 +53,7 @@ The desktop tests move the real mouse, so run them one at a time and leave the P
 - `platform` is the only crate that calls Windows or uses `unsafe`. `core` holds rules that can be unit-tested. `dock`, `bar`, `notch`, `launcher`, `start`, `control-center`, `overview` and `settings` don't depend on each other.
 - Supported Windows APIs only. No code injection, keyboard hooks or forced hiding of the taskbar.
 - Every callback posts an `Event`, and `platform::run` delivers them one at a time. Never do slow work in a handler; use `Worker` or the status thread.
-- React to events; don't poll. The clock's one-minute timer is the only regular one, plus one a second while the music card or the notch is open and something plays, and the notch's own while its focus timer or stopwatch runs: once a minute, or once a second on their page and in the last minute.
+- React to events; don't poll. The clock's one-minute timer is the only regular one, plus one a second while the music card or the notch is open and something plays, and the notch's own while its focus timer or stopwatch runs: once a minute, or once a second on their page, on Home and in the last minute.
 - Always give back what we take from the desktop: reserved space and the taskbar setting, including after a crash. Whatever we change or store outside the program's folder must also be undone in `crates\app\src\leave.rs`, which uninstalling runs.
 - Animations run in the compositor. Don't drive them from timers, and never let one repeat without an end: even unseen, it makes Windows draw all the time.
 - Every control needs a name and role through `Access`, and must work from the keyboard.

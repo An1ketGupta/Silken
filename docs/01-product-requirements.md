@@ -77,12 +77,16 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 |---|---|---|
 | N1 | A notch in the middle of the top edge that shows what is playing, opens for the track, and is hidden while it has nothing to show. The pointer at the top edge then brings it out with the user's first name | Should |
 | N2 | Say for a moment when the PC charges, the battery is low, or headphones connect | Should |
-| N3 | Take files, say when something was copied, show new screenshots, and hand both out again by dragging or copying | Should |
-| N4 | Clipboard history with search and pins, off until the user turns it on, and a focus timer with a stopwatch | Should |
+| N3 | Take files, say when something was copied, show new screenshots and downloads, hand them out again by dragging or copying, and pack them into an archive | Should |
+| N4 | Clipboard history for texts, links, colors, files and pictures, with search and pins, off until the user turns it on. A focus timer with breaks, and a stopwatch | Should |
 | N5 | Receive files from a phone over Wi-Fi with a QR code. Left out at your request on 26 December 2026 | Could |
 | N6 | Show when Claude Code or Codex waits or is done, and allow or deny what it asks for. Only once the user has connected it, each on its own | Should |
 | N7 | A click on what is playing goes to its window or browser tab. A cross hides the notch while it plays, and the pointer at the top edge brings it back | Should |
 | N8 | Say which app wants attention when it flashes, and go to its window with a click | Should |
+| N9 | A first page with the track, the timer, the month and the next tasks, and buttons for all pages below the open notch | Should |
+| N10 | Tasks with a day and a length, which the focus timer can work on, and notes with headings and checklists. Both stay on this PC | Should |
+| N11 | Show how much of the plan of Claude Code and Codex is used, as far as they tell | Could |
+| N12 | Keep the PC awake as long as the user wants | Could |
 
 ### Launcher
 

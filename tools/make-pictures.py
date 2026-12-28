@@ -1,5 +1,5 @@
 """Puts the drawn panels on our wallpaper for the README: docs/pictures/panels-light.png and panels-dark.png.
-First: cargo test -p bar -p notch -p control-center -p dock -p start -p ui pictures -- --ignored
+First: cargo test -p bar -p notch -p control-center -p dock -p start -p settings -p ui pictures -- --ignored
 The panels show made-up data. Needs Python with Pillow."""
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
@@ -40,10 +40,13 @@ def drawn(name): return Image.open(root / f"target/pictures/{name}").convert("RG
 
 ImageOps.fit(Image.open(root / "docs/pictures/desktop.jpg").convert("RGB"), size, Image.LANCZOS).save(out / "1-desktop.png")
 page = wall("light")
-for i, name in enumerate(("music", "files", "clips", "timer", "agents", "agents-asks")):
+for i, name in enumerate(("home", "music", "files", "clips", "tasks", "agents-asks")):
     # Without the desktop around it, which the pictures have for its corners.
-    card = drawn(f"Notch-{name}-dark.bmp").crop((60, 0, 954, 312)).resize((830, 290), Image.LANCZOS)
-    put(page, card, 105 + i % 2 * 880, 55 + i // 2 * 340, 40)
+    card = drawn(f"Notch-{name}-dark.bmp").crop((60, 0, 954, 486)).resize((570, 310), Image.LANCZOS)
+    rail = drawn(f"Notch-{name}-dark.bmp").crop((249, 498, 765, 552)).resize((329, 34), Image.LANCZOS)
+    x, y = 65 + i % 3 * 610, 130 + i // 3 * 430
+    put(page, card, x, y, 26)
+    put(page, rail, x + 121, y + 318, 17)
 page.save(out / "2-notch.png")
 for n, look in (3, "dark"), (6, "light"):
     page, x = wall(look), 150

@@ -239,5 +239,15 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-28 | The notch shows the whole picture of a video, 192 px wide, instead of a square from its middle | You found it blurry. Edge gives Windows only 150 x 83 pixels, and the square used 83 of them, enlarged 2.2 times. Whole, it is enlarged 1.6 times at 125% scaling, and nothing is cut off. A larger picture would have to come from the internet, and the app sends nothing by itself | Proposed |
 | 2026-12-28 | Pictures are resized once, when they are drawn, with a sharper filter (Catmull-Rom) | A small cover was first enlarged and then made smaller again, which blurred it twice | Proposed |
 | 2026-12-28 | The first Store submission waits for "Publish now" after Microsoft has checked it | The check can run while you test, and it goes live within minutes of your word | Proposed |
+| 2026-12-28 | The notch gets a first page, buttons for the pages below it, 324 px of height and one kind of tile | You like the look of Yado Notch better and asked for these changes. We took ideas from it, and no code or artwork | Agreed, look waiting for approval |
+| 2026-12-28 | The dark notch is close to black. It still follows light and dark, and hides while it has nothing to show | It should seem to belong to the edge of the screen. You asked for the other two before | Proposed |
+| 2026-12-28 | A ruler sets the focus timer, instead of buttons for 5, 15, 25 and 50 minutes | You asked for it. It also works with the wheel and the arrow keys | Agreed |
+| 2026-12-28 | The clipboard page keeps links, colors, files and pictures, too. Still off at first and only in memory | You asked for it. Pictures are limited to 12 and 40 MB, and of files only the paths are kept | Agreed, limits proposed |
+| 2026-12-28 | Tasks and notes are saved, in two files beside the settings, and uninstalling deletes them | Unlike what is copied, the user wrote them to keep them. Uninstalling promises to leave nothing behind | Proposed |
+| 2026-12-28 | How much of Claude Code's plan is used comes from a status line, and only if the user turns it on. One of their own stays | It is the documented way to get it without signing in or asking a server | Agreed, the switch is proposed |
+| 2026-12-28 | How much of Codex's plan is used comes from its session file | Its hooks don't tell. The form of the file isn't documented, so it may stop working; then nothing is shown | Proposed |
+| 2026-12-28 | New downloads show up among the files | You asked for it. A switch in Settings turns it off | Agreed |
+| 2026-12-28 | Files can be packed into a ZIP archive, always a new one beside the first file | You asked for it. It is written by our own code, so no new library. Making PDFs and converting pictures stay out | Agreed |
+| 2026-12-28 | A button keeps the PC and its screens on. A low battery ends it | You asked for it. Without an end it could empty a laptop | Agreed, the end is proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

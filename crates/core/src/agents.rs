@@ -6,6 +6,8 @@ use serde_json::{Map, Value, json};
 
 /// Our program, started with this, passes on what a hook says.
 pub const FLAG: &str = "--agent-hook";
+/// The same for what Claude Code gives to a status line.
+pub const LINE: &str = "--agent-line";
 /// A turn that took this long is worth a word when it ends, in milliseconds.
 const LONG: i64 = 20_000;
 /// Sessions that said nothing for this long are forgotten, as nobody may have told us that they ended.
@@ -46,7 +48,7 @@ pub struct Ask {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum What { /** It waits for an answer. */ Ask(Ask), /** It did this, so it no longer waits for it. */ Did(Ask), /** The user sent something, so it works. */ Began, /** It is done and waits for the user. */ Done, /** It needs the user, in its own window. */ Needs, Ended }
+pub enum What { /** It waits for an answer. */ Ask(Ask), /** It did this, so it no longer waits for it. */ Did(Ask), /** The user sent something, so it works. */ Began, /** It is done and waits for the user. */ Done, /** It needs the user, in its own window. */ Needs, Ended, /** How much of its plan is used. */ Used(Limits) }
 
 /// All that our program passes on. Prompts, answers and the contents of files are left out of it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,7 +59,7 @@ impl Said {
 }
 /// Never tells what it is about, so that it can't get into a log.
 impl std::fmt::Debug for Said {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str(match self.what { What::Ask(_) => "Ask", What::Did(_) => "Did", What::Began => "Began", What::Done => "Done", What::Needs => "Needs", What::Ended => "Ended" }) }
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str(match self.what { What::Ask(_) => "Ask", What::Did(_) => "Did", What::Began => "Began", What::Done => "Done", What::Needs => "Needs", What::Ended => "Ended", What::Used(_) => "Used" }) }
 }
 
 /// Reads what a hook got. None if it is of no use here.
@@ -77,6 +79,49 @@ pub fn read(agent: Agent, text: &str) -> Option<Said> {
     if session.is_empty() { return None }
     let folder = of("cwd").trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or_default();
     Some(Said { agent, session: session.into(), project: if folder.is_empty() { agent.name().into() } else { visible(folder).0 }, window: 0, what })
+}
+
+/// A limit of a plan: how much of it is used, in percent, and when it starts afresh, in seconds since 1970.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Limit { pub used: u8, pub until: i64 }
+/// Those of the last hours and of the week. A plan may have only one of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Limits { pub session: Option<Limit>, pub week: Option<Limit> }
+impl Limits {
+    pub fn any(&self) -> bool { self.session.is_some() || self.week.is_some() }
+    /// Without those that have started afresh meanwhile, as nobody knows how much of them is used.
+    pub fn at(self, now: i64) -> Self { let still = |l: Option<Limit>| l.filter(|l| l.until > now); Self { session: still(self.session), week: still(self.week) } }
+}
+fn limit(v: &Value, used: &str, until: &str) -> Option<Limit> {
+    let n = v.get(used)?.as_f64().filter(|n| n.is_finite())?;
+    Some(Limit { used: n.round().clamp(0., 100.) as u8, until: v.get(until)?.as_f64()? as i64 })
+}
+/// Reads what Claude Code gives to a status line: https://code.claude.com/docs/en/statusline
+/// Returns what to pass on, if there is anything, and the line itself.
+pub fn line(text: &str) -> (Option<Said>, String) {
+    let v: Value = serde_json::from_str(text).unwrap_or_default();
+    let of = |k: &str| v["rate_limits"].get(k).and_then(|w| limit(w, "used_percentage", "resets_at"));
+    let l = Limits { session: of("five_hour"), week: of("seven_day") };
+    let shown = [v["model"]["display_name"].as_str().map(|m| visible(m).0.replace('\n', " ")), l.session.map(|s| format!("session {}%", s.used)), l.week.map(|w| format!("week {}%", w.used))];
+    (l.any().then(|| Said { agent: Agent::Claude, session: String::new(), project: String::new(), window: 0, what: What::Used(l) }), shown.into_iter().flatten().collect::<Vec<_>>().join(" · "))
+}
+/// Where Codex writes down its session, as it tells its hooks.
+pub fn transcript(text: &str) -> Option<String> { serde_json::from_str::<Value>(text).ok()?.get("transcript_path")?.as_str().map(str::to_string) }
+/// The limits that Codex noted last, near the end of such a file. Nothing else in it is looked at. The format isn't
+/// documented and may change, and then there are none. `now` is in seconds since 1970.
+pub fn noted(end: &str, now: i64) -> Option<Limits> {
+    end.lines().rev().filter(|l| l.contains("\"rate_limits\"")).find_map(|l| {
+        let v: Value = serde_json::from_str(l).ok()?;
+        let all = v.get("payload")?.get("rate_limits")?;
+        let mut out = Limits::default();
+        for w in ["primary", "secondary"].iter().filter_map(|k| all.get(k)) {
+            // Older ones say how long it takes instead of when.
+            let Some(l) = limit(w, "used_percent", "resets_at").or_else(|| limit(w, "used_percent", "resets_in_seconds").map(|l| Limit { until: now + l.until, ..l })) else { continue };
+            // Some plans only have one for the week, which then comes first.
+            if w.get("window_minutes").and_then(Value::as_i64).is_some_and(|m| m > 24 * 60) { out.week = Some(l) } else { out.session = Some(l) }
+        }
+        out.any().then_some(out)
+    })
 }
 
 /// Characters that nobody sees or that change the order of others could hide what a command does. They show as a sign.
@@ -161,11 +206,11 @@ pub fn answer(allow: bool) -> String {
 
 /// Whether an agent tells us anything.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Link { /** The user doesn't want it, or not yet. */ #[default] Off, On, /** It was never used on this PC. */ Missing, /** Its settings can't be read or changed. */ Failed }
+pub enum Link { /** The user doesn't want it, or not yet. */ #[default] Off, On, /** It was never used on this PC. */ Missing, /** Its settings can't be read or changed. */ Failed, /** There is a status line already, which is the user's own. */ Taken }
 
 /// How things stand with each of them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Links { pub claude: Link, pub codex: Link }
+pub struct Links { pub claude: Link, pub codex: Link, /** The status line that tells how much of Claude's plan is used. */ pub line: Link }
 impl Links {
     pub fn of(&self, a: Agent) -> Link { match a { Agent::Claude => self.claude, Agent::Codex => self.codex } }
     pub fn set(&mut self, a: Agent, l: Link) { match a { Agent::Claude => self.claude = l, Agent::Codex => self.codex = l } }
@@ -182,9 +227,14 @@ pub struct Session { id: String, pub agent: Agent, pub project: String, /** What
 #[derive(Clone, PartialEq, Eq)]
 pub struct Waiting { pub id: u64, session: String, pub agent: Agent, pub project: String, pub window: isize, pub ask: Ask }
 
-/// All sessions that said something, and what they wait for.
+/// Something an agent wanted to be noticed for: that it waited, or else that it was done after a long turn.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Alert { pub agent: Agent, pub project: String, pub waited: bool, /** What for, such as "Run a command?". */ pub what: String, /** In milliseconds since 1970. */ pub at: i64, pub window: isize }
+const ALERTS: usize = 30;
+
+/// All sessions that said something, what they wait for, and what they were noticed for before.
 #[derive(Default)]
-pub struct Agents { sessions: Vec<Session>, waiting: Vec<Waiting> }
+pub struct Agents { sessions: Vec<Session>, waiting: Vec<Waiting>, alerts: Vec<Alert>, limits: [Limits; 2] }
 
 impl Agents {
     /// The one that spoke last comes first.
@@ -192,8 +242,26 @@ impl Agents {
     /// The one that has waited longest comes first, so a new one never takes the place of what the user is about to answer.
     pub fn waiting(&self) -> &[Waiting] { &self.waiting }
 
+    /// The latest first.
+    pub fn alerts(&self) -> &[Alert] { &self.alerts }
+    pub fn forget_alerts(&mut self) { self.alerts.clear() }
+    /// How much of a plan is used, as far as it is known.
+    pub fn limits(&self, a: Agent, now: i64) -> Limits { self.limits[a as usize].at(now / 1000) }
+    /// Those that are at work or wait.
+    pub fn busy(&self) -> usize { self.sessions.iter().filter(|s| s.state != State::Done).count() }
+
     /// `id` is the connection, on which an answer goes back. Returns the project whose long turn is done.
     pub fn hear(&mut self, id: u64, s: Said, now: i64) -> Option<String> {
+        if let What::Used(l) = s.what { self.limits[s.agent as usize] = l; return None }
+        let alert = |waited, what: &str| Alert { agent: s.agent, project: s.project.clone(), waited, what: what.into(), at: now, window: s.window };
+        match &s.what {
+            What::Ask(a) => self.alerts.insert(0, alert(true, &a.title)),
+            // It says so again after a while, and right after it has asked.
+            What::Needs if !self.sessions.iter().any(|x| x.id == s.session && x.state == State::Needs) && !self.waiting.iter().any(|w| w.session == s.session) => self.alerts.insert(0, alert(true, "")),
+            What::Done if self.sessions.iter().any(|x| x.id == s.session && x.state != State::Done && now - x.since >= LONG) => self.alerts.insert(0, alert(false, "")),
+            _ => {}
+        }
+        self.alerts.truncate(ALERTS);
         self.sessions.retain(|x| now - x.since < OLD);
         let at = self.sessions.iter().position(|x| x.id == s.session);
         if let What::Did(did) = &s.what {
@@ -208,7 +276,7 @@ impl Agents {
         let was = at.map(|i| self.sessions.remove(i));
         let window = if s.window != 0 { s.window } else { was.as_ref().map_or(0, |w| w.window) };
         let state = match s.what {
-            What::Did(_) => return None,
+            What::Did(_) | What::Used(_) => return None,
             What::Ended => { self.waiting.retain(|w| w.session != s.session); return None }
             What::Ask(ask) => {
                 self.waiting.push(Waiting { id, session: s.session.clone(), agent: s.agent, project: s.project.clone(), window, ask });
@@ -238,7 +306,7 @@ impl Agents {
         true
     }
     /// Forgets those of agents that aren't heard any more.
-    pub fn only(&mut self, heard: impl Fn(Agent) -> bool) { self.sessions.retain(|s| heard(s.agent)); self.waiting.retain(|w| heard(w.agent)) }
+    pub fn only(&mut self, heard: impl Fn(Agent) -> bool) { self.sessions.retain(|s| heard(s.agent)); self.waiting.retain(|w| heard(w.agent)); self.alerts.retain(|a| heard(a.agent)); for a in Agent::ALL { if !heard(a) { self.limits[a as usize] = Limits::default() } } }
     /// Forgets sessions whose window is gone, as they may not have said that they ended.
     pub fn tidy(&mut self, there: impl Fn(isize) -> bool) { let w = &self.waiting; self.sessions.retain(|s| s.window == 0 || there(s.window) || w.iter().any(|w| w.session == s.id)) }
     /// The user answered it here, so the session goes on.
@@ -319,9 +387,71 @@ pub fn connect(a: Agent, settings: &str, on: Option<&str>) -> Option<String> {
     serde_json::to_string_pretty(&v).ok().map(|s| s + "\n")
 }
 
+/// What Claude Code runs for its status line. It hands this to Git Bash or, without that, to PowerShell, so it has to mean the
+/// same in both. None if the path has something in it that one of them would read as more than a letter.
+fn line_command(exe: &str) -> Option<String> { (!exe.contains(['"', '$', '`'])).then(|| format!("powershell -NoProfile -Command \"& '{}' {LINE} | Write-Output\"", exe.replace('\\', "/").replace('\'', "''"))) }
+/// Whether a status line is there, and whether it is ours.
+pub fn has_line(settings: &str) -> Option<bool> { let v: Value = serde_json::from_str(settings).unwrap_or_default(); v.get("statusLine").filter(|l| !l.is_null()).map(|l| l["command"].as_str().is_some_and(|c| c.contains(LINE))) }
+/// Puts our status line into Claude Code's settings, or takes it out. One that the user has stays, and so does everything else.
+/// None if that isn't possible.
+pub fn set_line(settings: &str, on: Option<&str>) -> Option<String> {
+    let ours = has_line(settings);
+    if ours == Some(false) { return if on.is_some() { None } else { Some(settings.into()) } }
+    if ours.is_none() && on.is_none() { return Some(settings.into()) }
+    let mut v: Value = if settings.trim().is_empty() { json!({}) } else { serde_json::from_str(settings).ok()? };
+    let all = v.as_object_mut()?;
+    match on { Some(exe) => { all.insert("statusLine".into(), json!({ "type": "command", "command": line_command(exe)? })); } None => { all.shift_remove("statusLine"); } }
+    let text = serde_json::to_string_pretty(&v).ok()? + "\n";
+    if text == settings { Some(settings.into()) } else { Some(text) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reads_what_a_status_line_gets() {
+        let (said, shown) = line(r#"{"model":{"display_name":"Opus"},"rate_limits":{"five_hour":{"used_percentage":23.5,"resets_at":1738425600},"seven_day":{"used_percentage":41.2,"resets_at":1738857600}}}"#);
+        assert_eq!(shown, "Opus · session 24% · week 41%");
+        assert!(said.is_some_and(|s| s.what == What::Used(Limits { session: Some(Limit { used: 24, until: 1738425600 }), week: Some(Limit { used: 41, until: 1738857600 }) }) && Said::unpack(&s.pack()) == Some(s.clone())));
+        // Without a plan, or before the first answer.
+        assert!(line(r#"{"model":{"display_name":"Opus"}}"#).0.is_none() && line("rubbish") == (None, String::new()));
+    }
+    #[test]
+    fn finds_what_codex_noted_last() {
+        let row = |s: u32, w: &str| format!(r#"{{"type":"event_msg","payload":{{"type":"token_count","rate_limits":{{"primary":{{"used_percent":{s}.4,"window_minutes":300,"resets_at":900}},"secondary":{w}}}}}}}"#);
+        let end = [r#"used_percent":9}"#.to_string(), row(5, "null"), row(12, r#"{"used_percent":30,"window_minutes":10080,"resets_in_seconds":50}"#), r#"{"payload":{"text":"\"rate_limits\""}}"#.into(), "{ half".into()].join("\n");
+        assert_eq!(noted(&end, 100), Some(Limits { session: Some(Limit { used: 12, until: 900 }), week: Some(Limit { used: 30, until: 150 }) }));
+        assert_eq!(noted("", 0), None);
+        let l = noted(&end, 100).unwrap();
+        assert!(l.at(200).week.is_none() && l.at(200).session.is_some() && !l.at(900).any());
+        assert_eq!(transcript(r#"{"transcript_path":"C:\\a.jsonl"}"#).as_deref(), Some(r"C:\a.jsonl"));
+    }
+    #[test]
+    fn a_status_line_of_the_user_stays() {
+        let mine = r#"{ "statusLine": { "type": "command", "command": "mine.sh" } }"#;
+        assert_eq!((has_line(mine), set_line(mine, Some("a.exe")), set_line(mine, None).as_deref()), (Some(false), None, Some(mine)));
+        let before = "{\n  \"model\": \"opus\"\n}\n";
+        let with = set_line(before, Some(r"C:\Program Files\it's\a.exe")).unwrap();
+        assert!(has_line(&with) == Some(true) && with.contains("& 'C:/Program Files/it''s/a.exe' --agent-line | Write-Output"));
+        assert_eq!(set_line(&with, Some(r"C:\Program Files\it's\a.exe")).as_deref(), Some(&with[..]));
+        assert_eq!(set_line(&with, None).as_deref(), Some(before));
+        assert!(set_line("{ broken", Some("a.exe")).is_none() && set_line("", Some("a$b.exe")).is_none());
+    }
+    #[test]
+    fn remembers_what_it_was_noticed_for() {
+        let mut a = Agents::default();
+        a.hear(1, said("s", What::Began), 0);
+        a.hear(2, Said { what: What::Ask(asked("Bash", json!({ "command": "ls" }))), ..said("s", What::Began) }, 10);
+        a.hear(3, said("s", What::Needs), 11);
+        a.hear(4, said("s", What::Done), LONG + 20);
+        a.hear(5, said("s", What::Done), LONG + 30);
+        assert_eq!(a.alerts().iter().map(|x| (x.waited, x.what.as_str(), x.at)).collect::<Vec<_>>(), [(false, "", LONG + 20), (true, "Run a command?", 10)]);
+        assert_eq!(a.busy(), 0);
+        a.hear(6, said("", What::Used(Limits { session: Some(Limit { used: 5, until: 100 }), week: None })), 0);
+        assert!(a.sessions().len() == 1 && a.limits(Agent::Claude, 99_000).any() && !a.limits(Agent::Claude, 100_000).any());
+        a.only(|_| false);
+        assert!(a.alerts().is_empty() && !a.limits(Agent::Claude, 0).any());
+    }
     fn asked(tool: &str, input: Value) -> Ask {
         match read(Agent::Claude, &json!({ "session_id": "s", "cwd": r"C:\work\garden", "hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": input }).to_string()).unwrap().what { What::Ask(a) => a, _ => panic!() }
     }

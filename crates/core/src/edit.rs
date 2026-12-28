@@ -1,9 +1,11 @@
 //! A single line of editable text. Positions are byte offsets that always sit between characters.
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Line { text: String, cursor: usize, anchor: usize }
+pub struct Line { text: String, cursor: usize, anchor: usize, /** A paragraph of a note. */ long: bool }
 
 const LONGEST: usize = 200;
+/// A paragraph may be longer than what is typed into a field.
+const PARAGRAPH: usize = 4000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Go { Left, Right, WordLeft, WordRight, Start, End }
@@ -13,6 +15,8 @@ fn joins(c: char) -> bool { matches!(c as u32, 0x300..=0x36F | 0x200D | 0xFE00..
 
 impl Line {
     pub fn new(s: &str) -> Self { let mut l = Self::default(); l.insert(s); l }
+    /// A paragraph, with the cursor at its beginning.
+    pub fn paragraph(s: &str) -> Self { let mut l = Self { long: true, ..Self::default() }; l.insert(s); l.go(Go::Start, false); l }
     pub fn text(&self) -> &str { &self.text }
     pub fn is_empty(&self) -> bool { self.text.is_empty() }
     pub fn cursor(&self) -> usize { self.cursor }
@@ -63,7 +67,7 @@ impl Line {
     /// Replaces the selection. Line breaks become spaces and other control characters are dropped.
     pub fn insert(&mut self, s: &str) {
         let (a, b) = self.selection();
-        let room = LONGEST.saturating_sub(self.text.chars().count() - self.text[a..b].chars().count());
+        let room = if self.long { PARAGRAPH } else { LONGEST }.saturating_sub(self.text.chars().count() - self.text[a..b].chars().count());
         let s: String = s.chars().map(|c| if matches!(c, '\n' | '\t') { ' ' } else { c }).filter(|c| !c.is_control()).take(room).collect();
         self.text.replace_range(a..b, &s);
         (self.cursor, self.anchor) = (a + s.len(), a + s.len());
@@ -76,7 +80,7 @@ impl Line {
         (self.cursor, self.anchor) = (a, a);
         a != b
     }
-    pub fn clear(&mut self) { *self = Self::default() }
+    pub fn clear(&mut self) { *self = Self { long: self.long, ..Self::default() } }
 }
 
 #[cfg(test)]

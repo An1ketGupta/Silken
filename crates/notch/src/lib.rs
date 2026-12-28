@@ -1,15 +1,14 @@
 //! The notch: a shape in the middle of the top edge, in the look of the other pieces. With nothing going on it is hidden.
 //! It shows what is playing and a time that runs, and says for a moment when the battery or the headphones change. It
-//! opens under the pointer for the card with the track.
-//! Another page keeps files at hand: they are dropped on it, and dragged out where they are needed. A third one keeps
-//! the texts that were copied, if the user wants that, one has a focus timer and a stopwatch, and the last shows what
-//! Claude Code and Codex wait for, once the user has connected them.
+//! opens under the pointer for its pages, and the buttons for those float below it: a first one with a little of
+//! everything, the card with the track, files at hand, what was copied if the user wants that, a focus timer and a
+//! stopwatch, tasks, notes, and what Claude Code and Codex wait for once the user has connected them.
 #![forbid(unsafe_code)]
 mod content;
 mod draw;
 mod shape;
 
-use content::{CLIPS, Clocks, Copied, FIELD_TEXT, FIT_MORE, Helpers, Item, Look, MOST, Page, Part, THUMB, Thumb, Thumbs, Waiting};
+use content::{Clocks, Closed, Copied, FIELD, Heights, Helpers, Home, Item, List, Look, MINUTE, MOST, Pack, Page, Part, SHEET, THUMB, Thumb, Thumbs, View, Waiting, Written, rows};
 use platform::agents;
 use platform::access::{Access, Control, Role};
 use platform::clipboard::{self, Copies};
@@ -21,21 +20,25 @@ use platform::shell::{AppBar, Monitor};
 use platform::shots::Shots;
 use platform::status::{Media, Status, Watch};
 use platform::window::{Keys, Kind, Surface, cancel_timer, timer};
-use platform::worker::{Job, Worker};
+use platform::system::Awake;
+use platform::worker::{Job, Saved, Worker};
 use platform::{Event, Interface, Key, Rect, Result, Value, WinId, apps, system};
 use shape::{CLOSED_ROUND, EAR, Form, Shape};
 use shell_core::agents::{Agent, Agents, Link, Links, What};
 use shell_core::attention::Waiting as Flashing;
 use shell_core::apps::Handle;
-use shell_core::clips::Clips;
+use shell_core::calendar::Day;
+use shell_core::clips::{Clip, Clips, Copy as Taken, Kind as ClipKind, What as ClipWhat};
 use shell_core::edit::Line;
+use shell_core::note::{self, Kind as RowKind, Notes, Pad};
 use shell_core::notch::{CLOSE_AFTER, COME_AFTER, LINGER, Mind, News, OPEN_HIDDEN, OPEN_NAMED, first_name, power};
 use shell_core::panel::{step, value_at};
 use shell_core::pointer::Pointer;
 use shell_core::settings::Notch as Set;
-use shell_core::shelf::{Shelf, window};
-use shell_core::timer::{Times, Watched};
-use std::{rc::Rc, sync::Arc};
+use shell_core::shelf::{Came, Shelf};
+use shell_core::task::Tasks;
+use shell_core::timer::{MOST as LONGEST, Times, Watched};
+use std::{collections::BTreeSet, path::Path, rc::Rc, sync::Arc};
 use ui::menu::From;
 use ui::motion::{fade, fade_later, settle, v2, v3};
 use ui::{Menu, Outcome, Row, Theme, glass::ROOM, paint, player};
@@ -57,6 +60,8 @@ const TIMER_READY: usize = 86;
 const TIMER_BACK: usize = 87;
 /// The pointer has rested at the edge where the notch is hidden, or left it a moment ago.
 const TIMER_CALL: usize = 88;
+/// What was written is saved, a moment after the last letter.
+const TIMER_SAVE: usize = 89;
 /// Between two videos nothing plays for a moment, in milliseconds.
 const PAUSE: u32 = 5000;
 /// A click this soon after a request came into sight was meant for something else, in milliseconds.
@@ -70,22 +75,29 @@ const FEELER: i32 = 2;
 const SWING: f32 = 24.;
 /// How much one key press moves the track, in percent.
 const STEP: i32 = 2;
+/// How far one step of the wheel moves a note.
+const SCROLL: f32 = 42.;
 /// The pointer has to go this far before a press becomes a drag.
 const FAR: f32 = 6.;
 
 /// Something only the app can do.
-pub enum Request { /** Keep what is copied from now on. */ KeepCopies, /** Connect one that writes code. */ Connect(Agent), /** Apps' volume and the speakers: whether the keyboard asked, and the app that gets it back. */ Sound(bool, Handle) }
+pub enum Request { /** Keep what is copied from now on. */ KeepCopies, /** Connect one that writes code. */ Connect(Agent), /** Let Claude Code tell how much of the plan is used. */ ShowLimits, /** Apps' volume and the speakers: whether the keyboard asked, and the app that gets it back. */ Sound(bool, Handle) }
 
 /// What the notch is showing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Shown { /** Nothing is going on, so nothing can be seen. */ Away, /** The same while the pointer is at the top edge: only the user's name. */ Named, Closed, News, Music, Files, Clips, Timer, Agents }
+enum Shown { /** Nothing is going on, so nothing can be seen. */ Away, /** The same while the pointer is at the top edge: only the user's name. */ Named, Closed, News, Home, Music, Files, Clips, Timer, Tasks, Notes, Agents }
+const LAYERS: usize = Shown::Agents as usize + 1;
 /// The pages, from left to right.
-const PAGES: [(Shown, Part); 5] = [(Shown::Music, Part::Music), (Shown::Files, Part::Files), (Shown::Clips, Part::Clips), (Shown::Timer, Part::Timer), (Shown::Agents, Part::Agents)];
+const PAGES: [(Shown, Part); 8] = [(Shown::Home, Part::Home), (Shown::Music, Part::Music), (Shown::Files, Part::Files), (Shown::Clips, Part::Clips), (Shown::Timer, Part::Timer), (Shown::Tasks, Part::Tasks), (Shown::Notes, Part::Notes), (Shown::Agents, Part::Agents)];
 impl Shown { fn open(self) -> bool { !matches!(self, Shown::Away | Shown::Named | Shown::Closed | Shown::News) } }
 
-/// What the menu of a file or of a copied text does.
+/// What the menu of a file, of something copied or of a task does.
 #[derive(Clone, Copy)]
-enum Act { Open, Folder, Copy, Remove, CopyText, Pin, Forget }
+enum Act { Open, Folder, Copy, Zip, Remove, Pin, /** So many days from now, or no day. */ Due(Option<u32>), /** In minutes, or 0 for no plan. */ Plan(u32) }
+/// What a menu belongs to.
+enum Of { File(String), Clip(Clip), Task(u32) }
+/// A length that is being dragged: where that began, how long it was, and whether the pointer has moved.
+struct Ruling { x: i32, from: i64, moved: bool }
 
 /// One page on the shape. All pages are there all the time, and only one can be seen.
 struct Layer { root: ContainerVisual, /** The highlight, on top of the rest. */ glow: SpriteVisual, items: Vec<Item>, pictures: Vec<SpriteVisual>, wide: f32, high: f32 }
@@ -103,8 +115,13 @@ struct Stage {
     input: Surface,
     monitor: Monitor,
     shape: Shape,
-    layers: [Layer; 9],
+    layers: Vec<Layer>,
+    /// The buttons for the pages, and everything that can be pressed now: that of the page, then these.
+    rail: Layer,
+    all: Vec<Item>,
     shown: Option<Shown>,
+    /// Where the input window exists, as far as it has been limited.
+    region: Vec<Rect>,
     /// Where the page begins inside the input window, in pixels.
     at: (f32, f32),
     hidden: bool,
@@ -116,7 +133,9 @@ pub struct Notch {
     finder: Finder,
     watch: Watch,
     control: WinId,
+    /// The notch has darker colours than the other pieces. Its menus don't.
     theme: Theme,
+    plain: Theme,
     set: Set,
     /// There is a bar behind it.
     bar: bool,
@@ -150,28 +169,53 @@ pub struct Notch {
     thumbs: Thumbs,
     /// The page that is open, or was open last.
     tab: Shown,
-    /// The first file that is shown.
-    first_file: usize,
+    /// The first of its files, texts, tasks, notes or alerts that is shown.
+    first: usize,
     /// Files are being dragged over the notch.
     over: bool,
     /// What was pressed that can be dragged away, and where.
     grab: Option<(Vec<String>, i32, i32)>,
     /// Files from here are being dragged.
     carrying: bool,
-    /// The text that was copied, and which of it fits what is typed.
+    /// The files that are chosen, while some can be, and whether an archive is being made.
+    picked: Option<BTreeSet<String>>,
+    pack: Pack,
+    /// What was copied, and which of it fits what is typed and chosen.
     /// Lent to the launcher while that is open.
     clips: Rc<Clips>,
     found: Vec<usize>,
-    /// The first text that is shown.
-    first_clip: usize,
+    only: u8,
     line: Line,
-    /// The field has the keyboard, wherever the pointer is.
-    typing: bool,
+    /// The field or the row of a note that has the keyboard, wherever the pointer is.
+    typing: Option<Part>,
     /// The pointer is choosing a part of the line.
     selecting: bool,
     times: Times,
-    /// The menu, and the file or text it belongs to.
-    menu: Option<(Menu<Act>, String)>,
+    ruling: Option<Ruling>,
+    /// What to do, and the task that the focus timer is for.
+    tasks: Tasks,
+    task_line: Line,
+    on: Option<u32>,
+    /// The first day of the month that the calendar shows, the day a week starts on and the names of the days.
+    month: Day,
+    week: (u32, [String; 7]),
+    /// Notes, which of them is open, how it is now and how far it is moved up.
+    notes: Notes,
+    note_line: Line,
+    open: Option<u32>,
+    pad: Pad,
+    skip: f32,
+    heights: Heights,
+    /// Deleting the note was pressed once.
+    sure: bool,
+    /// Where both are kept, and whether they have changed since.
+    files: [Saved; 2],
+    changed: [bool; 2],
+    awake: Option<Awake>,
+    /// Where the pointer is on the page.
+    over_at: [f32; 2],
+    /// The menu, and what it belongs to.
+    menu: Option<(Menu<Act>, Of)>,
     /// The open windows and the names of their apps, which of them flashed, and the one that the news is about.
     windows: Vec<(Handle, String)>,
     flashing: Flashing,
@@ -179,12 +223,14 @@ pub struct Notch {
     /// What Claude Code and Codex do, and where their requests come in and are answered.
     agents: Agents,
     links: Links,
+    view: View,
     /// Codex was connected a moment ago and hasn't said anything.
     fresh: bool,
     ears: Option<agents::Agents>,
     /// The request that is in sight, and since when.
     seen: Option<(u64, i64)>,
     _shots: Option<Shots>,
+    _downloads: Option<Shots>,
     _copies: Option<Copies>,
     /// The app that gets the keyboard back.
     back: Handle,
@@ -196,13 +242,17 @@ pub struct Notch {
 pub struct Looks { pub theme: Theme, pub set: Set, /** There is a bar behind it. */ pub bar: bool, /** How things stand with Claude Code and Codex. */ pub links: Links, pub monitor: Monitor }
 
 impl Notch {
-    pub fn new(g: Rc<Gfx>, worker: Worker, finder: Finder, watch: Watch, control: WinId, l: Looks) -> Result<Self> {
+    /// `dir` is where tasks and notes are kept.
+    pub fn new(g: Rc<Gfx>, worker: Worker, finder: Finder, watch: Watch, control: WinId, dir: &Path, l: Looks) -> Result<Self> {
         watch.notch(Some(false));
         watch.resend();
         let stage = Stage::new(&g, &l)?;
-        let shots = l.set.shots.then(Shots::watch).flatten();
+        let (shots, downloads) = (l.set.shots.then(Shots::watch).flatten(), l.set.downloads.then(Shots::downloads).flatten());
+        let paths = ["tasks.toml", "notes.toml"].map(|f| dir.join(f));
+        let (tasks, notes) = (shell_core::store::load::<Tasks>(&paths[0]).tidy(), shell_core::store::load::<Notes>(&paths[1]).tidy());
+        let theme = draw::own(&l.theme);
         let copies = l.set.clips.then(Copies::watch).flatten();
-        let mut n = Self { g, worker, finder, watch, control, theme: l.theme, set: l.set, bar: l.bar, room: f32::MAX, status: None, lingers: false, stage, mind: Mind::default(), name: String::new(), called: false, along: false, news: None, quiet: String::new(), lit: None, keyboard: false, pressed: None, pointer: Pointer::default(), drag: false, held: None, shelf: Shelf::default(), thumbs: Thumbs::new(), tab: Shown::Music, first_file: 0, over: false, grab: None, carrying: false, clips: Rc::default(), found: vec![], first_clip: 0, line: Line::default(), typing: false, selecting: false, times: Times::default(), menu: None, windows: vec![], flashing: Flashing::default(), asker: 0, agents: Agents::default(), links: Links::default(), fresh: false, ears: None, seen: None, _shots: shots, _copies: copies, back: 0, out: vec![] };
+        let mut n = Self { g, worker, finder, watch, control, theme, plain: l.theme, set: l.set, bar: l.bar, room: f32::MAX, status: None, lingers: false, stage, mind: Mind::default(), name: String::new(), called: false, along: false, news: None, quiet: String::new(), lit: None, keyboard: false, pressed: None, pointer: Pointer::default(), drag: false, held: None, shelf: Shelf::default(), thumbs: Thumbs::new(), tab: Shown::Home, first: 0, over: false, grab: None, carrying: false, picked: None, pack: Pack::No, clips: Rc::default(), found: vec![], only: 0, line: Line::default(), typing: None, selecting: false, times: Times::default(), ruling: None, tasks, task_line: Line::default(), on: None, month: system::today().month_away(0), week: system::week(), notes, note_line: Line::default(), open: None, pad: Pad::default(), skip: 0., heights: Heights::default(), sure: false, files: paths.map(Saved::new), changed: [false; 2], awake: None, over_at: [0.; 2], menu: None, windows: vec![], flashing: Flashing::default(), asker: 0, agents: Agents::default(), links: Links::default(), view: View::default(), fresh: false, ears: None, seen: None, _shots: shots, _downloads: downloads, _copies: copies, back: 0, out: vec![] };
         n.connect(l.links);
         n.finder.person();
         n.show()?;
@@ -216,7 +266,7 @@ impl Notch {
 
     /// Call when a setting, the look or the monitors changed.
     pub fn update(&mut self, l: Looks) -> Result<()> {
-        let rebuild = self.theme != l.theme || self.bar != l.bar || !self.stage.monitor.same(&l.monitor) || (self.set.floating, self.set.private) != (l.set.floating, l.set.private);
+        let rebuild = self.plain != l.theme || self.bar != l.bar || !self.stage.monitor.same(&l.monitor) || (self.set.floating, self.set.private) != (l.set.floating, l.set.private);
         if rebuild {
             self.stage = Stage::new(&self.g, &l)?;
             // The pointer has to come into the new window first.
@@ -227,12 +277,13 @@ impl Notch {
             self.look_at_files();
         }
         if self.set.shots != l.set.shots { self._shots = l.set.shots.then(Shots::watch).flatten() }
+        if self.set.downloads != l.set.downloads { self._downloads = l.set.downloads.then(Shots::downloads).flatten() }
         if self.set.clips != l.set.clips {
             self._copies = l.set.clips.then(Copies::watch).flatten();
             // Turning it off forgets everything, pinned or not.
             if !l.set.clips { self.clips = Rc::default(); self.line.clear(); self.find() }
         }
-        (self.theme, self.set, self.bar) = (l.theme, l.set, l.bar);
+        (self.theme, self.plain, self.set, self.bar) = (draw::own(&l.theme), l.theme, l.set, l.bar);
         if l.links.on(Agent::Codex) != self.links.on(Agent::Codex) { self.fresh = l.links.on(Agent::Codex) }
         self.connect(l.links);
         self.show()?;
@@ -261,6 +312,7 @@ impl Notch {
         if !self.links.on(said.agent) { ears.keep(&self.waiting_ids()); return Ok(()) }
         let first = self.fresh && said.agent == Agent::Codex;
         if first { self.fresh = false }
+        let used = matches!(said.what, What::Used(_));
         let (agent, project, before) = (said.agent, said.project.clone(), self.agents.waiting().len());
         let done = self.agents.hear(id, said.clone(), system::now_ms());
         ears.keep(&self.waiting_ids());
@@ -269,7 +321,7 @@ impl Notch {
         let seen = said.window != 0 && apps::foreground() == said.window;
         match said.what {
             // This comes with everything it does, and mostly changes nothing.
-            What::Did(_) if !first && before == self.agents.waiting().len() && self.stage.shown != Some(Shown::Agents) => return Ok(()),
+            What::Did(_) | What::Used(_) if (!first || used) && before == self.agents.waiting().len() && self.stage.shown != Some(Shown::Agents) => return Ok(()),
             What::Ask(_) if !seen => self.say(News::Waits(agent, project))?,
             What::Needs if !seen && before == 0 => self.say(News::Waits(agent, project))?,
             _ => if let Some(p) = done.filter(|_| !seen) { self.say(News::Finished(agent, p))? },
@@ -280,7 +332,7 @@ impl Notch {
     fn flashes(&mut self, window: Handle) -> Result<()> {
         if !self.flashing.ask(window, apps::front().map_or(0, |f| f.0)) { return Ok(()) }
         // What an agent asks for says more, and its window may flash for the same reason.
-        if matches!(self.news, Some(News::Waits(..) | News::Finished(..) | News::Time(_))) { return Ok(()) }
+        if matches!(self.news, Some(News::Waits(..) | News::Finished(..) | News::Time(..))) { return Ok(()) }
         let Some(name) = self.windows.iter().find(|w| w.0 == window).map(|w| w.1.clone()) else { return Ok(()) };
         self.asker = window;
         self.say(News::Attention(name))
@@ -347,20 +399,34 @@ impl Notch {
     pub fn raise(&self) { if !self.stage.hidden { self.stage.picture.raise(); self.stage.input.raise() } }
 
     fn page(&self, what: Shown, ready: bool) -> Page {
-        let body = self.theme.size.body;
+        let (g, body, ticks, now) = (&*self.g, self.theme.size.body, system::ticks(), system::now_ms());
         // Pixels at this scaling are close enough to measure text by.
         match (what, &self.news) {
             (Shown::Away, _) => content::away(self.shelf.len()),
-            (Shown::Named, _) => content::named_after(&self.g, body, &self.name, self.room),
-            (Shown::Music, _) => content::music(self.media(), self.held, system::now_ms()),
-            (Shown::Files, _) => Waiting { shelf: &self.shelf, thumbs: &self.thumbs, first: self.first_file, over: self.over, shots: self.set.shots }.page(),
-            (Shown::News, Some(n)) => content::news(&self.g, body, n, self.shelf.all().first().and_then(|e| self.thumbs.get(&e.path)).cloned()),
-            (Shown::Clips, _) => Copied { clips: &self.clips, found: &self.found, first: self.first_clip, line: &self.line, typing: self.typing, on: self.set.clips, now: system::now_ms() }.page(),
-            (Shown::Timer, _) => Clocks { times: &self.times, now: system::ticks() }.page(),
-            (Shown::Agents, _) => Helpers { agents: &self.agents, links: self.links, fresh: self.fresh, ready, now: system::now_ms() }.page(&self.g),
-            _ => content::closed(&self.g, body, self.playing(), self.agents.waiting().first().map(|w| w.agent), &self.times.short(system::ticks()).filter(|t| t.2 || self.playing().is_some()), self.room),
+            (Shown::Named, _) => content::named_after(g, body, &self.name, self.room),
+            (Shown::Home, _) => {
+                let today = system::today();
+                let names = [system::written(today, "dddd, d MMMM"), system::written(self.month, "MMMM yyyy")];
+                Home { media: self.media(), now, ticks, times: &self.times, task: self.works_on(), tasks: &self.tasks, today, month: self.month, names: [&names[0], &names[1]], week: &self.week, line: &self.task_line, typing: self.typing == Some(Part::NewTask), awake: Some(self.awake.is_some()) }.page(g)
+            }
+            (Shown::Music, _) => content::music(g, self.media(), self.held, now),
+            (Shown::Files, _) => Waiting { shelf: &self.shelf, thumbs: &self.thumbs, first: self.first, over: self.over, comes: self.set.shots || self.set.downloads, picked: self.picked.as_ref(), pack: self.pack }.page(g),
+            (Shown::News, Some(n)) => content::news(g, body, n, self.shelf.all().first().and_then(|e| self.thumbs.get(&e.path)).cloned()),
+            (Shown::Clips, _) => Copied { clips: &self.clips, found: &self.found, first: self.first, line: &self.line, typing: self.typing == Some(Part::Search), only: content::filter(self.only), on: self.set.clips, now }.page(g),
+            (Shown::Timer, _) => Clocks { times: &self.times, now: ticks, task: self.works_on() }.page(g),
+            (Shown::Tasks, _) => List { tasks: &self.tasks, today: system::today(), first: self.first, line: &self.task_line, typing: self.typing == Some(Part::NewTask), on: self.on, free: self.times.focus.can_set() }.page(g),
+            (Shown::Notes, _) => Written { notes: &self.notes, line: &self.note_line, typing: self.typing, first: self.first, open: self.open.map(|id| (id, &self.pad, self.skip)), heights: &self.heights, now, scale: self.stage.monitor.scale, sure: self.sure }.page(g),
+            (Shown::Agents, _) => Helpers { agents: &self.agents, links: self.links, fresh: self.fresh, ready, view: self.view, first: self.first, now }.page(g),
+            _ => Closed { media: self.playing(), asks: self.agents.waiting().first().map(|w| w.agent), time: self.times.short(ticks).filter(|t| t.runs || self.playing().is_some()), task: self.works_on().filter(|_| !self.times.focus.rests()), works: self.agents.busy(), room: self.room }.page(g, body),
         }
     }
+    /// The buttons for the pages, below an open one.
+    fn rail(&self, shown: Shown) -> Vec<Item> {
+        let Some(p) = PAGES.iter().find(|p| p.0 == shown) else { return vec![] };
+        content::rail(&self.g, p.1, [self.shelf.len(), self.tasks.pressing(system::today()), self.agents.busy()])
+    }
+    /// What the focus timer is for.
+    fn works_on(&self) -> Option<&str> { self.on.and_then(|id| self.tasks.get(id)).map(|t| t.title.as_str()) }
 
     fn media(&self) -> Option<&Media> { self.status.as_ref()?.media.as_ref() }
     /// What the closed notch shows of it: nothing that has been paused for a while.
@@ -376,27 +442,25 @@ impl Notch {
             Shown::Files => self.over || !self.shelf.is_empty(),
             Shown::Clips => !self.clips.is_empty(),
             Shown::Timer => self.times.focus.started() || self.times.watch.started(),
+            Shown::Tasks => self.tasks.open() > 0,
+            Shown::Notes => !self.notes.is_empty(),
             Shown::Agents => !self.agents.waiting().is_empty() || !self.agents.sessions().is_empty(),
             _ => false,
         }
     }
-    /// The page to open: what the closed notch shows, or else the last one, or else any with something on it.
+    /// The page to open: what the news is about, or else the last one if there is still something on it, or else the first.
     fn choose_page(&self) -> Shown {
-        let first = match self.news {
+        match self.news {
             _ if self.over => Shown::Files,
-            Some(News::Shot) => Shown::Files,
-            Some(News::Copied) => Shown::Clips,
-            Some(News::Time(_)) => Shown::Timer,
+            Some(News::Shot | News::Download | News::Packed(_)) => Shown::Files,
+            Some(News::Copied) if self.useful(Shown::Clips) => Shown::Clips,
+            // What just ended is worth a look, too.
+            Some(News::Time(..)) => Shown::Timer,
             Some(News::Waits(..) | News::Finished(..)) => Shown::Agents,
-            // Someone who waits comes before the music.
+            // Someone who waits comes before anything else.
             _ if !self.agents.waiting().is_empty() => Shown::Agents,
-            _ if self.playing().is_some() => Shown::Music,
-            _ if self.times_run() => Shown::Timer,
-            _ => self.tab,
-        };
-        // What just ended is worth a look, too.
-        if matches!(self.news, Some(News::Time(_))) { return first }
-        std::iter::once(first).chain(PAGES.map(|p| p.0)).find(|p| self.useful(*p)).unwrap_or(Shown::Music)
+            _ => if self.useful(self.tab) { self.tab } else { Shown::Home }
+        }
     }
     /// The pointer is where the notch is hidden, or on the user's name there. The bar lies there too.
     pub fn touched(&self) -> bool { self.idle() && !self.stage.hidden && self.mind.inside() }
@@ -413,29 +477,36 @@ impl Notch {
     fn show(&mut self) -> Result<()> {
         let shown = if self.mind.is_open() { self.tab } else if self.news.is_some() { Shown::News } else if self.busy() { Shown::Closed } else if self.greets() { Shown::Named } else { Shown::Away };
         let ready = self.glance(shown);
-        let page = self.page(shown, ready);
+        let (page, rail) = (self.page(shown, ready), self.rail(shown));
         let (t, set) = (self.theme.clone(), self.set.clone());
-        self.stage.show(&self.g, &t, &set, shown, page)?;
+        self.stage.show(&self.g, &t, &set, shown, page, rail)?;
         let gone = self.lit.filter(|l| !self.items().iter().any(|i| i.active() && i.part == *l));
         if gone.is_some() { self.lit = if self.keyboard { self.first() } else { None } }
         self.shine()?;
         self.tell();
-        let runs = shown == Shown::Music && self.media().is_some_and(|m| m.playing && m.time.is_some());
+        let runs = matches!(shown, Shown::Music | Shown::Home) && self.media().is_some_and(|m| m.playing && m.time.is_some());
         if runs { timer(self.control, TIMER_SECOND, 1000) } else { cancel_timer(self.control, TIMER_SECOND) }
         self.arm();
         // Where the letters appear that are still being put together, as in Japanese.
-        if self.typing && let Some(x) = self.field() {
-            let s = self.stage.monitor.scale;
-            let caret = self.g.text_at(self.line.text(), Font::Text, self.theme.size.body * s, self.line.cursor()) - draw::shift(&self.g, &self.theme, &self.line, s);
-            self.stage.input.typing_at((x + caret) as i32, (self.stage.at.1 + (content::TOP + 20.) * s) as i32);
-        }
+        if let Some([x, y]) = self.caret() { self.stage.input.typing_at(x as i32, y as i32) }
         Ok(())
+    }
+    /// Where the cursor of what is typed is, inside the input window.
+    fn caret(&self) -> Option<[f32; 2]> {
+        let s = self.stage.monitor.scale;
+        let p = self.typing?;
+        let on = |[x, y]: [f32; 2]| [self.stage.at.0 + x * s, self.stage.at.1 + y * s];
+        if let Part::Row(_) = p { return Some(on(self.heights.place(&self.g, &self.pad, s, self.skip))) }
+        let (i, l) = (self.items().iter().find(|i| i.part == p)?, self.field(p)?);
+        let along = self.g.text_at(l.text(), Font::Text, self.theme.size.body * s, l.cursor()) - draw::shift(&self.g, &self.theme, l, i.area[2], s);
+        let [x, y] = on([i.area[0] + FIELD[0], i.area[1] + i.area[3] - 6.]);
+        Some([x + along, y])
     }
     /// Wakes up when a time that can be seen changes, or the focus timer is over.
     fn arm(&self) {
         let how = match self.stage.shown {
             _ if self.stage.hidden => Watched::No,
-            Some(Shown::Timer) => Watched::Seconds,
+            Some(Shown::Timer | Shown::Home) => Watched::Seconds,
             Some(Shown::Closed | Shown::News) => Watched::Minutes,
             _ => Watched::No,
         };
@@ -444,44 +515,145 @@ impl Notch {
     fn tick(&mut self) -> Result<()> {
         if self.times.focus.ring(system::ticks()) {
             if self.set.sound { system::chime() }
-            self.say(News::Time(self.times.focus.length()))?;
+            let f = self.times.focus;
+            if !f.rests() { self.spent(f.length()) }
+            self.say(News::Time(f.length(), f.rests()))?;
         }
         self.show()
     }
-    /// Where the text of the field begins inside the input window, in pixels.
-    fn field(&self) -> Option<f32> { self.items().iter().find(|i| i.part == Part::Search).map(|i| self.stage.at.0 + (i.area[0] + FIELD_TEXT[0]) * self.stage.monitor.scale) }
-    /// The texts or what is typed changed.
-    fn find(&mut self) {
-        self.found = self.clips.find(self.line.text());
-        self.first_clip = window(self.first_clip, self.found.len(), CLIPS).start;
+    /// The focus timer is over or was put back after so many minutes, which went into its task.
+    fn spent(&mut self, minutes: i64) {
+        let Some(id) = self.on.take() else { return };
+        if minutes > 0 { self.tasks.spend(id, minutes as u32); self.keep(0) }
     }
-    fn typed(&mut self) -> Result<()> { self.first_clip = 0; self.find(); self.show() }
+    /// Tasks (0) or notes (1) changed. They are saved a moment later, not with each letter.
+    fn keep(&mut self, what: usize) { self.changed[what] = true; timer(self.control, TIMER_SAVE, 700) }
+    /// Hands over what has to be saved.
+    fn put_away(&mut self) {
+        cancel_timer(self.control, TIMER_SAVE);
+        let [tasks, notes] = std::mem::take(&mut self.changed);
+        // A text is always a valid file, so there is nothing to say if that fails.
+        if tasks && let Ok(t) = toml_of(&self.tasks) { self.files[0].put(t) }
+        if notes && let Ok(t) = toml_of(&self.notes) { self.files[1].put(t) }
+    }
+    fn save(&mut self) {
+        let was = self.changed;
+        self.put_away();
+        for (f, _) in self.files.iter().zip(was).filter(|f| f.1) { self.worker.send(Job::Save(f.clone())) }
+    }
+
+    /// What is typed into a field.
+    fn field(&self, p: Part) -> Option<&Line> { match p { Part::Search => Some(&self.line), Part::Find => Some(&self.note_line), Part::NewTask => Some(&self.task_line), Part::Row(_) => Some(&self.pad.row().line), _ => None } }
+    fn field_mut(&mut self, p: Part) -> Option<&mut Line> { match p { Part::Search => Some(&mut self.line), Part::Find => Some(&mut self.note_line), Part::NewTask => Some(&mut self.task_line), Part::Row(_) => Some(self.pad.line()), _ => None } }
+    /// What was copied, or what is typed or chosen, changed.
+    fn find(&mut self) { self.found = self.clips.find(self.line.text(), content::filter(self.only)); self.stay() }
+    /// How many things the page has, how many of them fit, and in rows of how many.
+    fn many(&self) -> (usize, usize, usize) {
+        match self.tab {
+            Shown::Files => (self.shelf.len(), content::FILES, content::FILE_ROW),
+            Shown::Clips => (self.found.len(), content::CLIPS, content::CLIP_ROW),
+            Shown::Tasks => (self.tasks.all().len(), content::TASKS, 1),
+            Shown::Notes => (self.notes.find(self.note_line.text()).len(), content::NOTES, 1),
+            Shown::Agents if self.view == View::Alerts => (self.agents.alerts().len(), content::ALERTS, 1),
+            Shown::Agents if self.view == View::Sessions => (self.agents.sessions().len(), content::SESSIONS, 2),
+            _ => (0, 1, 1),
+        }
+    }
+    /// Keeps the first thing that is shown among those that there are.
+    fn stay(&mut self) { let (n, fit, step) = self.many(); self.first = rows(self.first, n, fit, step).start }
+    /// Something was typed.
+    fn typed(&mut self) -> Result<()> {
+        match self.typing {
+            Some(Part::Search) => { self.first = 0; self.find() }
+            Some(Part::Find) => self.first = 0,
+            Some(Part::Row(_)) => return self.wrote(),
+            _ => {}
+        }
+        self.show()
+    }
     fn clip(&self, i: u16) -> Option<usize> { self.found.get(i as usize).copied() }
     fn pin(&mut self, at: usize) -> Result<()> {
-        let Some(text) = self.clips.get(at).map(|c| c.text.clone()) else { return Ok(()) };
+        let Some(was) = self.clips.get(at).cloned() else { return Ok(()) };
         Rc::make_mut(&mut self.clips).pin(at);
         self.find();
         // Pinned ones come first, so it went somewhere else. The keyboard goes along.
-        if self.keyboard && let Some(to) = self.found.iter().position(|i| self.clips.get(*i).is_some_and(|c| c.text == text)) {
-            if !window(self.first_clip, self.found.len(), CLIPS).contains(&to) { self.first_clip = window(to, self.found.len(), CLIPS).start }
+        if self.keyboard && let Some(to) = self.found.iter().position(|i| self.clips.get(*i).is_some_and(|c| same(c, &was))) {
+            let (n, fit, step) = self.many();
+            if !rows(self.first, n, fit, step).contains(&to) { self.first = rows(to, n, fit, step).start }
             self.lit = Some(match self.lit { Some(Part::Pin(_)) => Part::Pin(to as u16), _ => Part::Clip(to as u16) });
         }
         self.show()
     }
-    /// Puts a text on the clipboard again, and gets out of the way.
-    fn copy_text(&mut self, text: &str) -> Result<()> {
-        let done = clipboard::copy(text);
+
+    /// The rows of the note changed, or its cursor went somewhere.
+    fn wrote(&mut self) -> Result<()> {
+        if let Some(id) = self.open && self.notes.write(id, self.pad.text(), system::now_ms()) { self.keep(1); self.first = 0 }
+        self.at_cursor()
+    }
+    /// The keyboard goes along with the cursor of the note, and so does what can be seen of it.
+    fn at_cursor(&mut self) -> Result<()> {
+        let here = Some(Part::Row(self.pad.at() as u16));
+        (self.typing, self.lit, self.keyboard) = (here, here, true);
+        self.skip = self.heights.follow(&self.g, &self.pad, self.stage.monitor.scale, self.skip);
+        self.show()
+    }
+    fn open_note(&mut self, id: Option<u32>) {
+        (self.sure, self.open, self.skip) = (false, id, 0.);
+        self.pad = id.and_then(|id| self.notes.get(id)).map_or_else(Pad::default, |n| Pad::new(&n.text));
+        // One that nothing was written into isn't kept.
+        if self.notes.sweep(id) { self.keep(1) }
+    }
+    /// Keys while a note is written. Returns false for those that do what they do elsewhere.
+    fn write(&mut self, key: Key, with: platform::With) -> Result<bool> {
+        let before = (matches!(key, Key::Enter | Key::Paste)).then(|| self.pad.clone());
+        let s = self.stage.monitor.scale;
+        match key {
+            Key::Up | Key::Down => if let Some((row, at)) = self.heights.line_away(&self.g, &self.pad, s, key == Key::Down) { self.pad.go(row, at, with.shift) } else if key == Key::Down { self.pad.end() } else { self.pad.go(0, 0, false) }
+            Key::Home if with.ctrl => self.pad.go(0, 0, false),
+            Key::End if with.ctrl => self.pad.end(),
+            Key::Left | Key::Right if !with.shift && self.pad.cross(key == Key::Right) => {}
+            Key::Enter => self.pad.enter(),
+            Key::Back => { self.pad.back(with.ctrl); }
+            Key::Delete => { self.pad.delete(with.ctrl); }
+            Key::Paste => if let Some(t) = clipboard::paste() { self.pad.insert(&t) },
+            _ => if ui::text::edit(self.pad.line(), key, with).is_none() { return Ok(false) }
+        }
+        // There is an end to how long a note can be.
+        if let Some(was) = before && self.pad.text().len() > note::LONGEST { self.pad = was }
+        self.wrote()?;
+        Ok(true)
+    }
+    fn add_task(&mut self) -> Result<()> {
+        if self.tasks.add(self.task_line.text(), system::today()) { self.task_line.clear(); self.keep(0) }
+        self.show()
+    }
+    /// Works on a task with the focus timer.
+    fn begin(&mut self, id: u32) -> Result<()> {
+        let Some(t) = self.tasks.get(id).filter(|_| self.times.focus.can_set()) else { return Ok(()) };
+        let (f, left) = (&mut self.times.focus, t.estimate.saturating_sub(t.spent) as i64);
+        f.reset();
+        f.choose(false);
+        // As long as it was planned, or what is left of that.
+        if t.estimate > 0 { f.set(if left > 0 { left } else { t.estimate as i64 }.min(LONGEST)) }
+        f.toggle(system::ticks());
+        self.on = Some(id);
+        self.turn(Shown::Timer)
+    }
+
+    /// Puts it on the clipboard again, and gets out of the way.
+    fn copy_again(&mut self, c: &Clip) -> Result<()> {
+        let done = match &c.what { ClipWhat::Text => clipboard::copy(&c.text), ClipWhat::Files(f) => files::copy(f), ClipWhat::Picture(p) => { clipboard::copy_picture(p.clone()); true } };
         self.leave()?;
         if done { self.say(News::Copied) } else { Ok(()) }
     }
 
-    fn items(&self) -> &[Item] { self.stage.shown.map_or(&[], |s| &self.stage.layers[s as usize].items) }
+    fn items(&self) -> &[Item] { &self.stage.all }
     /// Where the keyboard starts: on what the page is for.
     fn first(&self) -> Option<Part> {
         let has = |p: Part| self.items().iter().any(|i| i.active() && i.part == p);
         // Never on an answer, so that one more press of Enter doesn't give it.
         if self.stage.shown == Some(Shown::Agents) { return Some(Part::Agents) }
-        [Part::Play, Part::Search, Part::File(self.first_file as u8), Part::Focus, Part::TurnOn].into_iter().find(|p| has(*p)).or(self.items().iter().find(|i| i.active()).map(|i| i.part))
+        [Part::Play, Part::Search, Part::File(self.first as u8), Part::Focus, Part::NewTask, Part::Row(self.pad.at() as u16), Part::Find, Part::NewNote, Part::TurnOn].into_iter().find(|p| has(*p)).or(self.items().iter().find(|i| i.active()).map(|i| i.part))
     }
     /// The control after or before the one that has the keyboard.
     fn next(&self, by: isize) -> Option<Part> {
@@ -500,7 +672,7 @@ impl Notch {
             if self.mind.is_open() {
                 self.watch.notch(Some(true));
                 self.tab = self.choose_page();
-                if self.tab == Shown::Files { self.check_files() }
+                self.opened();
                 self.agents.tidy(agents::there);
                 self.news = None;
                 cancel_timer(self.control, TIMER_NEWS);
@@ -511,9 +683,22 @@ impl Notch {
     fn closed(&mut self) {
         self.watch.notch(Some(false));
         self.called &= self.mind.inside();
-        (self.lit, self.keyboard, self.pressed, self.drag, self.held, self.first_file) = (None, false, None, false, None, 0);
-        (self.typing, self.selecting, self.first_clip) = (false, false, 0);
-        if !self.line.is_empty() { self.line.clear(); self.find() }
+        (self.lit, self.keyboard, self.pressed, self.drag, self.held, self.first, self.ruling) = (None, false, None, false, None, 0, None);
+        (self.typing, self.selecting, self.picked, self.only, self.sure) = (None, false, None, 0, false);
+        self.line.clear();
+        self.note_line.clear();
+        self.find();
+        if self.notes.sweep(None) { self.keep(1) }
+        if self.changed.contains(&true) { self.save() }
+    }
+    /// A page came into sight.
+    fn opened(&mut self) {
+        match self.tab {
+            Shown::Files => self.check_files(),
+            Shown::Home => self.month = system::today().month_away(0),
+            Shown::Notes if self.open.is_none_or(|id| self.notes.get(id).is_none()) => { let first = self.notes.find("").first().map(|n| n.id); self.open_note(first) },
+            _ => {}
+        }
     }
     /// Closes, and gives the keyboard back if the notch had it.
     fn leave(&mut self) -> Result<()> { self.leave_by(Mind::close) }
@@ -569,7 +754,11 @@ impl Notch {
         }
         if let Some(was) = was {
             let charge = |s: &Status| s.battery.map(|b| (b.percent, b.plugged_in));
-            if let (Some(a), Some(b)) = (charge(&was), charge(s)) && let Some(n) = power(a, b) { return self.say(n) }
+            if let (Some(a), Some(b)) = (charge(&was), charge(s)) && let Some(n) = power(a, b) {
+                // What keeps the screen on would empty it.
+                if matches!(n, News::Low(_)) { self.awake = None }
+                return self.say(n);
+            }
             if let Some(name) = s.headphones.clone().filter(|_| was.headphones != s.headphones) { return self.say(News::Headphones(name)) }
         }
         self.show()
@@ -588,64 +777,101 @@ impl Notch {
     }
     /// The files changed.
     fn filed(&mut self) -> Result<()> {
-        let all = self.shelf.len();
-        self.first_file = if all <= FIT_MORE + 1 { 0 } else { window(self.first_file, all, FIT_MORE).start };
+        let paths = self.shelf.paths();
+        if let Some(p) = &mut self.picked { p.retain(|p| paths.contains(p)) }
+        if self.tab == Shown::Files { self.stay() }
         self.look_at_files();
         self.show()
     }
     /// The files that a part stands for.
     fn paths(&self, p: Part) -> Vec<String> {
         match p {
+            // Any of those that are chosen stands for all of them.
+            Part::File(i) if self.picked.as_ref().is_some_and(|p| self.shelf.all().get(i as usize).is_some_and(|e| p.contains(&e.path))) => self.chosen(),
             Part::File(i) => self.shelf.all().get(i as usize).map(|e| vec![e.path.clone()]).unwrap_or_default(),
-            Part::All => self.shelf.paths(),
-            Part::Open if self.news == Some(News::Shot) => self.shelf.all().first().map(|e| vec![e.path.clone()]).unwrap_or_default(),
+            Part::All => self.chosen(),
+            Part::Clip(i) => match self.clip(i).and_then(|c| self.clips.get(c)).map(|c| &c.what) { Some(ClipWhat::Files(f)) => f.clone(), _ => vec![] },
+            Part::Open if matches!(self.news, Some(News::Shot | News::Download)) => self.shelf.all().first().map(|e| vec![e.path.clone()]).unwrap_or_default(),
             _ => vec![],
         }
     }
+    /// The files that are chosen, or all if none can be, in the order they are shown.
+    fn chosen(&self) -> Vec<String> { let mut v = self.shelf.paths(); if let Some(p) = &self.picked { v.retain(|f| p.contains(f)) } v }
+    /// Something came by itself. Returns whether it is new here.
+    fn comes(&mut self, path: &str, how: Came) -> Result<bool> { let new = self.shelf.come(path, how); if new { self.filed()? } Ok(new) }
     fn take(&mut self, paths: &[String]) -> Result<()> {
         self.shelf.add(paths);
-        self.first_file = 0;
+        self.first = 0;
         self.filed()
     }
     fn turn(&mut self, to: Shown) -> Result<()> {
         if self.tab == to { return Ok(()) }
         self.tab = to;
-        (self.first_file, self.first_clip, self.typing) = (0, 0, false);
-        if to == Shown::Files { self.check_files() }
+        (self.first, self.typing, self.picked, self.sure) = (0, None, None, false);
+        self.opened();
+        if self.changed.contains(&true) { self.save() }
         let keyboard = self.keyboard;
         self.show()?;
         // The keyboard stays on the button that was pressed.
         if keyboard { self.light(PAGES.iter().find(|p| p.0 == to).map(|p| p.1), true) } else { Ok(()) }
     }
+    /// Goes through what the page has, by so many rows.
     fn page_by(&mut self, by: isize) -> Result<()> {
-        if self.tab == Shown::Clips {
-            let to = window(self.first_clip.saturating_add_signed(by), self.found.len(), CLIPS).start;
-            if to == self.first_clip { return Ok(()) }
-            self.first_clip = to;
-            return self.show();
-        }
-        let all = self.shelf.len();
-        let to = window(self.first_file.saturating_add_signed(by), all, FIT_MORE).start;
-        if self.tab != Shown::Files || all <= FIT_MORE + 1 || to == self.first_file { return Ok(()) }
-        self.first_file = to;
+        let (n, fit, step) = self.many();
+        let to = rows(self.first.saturating_add_signed(by * step as isize), n, fit, step).start;
+        if to == self.first { return Ok(()) }
+        self.first = to;
         self.show()
     }
+    /// The wheel, over whatever is under the pointer.
+    fn wheel(&mut self, up: bool) -> Result<()> {
+        let [x, y] = self.over_at;
+        let over = |p: Part| self.items().iter().any(|i| i.part == p && i.active() && i.contains(x, y));
+        if over(Part::Ruler) { return self.rule(self.times.focus.length() + if up { 1 } else { -1 }) }
+        if self.tab == Shown::Notes && in_area(SHEET, [x, y]) {
+            let to = self.heights.within(&self.g, &self.pad, self.stage.monitor.scale, self.skip + if up { -SCROLL } else { SCROLL });
+            if to == self.skip { return Ok(()) }
+            self.skip = to;
+            // The keyboard is where the cursor is, which may be out of sight now.
+            return self.show();
+        }
+        self.page_by(if up { -1 } else { 1 })
+    }
+    /// How long the focus timer takes, in minutes.
+    fn rule(&mut self, minutes: i64) -> Result<()> { self.times.focus.set(minutes); self.show() }
 
     fn open_menu(&mut self, part: Part, keyboard: bool) -> Result<()> {
-        let clip = if let Part::Clip(i) = part { self.clip(i).and_then(|c| self.clips.get(c)).cloned() } else { None };
-        let of = clip.as_ref().map(|c| c.text.clone()).or(self.paths(part).pop());
+        let of = match part {
+            Part::Clip(i) => self.clip(i).and_then(|c| self.clips.get(c)).cloned().map(Of::Clip),
+            Part::File(i) => self.shelf.all().get(i as usize).map(|e| Of::File(e.path.clone())),
+            Part::More(id) => self.tasks.get(id).map(|t| Of::Task(t.id)),
+            _ => None,
+        };
         let (Some(of), Some(i)) = (of, self.items().iter().find(|i| i.part == part)) else { return Ok(()) };
         let s = self.stage.monitor.scale;
         let r = self.monitor_middle();
-        let at = (r + ((i.area[0] - self.stage.wide() / 2. + 8.) * s) as i32, self.stage.monitor.free.top + (self.stage.at.1 + (i.area[1] + i.area[3] - 20.) * s) as i32);
+        let at = (r + ((i.area[0] - self.stage.wide() / 2. + 8.) * s) as i32, self.stage.monitor.free.top + (self.stage.at.1 + (i.area[1] + i.area[3] - if matches!(of, Of::Task(_)) { 4. } else { 20. }) * s) as i32);
         // Opened with the pointer, the notch doesn't have the keyboard, so another app has.
         if !self.mind.has_keys() { self.back = apps::front().map_or(0, |f| f.0) }
         // The notch stays while its menu is open.
         let ms = self.mind.hold(true);
         self.wait(ms);
-        let rows = if let Some(c) = &clip { vec![Row::new("Copy", Act::CopyText), Row::new(if c.pinned { "Unpin" } else { "Pin" }, Act::Pin), Row::Line, Row::new("Remove from notch", Act::Forget)] }
-            else { vec![Row::new("Open", Act::Open), Row::new("Show in folder", Act::Folder), Row::new("Copy", Act::Copy), Row::Line, Row::new("Remove from notch", Act::Remove)] };
-        self.menu = Some((Menu::open(&self.g, &self.theme, s, if clip.is_some() { "Copied text" } else { "File" }, at, From::Below, self.stage.monitor.free, rows, keyboard)?, of));
+        let (name, rows) = match &of {
+            Of::Clip(c) => {
+                let mut v = vec![Row::new("Copy", Act::Copy)];
+                match c.kind() { ClipKind::Link => v.push(Row::new("Open link", Act::Open)), ClipKind::File => v.extend([Row::new("Show in folder", Act::Folder), Row::new("Keep in Files", Act::Open)]), _ => {} }
+                v.extend([Row::new(if c.pinned { "Unpin" } else { "Pin" }, Act::Pin), Row::Line, Row::new("Remove from notch", Act::Remove)]);
+                ("Copied", v)
+            }
+            Of::File(_) => ("File", vec![Row::new("Open", Act::Open), Row::new("Show in folder", Act::Folder), Row::new("Copy", Act::Copy), Row::new("Pack into a ZIP archive", Act::Zip), Row::Line, Row::new("Remove from notch", Act::Remove)]),
+            Of::Task(id) => {
+                let (t, today) = (self.tasks.get(*id).cloned().unwrap_or_default(), system::today());
+                let day = |name: &str, n: Option<u32>| Row::check(name, t.due == n.map(|n| today.plus(n)), Act::Due(n));
+                let plan = |name: &str, n| Row::check(name, t.estimate == n, Act::Plan(n));
+                ("Task", vec![day("Due today", Some(0)), day("Due tomorrow", Some(1)), day("Due in a week", Some(7)), day("No day", None), Row::Line, plan("Takes 15 min", 15), plan("Takes 30 min", 30), plan("Takes 1 h", 60), plan("No plan", 0), Row::Line, Row::new("Delete", Act::Remove)])
+            }
+        };
+        self.menu = Some((Menu::open(&self.g, &self.plain, s, name, at, From::Below, self.stage.monitor.free, rows, keyboard)?, of));
         Ok(())
     }
     fn monitor_middle(&self) -> i32 { let r = self.stage.monitor.free; (r.left + r.right) / 2 }
@@ -657,18 +883,43 @@ impl Notch {
         self.wait(ms);
         Ok(())
     }
-    fn act(&mut self, a: Act, path: String) -> Result<()> {
-        // More may have been copied while the menu was open.
-        let clip = self.found.iter().copied().find(|i| self.clips.get(*i).is_some_and(|c| c.text == path));
-        match a {
-            Act::CopyText => self.copy_text(&path),
-            Act::Pin => clip.map_or(Ok(()), |i| self.pin(i)),
-            Act::Forget => self.forget_clip(clip),
-            Act::Open => { self.worker.send(Job::Open(path)); self.think(Mind::close) }
-            Act::Folder => { self.finder.show(&path); self.think(Mind::close) }
-            Act::Copy => { files::copy(&[path]); Ok(()) }
-            Act::Remove => { self.shelf.remove(&path); self.filed() }
+    fn act(&mut self, a: Act, of: Of) -> Result<()> {
+        match of {
+            Of::Task(id) => {
+                match a { Act::Due(n) => self.tasks.due(id, n.map(|n| system::today().plus(n))), Act::Plan(n) => self.tasks.plan(id, n), Act::Remove => self.tasks.remove(id), _ => return Ok(()) }
+                self.keep(0);
+                self.stay();
+                self.show()
+            }
+            Of::Clip(c) => {
+                // More may have been copied while the menu was open.
+                let at = self.found.iter().copied().find(|i| self.clips.get(*i).is_some_and(|o| same(o, &c)));
+                let files = if let ClipWhat::Files(f) = &c.what { f.clone() } else { vec![] };
+                match a {
+                    Act::Copy => self.copy_again(&c),
+                    Act::Pin => at.map_or(Ok(()), |i| self.pin(i)),
+                    Act::Remove => self.forget_clip(at),
+                    Act::Open if c.kind() == ClipKind::Link => { let t = c.text.trim(); self.worker.send(Job::Open(if t.contains("://") { t.into() } else { format!("https://{t}") })); self.think(Mind::close) }
+                    Act::Open => self.take(&files),
+                    Act::Folder => { if let Some(f) = files.first() { self.finder.show(f) } self.think(Mind::close) }
+                    _ => Ok(()),
+                }
+            }
+            Of::File(path) => match a {
+                Act::Open => { self.worker.send(Job::Open(path)); self.think(Mind::close) }
+                Act::Folder => { self.finder.show(&path); self.think(Mind::close) }
+                Act::Copy => { files::copy(&[path]); Ok(()) }
+                Act::Zip => self.zip(vec![path]),
+                Act::Remove => { self.shelf.remove(&path); self.filed() }
+                _ => Ok(()),
+            },
         }
+    }
+    fn zip(&mut self, paths: Vec<String>) -> Result<()> {
+        if paths.is_empty() || self.pack == Pack::Runs { return Ok(()) }
+        self.finder.pack(paths);
+        (self.pack, self.picked) = (Pack::Runs, None);
+        self.show()
     }
 
     fn forget_clip(&mut self, at: Option<usize>) -> Result<()> { if let Some(i) = at { Rc::make_mut(&mut self.clips).remove(i); self.find() } self.show() }
@@ -683,7 +934,7 @@ impl Notch {
                 match m.handle(&self.g, e)? {
                     Outcome::Open => return Ok(()),
                     Outcome::Closed => return self.close_menu(!matches!(e, Event::Deactivated { .. })),
-                    Outcome::Picked(a) => { let path = self.menu.take().map(|m| m.1).unwrap_or_default(); self.close_menu(true)?; return self.act(a, path) }
+                    Outcome::Picked(a) => { let of = self.menu.take().map(|m| m.1); self.close_menu(true)?; return of.map_or(Ok(()), |of| self.act(a, of)) }
                 }
             }
         }
@@ -698,21 +949,28 @@ impl Notch {
             Event::Person(ref name) => { self.name = first_name(name); return self.show() }
             Event::Timer(TIMER_LINGER) => { self.lingers = false; return self.show() }
             // The PC may have slept past the end.
-            Event::Timer(TIMER_TIMES) | Event::ClockChanged => return self.tick(),
-            Event::Copied(ref s) => {
+            Event::Timer(TIMER_TIMES) => return self.tick(),
+            Event::ClockChanged => { self.week = system::week(); return self.tick() }
+            Event::Timer(TIMER_SAVE) => { self.save(); return Ok(()) }
+            Event::Copied(ref c) => {
                 // One may still have been on its way when the user turned it off.
                 if !self.set.clips { return Ok(()) }
-                if let Some(s) = s { Rc::make_mut(&mut self.clips).add(s.clone(), system::now_ms()); self.find() }
+                if *c != Taken::Other && Rc::make_mut(&mut self.clips).take(c.clone(), system::now_ms()) { self.find() }
                 if self.mind.is_open() { return if self.tab == Shown::Clips { self.show() } else { Ok(()) } }
                 // Unlike a text that was picked here, this can be turned off. It never takes the place of something else:
                 // a screenshot, for one, is copied and saved at the same time.
                 let quiet = self.mind.is_away() || !self.set.news || !matches!(self.news, None | Some(News::Copied));
                 return if quiet { Ok(()) } else { self.say(News::Copied) };
             }
-            Event::Screenshot(ref path) => {
-                self.shelf.shot(path);
-                self.filed()?;
-                return self.say(News::Shot);
+            Event::Screenshot(ref path) => return if self.comes(path, Came::Shot)? { self.say(News::Shot) } else { Ok(()) },
+            Event::Download(ref path) => {
+                // One may still have been on its way when the user turned it off.
+                return if self.set.downloads && self.comes(path, Came::Download)? { self.say(News::Download) } else { Ok(()) };
+            }
+            Event::Packed(ref to) => {
+                self.pack = if to.is_some() { Pack::No } else { Pack::Failed };
+                if let Some(p) = to { self.take(std::slice::from_ref(p))? } else { self.show()? }
+                return self.say(News::Packed(to.is_some()));
             }
             Event::Thumb { ref path, size, ref pixels } => {
                 if !self.shelf.all().iter().any(|e| e.path == *path) { return Ok(()) }
@@ -760,8 +1018,20 @@ impl Notch {
                     self.wait(ms.map(|ms| if self.mind.is_away() { OPEN_HIDDEN } else if idle { OPEN_NAMED } else { ms }));
                     timer(self.control, TIMER_CALL, COME_AFTER);
                 }
+                self.over_at = self.on_page(x, y);
                 if self.drag { let v = self.value(x); return self.choose(v) }
-                if self.selecting { let at = self.letter(x); self.line.go_to(at, true); return self.show() }
+                if let Some(r) = &mut self.ruling {
+                    let by = (x - r.x) as f32 / self.stage.monitor.scale;
+                    r.moved |= by.abs() > 3.;
+                    let to = r.from - (by / MINUTE).round() as i64;
+                    return if r.moved && to != self.times.focus.length() { self.rule(to) } else { Ok(()) };
+                }
+                if self.selecting && let Some(p) = self.typing {
+                    if let Part::Row(_) = p { let (row, at) = self.spot(); if row == self.pad.at() { self.pad.go(row, at, true); return self.at_cursor() } return Ok(()) }
+                    let at = self.letter(p, x);
+                    if let Some(l) = self.field_mut(p) { l.go_to(at, true) }
+                    return self.show();
+                }
                 // It may open under a resting pointer. Only real movement takes over from the keyboard.
                 if self.pointer.moved(x, y) { let at = self.at(x, y); self.light(at, false)? }
                 Ok(())
@@ -775,7 +1045,7 @@ impl Notch {
                 if self.over { return Ok(()) }
                 self.over = true;
                 self.wait(None);
-                if self.mind.is_open() { (self.tab, self.typing) = (Shown::Files, false); self.mind.enter(true); return self.show() }
+                if self.mind.is_open() { self.turn(Shown::Files)?; self.mind.enter(true); return self.show() }
                 self.think(|m| { m.enter(true); m.press() })
             }
             Event::DragLeave { .. } => {
@@ -790,12 +1060,16 @@ impl Notch {
                 // Whether the pointer is still here comes next.
                 Ok(())
             }
-            Event::RightUp { x, y, .. } => match self.at(x, y) { Some(p @ (Part::File(_) | Part::Clip(_))) => self.open_menu(p, false), _ => Ok(()) },
-            Event::Wheel { by, .. } => self.page_by(if by > 0. { -1 } else { 1 }),
-            // On the page with copied texts, letters look for one wherever the keyboard is. The space bar presses a button.
-            Event::Typed { ref text, .. } if self.typing || text != " " && self.items().iter().any(|i| i.part == Part::Search) => {
-                if !self.typing { self.light(Some(Part::Search), true)? }
-                self.line.insert(text);
+            Event::RightUp { x, y, .. } => match self.at(x, y) { Some(p @ (Part::File(_) | Part::Clip(_) | Part::More(_))) => self.open_menu(p, false), Some(Part::Check(id) | Part::Begin(id)) if self.tab == Shown::Tasks => self.open_menu(Part::More(id), false), _ => Ok(()) },
+            Event::Wheel { by, .. } => self.wheel(by > 0.),
+            // Letters go to the note or the field of a page wherever the keyboard is. The space bar presses a button.
+            Event::Typed { ref text, .. } if self.typing.is_some() || text != " " && self.types_to().is_some() => {
+                if self.typing.is_none() { let to = self.types_to(); self.light(to, true)? }
+                match self.typing {
+                    Some(Part::Row(_)) => { if self.pad.text().len() + text.len() <= note::LONGEST { self.pad.insert(text) } }
+                    Some(p) => if let Some(l) = self.field_mut(p) { l.insert(text) },
+                    None => return Ok(()),
+                }
                 self.typed()
             }
             Event::Typed { ref text, .. } if text == " " => self.lit.map_or(Ok(()), |p| self.press(p)),
@@ -816,11 +1090,27 @@ impl Notch {
                     let v = self.value(x);
                     return self.choose(v);
                 }
-                if at == Some(Part::Search) {
+                self.over_at = self.on_page(x, y);
+                if at == Some(Part::Ruler) {
+                    self.ruling = Some(Ruling { x, from: self.times.focus.length(), moved: false });
+                    let ms = self.mind.hold(true);
+                    self.wait(ms);
+                    return Ok(());
+                }
+                // Below its last row, the note begins at its end.
+                let note = at.is_none() && self.tab == Shown::Notes && self.mind.is_open() && self.items().iter().any(|i| matches!(i.part, Part::Row(_))) && in_area(SHEET, self.over_at);
+                if note || matches!(at, Some(Part::Row(_))) {
+                    self.take_keys()?;
+                    let (row, to) = self.spot();
+                    self.pad.go(row, to, false);
+                    self.selecting = true;
+                    return self.at_cursor();
+                }
+                if let Some(p) = at.filter(|p| p.typed()) {
                     self.take_keys()?;
                     self.light(at, true)?;
-                    let to = self.letter(x);
-                    self.line.go_to(to, false);
+                    let to = self.letter(p, x);
+                    if let Some(l) = self.field_mut(p) { l.go_to(to, false) }
                     self.selecting = true;
                     return self.show();
                 }
@@ -832,6 +1122,14 @@ impl Notch {
             Event::Up { x, y, .. } => {
                 self.grab = None;
                 if std::mem::take(&mut self.selecting) { return Ok(()) }
+                if let Some(r) = self.ruling.take() {
+                    let ms = self.mind.hold(false);
+                    self.wait(ms);
+                    // A click goes to the minute under the pointer.
+                    let Some(i) = self.items().iter().find(|i| i.part == Part::Ruler).filter(|_| !r.moved) else { return Ok(()) };
+                    let to = r.from + ((self.on_page(x, y)[0] - i.area[0] - i.area[2] / 2.) / MINUTE).round() as i64;
+                    return self.rule(to);
+                }
                 if std::mem::take(&mut self.drag) {
                     // The track jumps once, to where the pointer lets go.
                     if let Some(v) = self.held { self.seek(v) }
@@ -857,9 +1155,19 @@ impl Notch {
                 Value::Number(v) => self.choose(v.round().clamp(0., 100.) as u8),
                 Value::Text(_) => Ok(()),
             },
-            Event::Set { value: Value::Text(ref s), id, .. } if id == Part::Search.id() => { self.line = Line::new(s); self.typed() }
+            Event::Set { ref value, id, .. } if id == Part::Ruler.id() => match value {
+                Value::Step(n) => self.rule(self.times.focus.length() + *n as i64),
+                Value::Number(v) => self.rule(v.round() as i64),
+                Value::Text(_) => Ok(()),
+            },
+            Event::Set { value: Value::Text(ref s), id, .. } => {
+                let Some(p) = self.items().iter().map(|i| i.part).find(|p| p.id() == id && p.typed()) else { return Ok(()) };
+                self.light(Some(p), true)?;
+                if let Some(l) = self.field_mut(p) { l.select_all(); l.insert(s) }
+                self.typed()
+            }
             // First what is typed goes, then the notch.
-            Event::Key { key: Key::Escape, .. } if self.typing && !self.line.is_empty() => { self.line.clear(); self.typed() }
+            Event::Key { key: Key::Escape, .. } if self.typing.is_some_and(|p| !matches!(p, Part::Row(_)) && self.field(p).is_some_and(|l| !l.is_empty())) => { if let Some(l) = self.typing.and_then(|p| self.field_mut(p)) { l.clear() } self.typed() }
             Event::Key { key: Key::Escape, .. } => self.leave(),
             Event::Key { key: Key::Tab, with, .. } if with.ctrl => {
                 let at = PAGES.iter().position(|p| p.0 == self.tab).unwrap_or(0);
@@ -867,26 +1175,35 @@ impl Notch {
                 let first = self.first();
                 self.light(first, true)
             }
-            // The first text that fits is the one that was meant.
-            Event::Key { key: Key::Enter, .. } if self.typing => self.press(Part::Clip(0)),
-            Event::Key { key, with, .. } if self.typing && !matches!(key, Key::Tab | Key::Up | Key::Down | Key::Menu) => match ui::text::edit(&mut self.line, key, with) {
-                Some(true) => self.typed(),
-                _ => self.show(),
-            },
+            Event::Key { key, with, .. } if matches!(self.typing, Some(Part::Row(_))) && !matches!(key, Key::Tab | Key::Menu) => self.write(key, with).map(|_| ()),
+            // The first one that fits is the one that was meant.
+            Event::Key { key: Key::Enter, .. } if self.typing == Some(Part::Search) => self.press(Part::Clip(0)),
+            Event::Key { key: Key::Enter, .. } if self.typing == Some(Part::NewTask) => self.add_task(),
+            Event::Key { key: Key::Enter, .. } if self.typing == Some(Part::Find) => { let first = self.notes.find(self.note_line.text()).first().map(|n| n.id); first.map_or(Ok(()), |id| self.press(Part::Note(id))) }
+            Event::Key { key, with, .. } if self.typing.is_some() && !matches!(key, Key::Tab | Key::Up | Key::Down | Key::Menu) => {
+                let Some(l) = self.typing.and_then(|p| self.field_mut(p)) else { return Ok(()) };
+                match ui::text::edit(l, key, with) { Some(true) => self.typed(), _ => self.show() }
+            }
             Event::Key { key, with, .. } => {
                 // The pointer may have been somewhere else meanwhile.
-                if self.typing { self.lit = Some(Part::Search) }
+                if self.typing.is_some() { self.lit = self.typing }
                 let slider = self.lit == Some(Part::Seek);
+                let (ruler, long) = (self.lit == Some(Part::Ruler), self.times.focus.length());
                 let by = match key {
                     Key::Left if slider => return self.nudge(-STEP),
                     Key::Right if slider => return self.nudge(STEP),
                     Key::Home if slider => return self.choose(0),
                     Key::End if slider => return self.choose(100),
-                    Key::Menu => return match self.lit { Some(p @ (Part::File(_) | Part::Clip(_))) => self.open_menu(p, true), _ => Ok(()) },
+                    Key::Left if ruler => return self.rule(long - if with.ctrl { 5 } else { 1 }),
+                    Key::Right if ruler => return self.rule(long + if with.ctrl { 5 } else { 1 }),
+                    Key::Home if ruler => return self.rule(1),
+                    Key::End if ruler => return self.rule(LONGEST),
+                    Key::Menu => return match self.lit { Some(p @ (Part::File(_) | Part::Clip(_) | Part::More(_))) => self.open_menu(p, true), Some(Part::Check(id) | Part::Begin(id)) if self.tab == Shown::Tasks => self.open_menu(Part::More(id), true), _ => Ok(()) },
                     Key::Copy if matches!(self.lit, Some(Part::Clip(_))) => return self.lit.map_or(Ok(()), |p| self.press(p)),
                     Key::Copy => { let p = self.lit.map(|p| self.paths(p)).unwrap_or_default(); if !p.is_empty() { files::copy(&p); } return Ok(()) }
-                    Key::Paste => { let p = files::paste(); if !p.is_empty() { self.tab = Shown::Files; self.take(&p)?; let first = self.first(); return self.light(first, true) } return Ok(()) }
+                    Key::Paste => { let p = files::paste(); if !p.is_empty() { self.turn(Shown::Files)?; self.take(&p)?; let first = self.first(); return self.light(first, true) } return Ok(()) }
                     Key::Delete | Key::Back if matches!(self.lit, Some(Part::Clip(_))) => { let at = if let Some(Part::Clip(i)) = self.lit { self.clip(i) } else { None }; return self.forget_clip(at) }
+                    Key::Delete if matches!(self.lit, Some(Part::Check(_))) => { if let Some(Part::Check(id)) = self.lit { self.tasks.remove(id); self.keep(0); self.stay() } return self.show() }
                     Key::Delete | Key::Back => { if let Some(p @ Part::File(_)) = self.lit { for path in self.paths(p) { self.shelf.remove(&path) } return self.filed() } return Ok(()) }
                     Key::Enter => return self.lit.map_or(Ok(()), |p| self.press(p)),
                     Key::Tab if with.shift => -1,
@@ -901,9 +1218,17 @@ impl Notch {
         }
     }
 
+    /// A place in the input window as one on the page.
+    fn on_page(&self, x: i32, y: i32) -> [f32; 2] { let s = self.stage.monitor.scale; [(x as f32 - self.stage.at.0) / s, (y as f32 - self.stage.at.1) / s] }
+    /// The row and the letter of the note under the pointer.
+    fn spot(&self) -> (usize, usize) { self.heights.hit(&self.g, &self.pad, self.stage.monitor.scale, self.skip, self.over_at[0], self.over_at[1]) }
+    /// Where letters go that are typed while no field has the keyboard.
+    fn types_to(&self) -> Option<Part> {
+        let has = |p: Part| self.items().iter().any(|i| i.part == p && i.active());
+        match self.tab { _ if !self.mind.is_open() => None, Shown::Clips => Some(Part::Search).filter(|p| has(*p)), Shown::Tasks => Some(Part::NewTask), Shown::Notes => [Part::Row(self.pad.at() as u16), Part::Find].into_iter().find(|p| has(*p)), _ => None }
+    }
     fn at(&self, x: i32, y: i32) -> Option<Part> {
-        let s = self.stage.monitor.scale;
-        let (x, y) = ((x as f32 - self.stage.at.0) / s, (y as f32 - self.stage.at.1) / s);
+        let [x, y] = self.on_page(x, y);
         // A pin lies on its card.
         let hit = self.items().iter().filter(|i| i.active() && i.contains(x, y)).map(|i| i.part).max_by_key(|p| matches!(p, Part::Pin(_)));
         // The title above the cover leads to the same place.
@@ -912,10 +1237,12 @@ impl Notch {
         // The closed notch is one button, up to the edge of the screen.
         hit.or((!self.stage.shown.is_some_and(Shown::open)).then_some(Part::Open))
     }
-    /// Where in the line the pointer is.
-    fn letter(&self, x: i32) -> usize {
-        let px = self.theme.size.body * self.stage.monitor.scale;
-        self.g.text_hit(self.line.text(), Font::Text, px, x as f32 - self.field().unwrap_or(0.) + draw::shift(&self.g, &self.theme, &self.line, self.stage.monitor.scale))
+    /// Where in the line of a field the pointer is.
+    fn letter(&self, p: Part, x: i32) -> usize {
+        let s = self.stage.monitor.scale;
+        let (Some(i), Some(l)) = (self.items().iter().find(|i| i.part == p), self.field(p)) else { return 0 };
+        let from = self.stage.at.0 + (i.area[0] + FIELD[0]) * s;
+        self.g.text_hit(l.text(), Font::Text, self.theme.size.body * s, x as f32 - from + draw::shift(&self.g, &self.theme, l, i.area[2], s))
     }
     fn value(&self, x: i32) -> u8 {
         let area = self.items().iter().find(|i| i.part == Part::Seek).map_or([0.; 4], |i| i.area);
@@ -933,7 +1260,7 @@ impl Notch {
 
     fn press(&mut self, part: Part) -> Result<()> {
         match part {
-            Part::None | Part::Said(_) | Part::Seek => {}
+            Part::None | Part::Said(_) | Part::Seek | Part::Ruler => {}
             Part::Open if matches!(self.news, Some(News::Attention(_))) => {
                 (self.news, self.pointer) = (None, Pointer::default());
                 cancel_timer(self.control, TIMER_NEWS);
@@ -941,32 +1268,94 @@ impl Notch {
                 return self.show();
             }
             Part::Open => { self.wait(None); return self.think(Mind::press) }
-            Part::Music | Part::Files | Part::Clips | Part::Timer | Part::Agents => if let Some(p) = PAGES.iter().find(|p| p.1 == part) { return self.turn(p.0) },
-            Part::Search => { self.take_keys()?; return self.light(Some(part), true) }
+            p if p.tab() => if let Some(p) = PAGES.iter().find(|p| p.1 == part) { return self.turn(p.0) },
+            Part::Track => return self.turn(Shown::Music),
+            Part::Search | Part::Find | Part::NewTask => { self.take_keys()?; return self.light(Some(part), true) }
+            Part::Row(n) => { self.take_keys()?; let at = self.pad.rows().get(n as usize).map_or(0, |r| r.line.cursor()); self.pad.go(n as usize, at, false); return self.at_cursor() }
             Part::TurnOn => self.out.push(Request::KeepCopies),
+            Part::Limits => self.out.push(Request::ShowLimits),
             Part::Connect => self.out.push(Request::Connect(Agent::Claude)),
             Part::ConnectCodex => self.out.push(Request::Connect(Agent::Codex)),
             Part::Allow | Part::Deny => return self.answer(part == Part::Allow),
             Part::Show => if let Some(w) = self.agents.waiting().first().map(|w| w.window) { return self.go_to(w) },
             Part::Session(i) => if let Some(w) = self.agents.sessions().get(i as usize).map(|s| s.window) { return self.go_to(w) },
-            Part::Clip(i) => if let Some(t) = self.clip(i).and_then(|c| self.clips.get(c)).map(|c| c.text.clone()) { return self.copy_text(&t) },
+            Part::Alert(i) => if let Some(w) = self.agents.alerts().get(i as usize).map(|a| a.window) { return self.go_to(w) },
+            Part::Sessions | Part::Usage | Part::Alerts => {
+                (self.view, self.first) = (match part { Part::Usage => View::Usage, Part::Alerts => View::Alerts, _ => View::Sessions }, 0);
+                return self.show();
+            }
+            Part::Filter(n) => { (self.only, self.first) = (n, 0); self.find(); return self.show() }
+            Part::Clip(i) => if let Some(c) = self.clip(i).and_then(|c| self.clips.get(c)).cloned() { return self.copy_again(&c) },
             Part::Pin(i) => if let Some(c) = self.clip(i) { return self.pin(c) },
             Part::Clear if self.tab == Shown::Clips => { Rc::make_mut(&mut self.clips).clear(); self.find(); return self.show() }
+            Part::Clear if self.tab == Shown::Agents => { self.agents.forget_alerts(); return self.show() }
+            Part::Clear if self.tab == Shown::Tasks => { self.tasks.clear(); self.keep(0); self.stay(); return self.show() }
+            Part::Check(id) => { self.tasks.check(id); self.keep(0); self.stay(); return self.show() }
+            Part::Begin(id) => return self.begin(id),
+            Part::More(_) => return self.open_menu(part, self.keyboard),
+            Part::Today => { self.month = system::today().month_away(0); return self.show() }
+            Part::MonthBack | Part::MonthOn => {
+                let to = self.month.month_away(if part == Part::MonthOn { 1 } else { -1 });
+                // Windows can't write the names of others.
+                if (1700..2400).contains(&to.year) { self.month = to }
+                return self.show();
+            }
+            Part::Awake => { self.awake = if self.awake.is_some() { None } else { Awake::new() }; return self.show() }
+            Part::Note(id) => { self.open_note(Some(id)); return self.show() }
+            Part::NewNote => {
+                self.note_line.clear();
+                let id = self.notes.add(system::now_ms());
+                if id.is_none() { return Ok(()) }
+                self.open_note(id);
+                self.first = 0;
+                self.show()?;
+                self.take_keys()?;
+                return self.at_cursor();
+            }
+            Part::PinNote => { if let Some(id) = self.open { self.notes.pin(id); self.keep(1) } return self.show() }
+            Part::DropNote if !self.sure => { self.sure = true; return self.show() }
+            Part::DropNote => {
+                if let Some(id) = self.open { self.notes.remove(id); self.keep(1) }
+                let next = self.notes.find(self.note_line.text()).first().map(|n| n.id);
+                self.open_note(next);
+                self.stay();
+                return self.show();
+            }
+            Part::Heading | Part::Boxes => { self.pad.turn(if part == Part::Heading { RowKind::Heading } else { RowKind::Box(false) }); return if self.typing.is_some() { self.wrote() } else { let lit = self.lit; let keyboard = self.keyboard; self.wrote()?; self.typing = None; (self.lit, self.keyboard) = (lit, keyboard); self.show() } }
+            Part::Tick(n) => {
+                self.pad.tick(n as usize);
+                if let Some(id) = self.open && self.notes.write(id, self.pad.text(), system::now_ms()) { self.keep(1); self.first = 0 }
+                return self.show();
+            }
             Part::Focus => { self.times.focus.toggle(system::ticks()); return self.show() }
-            Part::FocusReset => { self.times.focus.reset(); return self.show() }
-            Part::Minutes(n) => { self.times.focus.set(n.into()); return self.show() }
-            Part::Shorter | Part::Longer => { self.times.focus.change(part == Part::Longer); return self.show() }
+            Part::FocusReset => {
+                let (f, now) = (self.times.focus, system::ticks());
+                if f.rests() { self.on = None } else { self.spent((f.length() as f32 * f.part(now)) as i64) }
+                self.times.focus.reset();
+                return self.show();
+            }
+            Part::Work | Part::Rest => { self.times.focus.choose(part == Part::Rest); return self.show() }
             Part::Watch => { self.times.watch.toggle(system::ticks()); return self.show() }
             Part::WatchReset => { self.times.watch.reset(); return self.show() }
+            Part::File(i) if self.picked.is_some() => {
+                let path = self.shelf.all().get(i as usize).map(|e| e.path.clone());
+                if let (Some(p), Some(path)) = (&mut self.picked, path) && !p.remove(&path) { p.insert(path); }
+                return self.show();
+            }
+            Part::Select => { self.picked = if self.picked.is_some() { None } else { Some(BTreeSet::new()) }; self.pack = if self.pack == Pack::Runs { Pack::Runs } else { Pack::No }; return self.show() }
+            Part::Zip => { let p = self.chosen(); return self.zip(p) }
+            Part::Remove => { for p in self.chosen() { self.shelf.remove(&p) } self.picked = None; return self.filed() }
             Part::File(_) => { if let Some(p) = self.paths(part).pop() { self.worker.send(Job::Open(p)) } return self.think(Mind::close) }
-            Part::All => { files::copy(&self.shelf.paths()); }
+            Part::All => { files::copy(&self.chosen()); }
             Part::Clear => { self.shelf.clear(); return self.filed() }
-            Part::Earlier | Part::Later => { let n = if self.tab == Shown::Clips { CLIPS } else { FIT_MORE } as isize; return self.page_by(if part == Part::Later { n } else { -n }) }
+            Part::Earlier | Part::Later => { let (_, fit, step) = self.many(); let n = (fit / step) as isize; return self.page_by(if part == Part::Later { n } else { -n }) }
             Part::Source => {
                 if let Some(m) = self.media() { platform::player::show(&m.app, &m.title) }
                 // Another window gets the keyboard, so nothing is given back.
                 return self.think(Mind::close);
             }
+            // Those above are all of them.
+            Part::Home | Part::Music | Part::Files | Part::Clips | Part::Timer | Part::Tasks | Part::Notes | Part::Agents => {}
             Part::Hide => { self.wait(None); self.quiet = self.media().map(|m| m.app.clone()).unwrap_or_default(); return self.leave_by(Mind::hide) }
             Part::Previous | Part::Next => self.watch.skip(part == Part::Next),
             Part::Play => self.watch.toggle_play(),
@@ -983,21 +1372,29 @@ impl Notch {
     }
 
     fn light(&mut self, to: Option<Part>, keyboard: bool) -> Result<()> {
-        if to == self.lit && keyboard == self.keyboard && (!keyboard || self.typing == (to == Some(Part::Search))) { return Ok(()) }
+        let types = to.filter(|p| keyboard && p.typed());
+        if to == self.lit && keyboard == self.keyboard && (!keyboard || self.typing == types) { return Ok(()) }
         let told = self.keyboard || keyboard;
         (self.lit, self.keyboard) = (to, keyboard);
+        if self.sure && to != Some(Part::DropNote) { self.sure = false; self.show()? }
         // The pointer may go anywhere without ending what is being typed.
-        if keyboard && self.typing != (to == Some(Part::Search)) { self.typing ^= true; return self.show() }
+        if keyboard && self.typing != types {
+            self.typing = types;
+            if let Some(Part::Row(n)) = types { let at = self.pad.rows().get(n as usize).map_or(0, |r| r.line.cursor()); self.pad.go(n as usize, at, false) }
+            return self.show();
+        }
         self.shine()?;
         if told { self.tell() }
         Ok(())
     }
     fn shine(&self) -> Result<()> {
-        // The slider's handle and the closed notch itself are enough under the pointer. The field shows by itself that it has the keyboard.
-        let item = self.lit.and_then(|p| self.items().iter().find(|i| i.part == p)).filter(|i| !matches!(i.part, Part::Open | Part::Search) && (self.keyboard || i.part != Part::Seek));
-        for (n, l) in self.stage.layers.iter().enumerate() { l.glow.SetIsVisible(item.is_some() && self.stage.shown.is_some_and(|s| s as usize == n))? }
+        // The slider's handle and the closed notch itself are enough under the pointer. A field shows by itself that it has the keyboard.
+        let item = self.lit.and_then(|p| self.items().iter().find(|i| i.part == p)).filter(|i| i.active() && i.part != Part::Open && !i.part.typed() && (self.keyboard || i.part != Part::Seek));
+        let tab = item.is_some_and(|i| i.part.tab());
+        for (n, l) in self.stage.layers.iter().enumerate() { l.glow.SetIsVisible(item.is_some() && !tab && self.stage.shown.is_some_and(|s| s as usize == n))? }
+        self.stage.rail.glow.SetIsVisible(tab)?;
         let (Some(i), Some(shown)) = (item, self.stage.shown) else { return Ok(()) };
-        let glow = &self.stage.layers[shown as usize].glow;
+        let glow = if tab { &self.stage.rail.glow } else { &self.stage.layers[shown as usize].glow };
         let own = player::toned(&self.theme, i.tone);
         let (t, s) = (own.as_ref().unwrap_or(&self.theme), self.stage.monitor.scale);
         let ([l, top, w, h], r) = draw::glow(i, self.keyboard, s);
@@ -1013,11 +1410,16 @@ impl Notch {
             let r = Rect::new((at.0 + l * s) as i32, (at.1 + t * s) as i32, (at.0 + (l + w) * s) as i32, (at.1 + (t + h) * s) as i32);
             Control::new(i.part.id(), i.label.clone(), i.role(), r).state(i.state.clone()).help(i.help).disabled(i.disabled)
         }).collect();
-        let focus = if self.typing { Some(Part::Search) } else { self.lit.filter(|_| self.keyboard) }.map_or(0, |p| p.id());
+        let focus = self.typing.or(self.lit.filter(|_| self.keyboard)).map_or(0, |p| p.id());
         self.stage.access.set("Notch", Role::Toolbar, &c, focus);
     }
 }
-impl Drop for Notch { fn drop(&mut self) { for t in [TIMER_MIND, TIMER_NEWS, TIMER_SECOND, TIMER_SETTLE, TIMER_LINGER, TIMER_TIMES, TIMER_READY, TIMER_BACK, TIMER_CALL] { cancel_timer(self.control, t) } self.watch.notch(None) } }
+impl Drop for Notch { fn drop(&mut self) { for t in [TIMER_MIND, TIMER_NEWS, TIMER_SECOND, TIMER_SETTLE, TIMER_LINGER, TIMER_TIMES, TIMER_READY, TIMER_BACK, TIMER_CALL, TIMER_SAVE] { cancel_timer(self.control, t) } self.watch.notch(None); self.put_away(); for f in &self.files { f.write() } } }
+
+fn toml_of(v: &impl serde::Serialize) -> std::result::Result<String, toml::ser::Error> { toml::to_string(v) }
+fn in_area([l, t, w, h]: [f32; 4], [x, y]: [f32; 2]) -> bool { x >= l && x < l + w && y >= t && y < t + h }
+/// The same thing was copied, whether or not it is pinned meanwhile.
+fn same(a: &Clip, b: &Clip) -> bool { a.text == b.text && a.what == b.what }
 
 impl Layer {
     fn new(g: &Gfx) -> Result<Self> {
@@ -1036,6 +1438,9 @@ impl Layer {
             self.root.SetSize(v2((wide * s).round(), (high * s).round()))?;
             self.root.SetCenterPoint(v3((wide * s / 2.).round(), 0.))?;
         }
+        self.put(g, t, s, items)
+    }
+    fn put(&mut self, g: &Gfx, t: &Theme, s: f32, items: Vec<Item>) -> Result<()> {
         if items == self.items { return Ok(()) }
         if items.len() == self.items.len() && items.iter().zip(&self.items).all(|(a, b)| a.same_place(b)) {
             for ((new, old), v) in items.iter().zip(&self.items).zip(&self.pictures) { if !new.same_look(old) { v.SetBrush(&draw::item(g, t, new, s)?)? } }
@@ -1071,24 +1476,34 @@ impl Stage {
         picture.private(l.set.private);
         let scene = g.scene(&picture)?;
         let (s, r) = (l.monitor.scale, l.monitor.free);
-        let shape = Shape::new(g, &l.theme, l.set.floating, s)?;
+        let own = draw::own(&l.theme);
+        let shape = Shape::new(g, &own, l.set.floating, s)?;
         let half = ((MOST[0] / 2. + ROOM + SWING) * s).ceil() as i32;
         let mid = (r.left + r.right) / 2;
         picture.place(Rect::new(mid - half, r.top, mid + half, r.top + ((MARGIN + MOST[1] + ROOM + SWING) * s).ceil() as i32));
         shape.root.SetOffset(v3(half as f32, 0.))?;
         scene.root.Children()?.InsertAtTop(&shape.root)?;
-        let layers = [Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?, Layer::new(g)?];
-        Ok(Self { _news: news, access, drops, picture, _scene: scene, input, monitor: l.monitor, shape, layers, shown: None, at: (0., 0.), hidden: true })
+        let layers = (0..LAYERS).map(|_| Layer::new(g)).collect::<Result<Vec<_>>>()?;
+        let mut rail = Layer::new(g)?;
+        rail.put(g, &own, s, content::rail(g, Part::Home, [0; 3]))?;
+        shape.under_rail(g, &own, rail.items[0].area, s)?;
+        shape.rail.Children()?.InsertAtTop(&rail.root)?;
+        rail.root.SetOpacity(1.)?;
+        Ok(Self { _news: news, access, drops, picture, _scene: scene, input, monitor: l.monitor, shape, layers, rail, all: vec![], region: vec![], shown: None, at: (0., 0.), hidden: true })
     }
 
     /// Width of the page that is shown, at 100% scaling.
     fn wide(&self) -> f32 { self.shown.map_or(0., |s| self.layers[s as usize].wide) }
 
-    fn show(&mut self, g: &Gfx, t: &Theme, set: &Set, shown: Shown, page: Page) -> Result<()> {
+    fn show(&mut self, g: &Gfx, t: &Theme, set: &Set, shown: Shown, page: Page, rail: Vec<Item>) -> Result<()> {
         let s = self.monitor.scale;
         let (wide, high) = (page.1, page.2);
         let paper = page.0.iter().find(|i| i.look == Look::Player(player::Look::Paper)).and_then(|i| player::toned(t, i.tone));
         self.shape.tint(g, paper.map_or(t.solid, |t| t.solid))?;
+        self.all = page.0.iter().chain(&rail).cloned().collect();
+        // What they lie on, to keep the pointer between them.
+        let lies = rail.first().map(|i| i.area);
+        if !rail.is_empty() { self.rail.put(g, t, s, rail)? }
         self.layers[shown as usize].fill(g, t, &self.shape, s, page)?;
         let open = shown.open();
         let r = if open && !t.contrast { t.radius.panel } else { CLOSED_ROUND };
@@ -1102,8 +1517,15 @@ impl Stage {
         let mid = (r.left + r.right) / 2;
         let half = ((wide / 2. + ear) * s).round() as i32;
         // This also happens each second for a timer, so it mustn't come in front of the overview.
-        self.input.resize(Rect::new(mid - half, r.top, mid + half, r.top + if away { FEELER } else { ((top + high) * s).round() as i32 }));
+        let low = if away { FEELER } else { ((top + high) * s).round() as i32 };
         self.at = (half as f32 - (wide * s / 2.).round(), if away { 0. } else { (top * s).round() });
+        // Beside the buttons for the pages, clicks belong to what is behind. The way down to them doesn't, or the notch would close on it.
+        let mut parts = vec![Rect::new(0, 0, 2 * half, low)];
+        if let Some([x, y, w, h]) = lies { let x = self.at.0 + x * s; parts.push(Rect::new(x as i32, low, (x + w * s).ceil() as i32, (self.at.1 + (y + h) * s).round() as i32)) }
+        let end = parts.last().map_or(low, |p| p.bottom);
+        // Limited to less first, the window never takes more than it should.
+        if self.region != parts { self.input.region(&parts); self.region = parts }
+        self.input.resize(Rect::new(mid - half, r.top, mid + half, r.top + end));
 
         let was = self.shown.replace(shown);
         if was == Some(shown) { return Ok(()) }

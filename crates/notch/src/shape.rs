@@ -5,9 +5,9 @@ use platform::{Interface, Result, h};
 use shell_core::pixels::cover;
 use std::cell::Cell;
 use ui::glass::{around, around_low, rounded};
-use ui::motion::{follow, jump, spring, v2};
+use ui::motion::{follow, jump, spring, v2, v3};
 use ui::Theme;
-use crate::content::HIGH;
+use crate::content::{HIGH, OPEN, RAIL};
 
 /// Width, height, corner radius and distance from the top edge, in physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,6 +25,8 @@ pub struct Shape {
     body: ContainerVisual,
     /// The size now as `w`, `h`, `r` and `top`.
     p: CompositionPropertySet,
+    /// Holds the buttons for the pages. It follows the lower edge, and can only be seen when the shape is nearly open.
+    pub rail: ContainerVisual,
     form: Cell<Option<Form>>,
     /// It has been animated, and may still be moving.
     moved: Cell<bool>,
@@ -91,10 +93,16 @@ impl Shape {
                 ears.push(ear);
             }
         }
+        // Its corner is that of the open page, so what is on it has the places that the page gives it.
+        let rail = c.CreateContainerVisual()?;
+        let [wide, high] = OPEN.map(|n| (n * s).round());
+        follow(c, &rail, "Offset", &format!("Vector3(-half, {top} + Round(p.h) - high, 0)"), &o, &[("half", (wide / 2.).round()), ("high", high)])?;
+        follow(c, &rail, "Opacity", "Clamp((p.h - lo) / (high - lo), 0, 1)", &o, &[("lo", high * 0.7), ("high", high * 0.96)])?;
+        all.InsertAtTop(&rail)?;
         all.InsertAtTop(&body)?;
         // The thin border lies on the fill, and is empty inside. Where the notch hangs from the edge, it would cut off the flares.
         if t.contrast || floating { for v in &frames { all.Remove(v)?; all.InsertAtTop(v)? } }
-        Ok(Self { root, body, p, form: Cell::new(None), moved: Cell::new(false), ears, ear: n as u32, colour: Cell::new(t.solid) })
+        Ok(Self { root, body, p, rail, form: Cell::new(None), moved: Cell::new(false), ears, ear: n as u32, colour: Cell::new(t.solid) })
     }
 
     /// The flares belong to what is on the shape, which may have the colours of a cover.
@@ -102,6 +110,17 @@ impl Shape {
         if self.colour.replace(colour) == colour { return Ok(()) }
         for (ear, right) in self.ears.iter().zip([false, true]) { ear.SetBrush(&g.image(self.ear, &flare(self.ear, right, colour))?)? }
         Ok(())
+    }
+
+    /// The shadow and the edge of what the buttons lie on.
+    pub fn under_rail(&self, g: &Gfx, t: &Theme, [x, y, w, h]: [f32; 4], s: f32) -> Result<()> {
+        let (brush, m) = around_low(g, t, RAIL / 2. * s, s)?;
+        let v = g.comp.CreateSpriteVisual()?;
+        v.SetBrush(&brush)?;
+        let [x, y, w, h] = [x, y, w, h].map(|n| (n * s).round());
+        v.SetOffset(v3(x - m, y - m))?;
+        v.SetSize(v2(w + 2. * m, h + 2. * m))?;
+        self.rail.Children()?.InsertAtTop(&v)
     }
 
     /// Puts something on the shape that is `wide` pixels wide. It stays in the middle while the shape moves.

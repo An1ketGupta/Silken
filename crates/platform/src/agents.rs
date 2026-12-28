@@ -1,7 +1,7 @@
 //! What the hooks of Claude Code and Codex tell us. They start our program for each, which passes it on to the running copy
 //! through a pipe that only this user can open. For a request it then waits for the answer.
 use crate::{apps, events::{Event, post}, window::ours};
-use shell_core::agents::{Agent, Said, What, answer, read};
+use shell_core::agents::{Agent, Said, What, answer, line, noted, read, transcript};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -220,6 +220,10 @@ pub fn hook(agent: Agent) {
     let mut text = String::new();
     if std::io::stdin().lock().take(INPUT).read_to_string(&mut text).is_err() { return }
     let Some(mut said) = read(agent, &text) else { return };
+    // Codex notes in its session how much of the plan is used.
+    if agent == Agent::Codex && said.what == What::Done && let Some(l) = transcript(&text).and_then(|f| end_of(&f)).and_then(|t| noted(&t, crate::system::now() as i64)) {
+        tell(&pipe(), &Said { agent, session: String::new(), project: String::new(), window: 0, what: What::Used(l) });
+    }
     drop(text);
     let above = above();
     if !matches!(said.what, What::Did(_) | What::Ended) { said.window = window(&above) }
@@ -229,6 +233,26 @@ pub fn hook(agent: Agent) {
         if let Ok(p) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, *p) }.map(own) { std::thread::spawn(move || { unsafe { WaitForSingleObject(raw(&p), INFINITE); } std::process::exit(0) }); }
     }
     if let Some(allow) = tell(&pipe(), &said) { let _ = std::io::stdout().write_all(answer(allow).as_bytes()); }
+}
+
+/// The end of a file, which may be long.
+fn end_of(path: &str) -> Option<String> {
+    use std::io::{Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let long = f.metadata().ok()?.len();
+    f.seek(SeekFrom::Start(long.saturating_sub(512 << 10))).ok()?;
+    let mut b = vec![];
+    f.take(512 << 10).read_to_end(&mut b).ok()?;
+    Some(String::from_utf8_lossy(&b).into_owned())
+}
+
+/// What our program does as Claude Code's status line: passes on how much of the plan is used, and says it there, too.
+pub fn status_line() {
+    let mut text = String::new();
+    if std::io::stdin().lock().take(INPUT).read_to_string(&mut text).is_err() { return }
+    let (said, shown) = line(&text);
+    let _ = std::io::stdout().write_all(shown.as_bytes());
+    if let Some(s) = said { tell(&pipe(), &s); }
 }
 
 /// The programs that started this one, the nearest first, up to Explorer.

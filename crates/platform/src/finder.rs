@@ -131,6 +131,11 @@ impl Finder {
         let me = self.clone();
         alone("recycle", move || { let done = changes::recycle(win, &path); me.again(&path); post(Event::Recycled { path, done }) });
     }
+    /// Packs files into a new archive beside the first of them, and answers with [`Event::Packed`].
+    pub fn pack(&self, paths: Vec<String>) {
+        let me = self.clone();
+        alone("pack", move || { let to = crate::pack::pack(&paths).ok(); if let Some(p) = &to { me.again(p) } post(Event::Packed(to)) });
+    }
     /// Has the folder of this file read again.
     fn again(&self, path: &str) { if let Some(f) = shell_core::peek::parent(path) { let _ = self.files.send(Want::Again(f.into())); } }
     /// Answers with [`Event::Found`], unless something else is asked for before that.

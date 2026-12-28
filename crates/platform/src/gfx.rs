@@ -17,7 +17,7 @@ fn color(c: Rgba) -> D2D1_COLOR_F { D2D1_COLOR_F { r: c[0], g: c[1], b: c[2], a:
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Font { Text, Bold, /** Large text: titles and big numbers. */ Title, Icon, /** Every letter equally wide. */ Code }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align { Left, Center, Right }
 
 pub struct Scene { pub root: ContainerVisual, _target: DesktopWindowTarget }
@@ -30,6 +30,9 @@ pub struct Gfx {
     write: IDWriteFactory,
     formats: RefCell<HashMap<(Font, u32), IDWriteTextFormat>>,
 }
+
+/// A position that is counted as Windows does, in bytes.
+fn byte_of(s: &str, units: u32) -> usize { let mut n = 0; s.char_indices().find(|(_, c)| { let here = n >= units; n += c.len_utf16() as u32; here }).map_or(s.len(), |x| x.0) }
 
 impl Gfx {
     pub fn new() -> Result<Self> {
@@ -136,9 +139,39 @@ impl Gfx {
         let (mut after, mut inside, mut m) = (Default::default(), Default::default(), DWRITE_HIT_TEST_METRICS::default());
         let Ok(l) = self.layout(s, font, px, 100_000., 100.) else { return 0 };
         if unsafe { l.HitTestPoint(x, 50., &mut after, &mut inside, &mut m) }.is_err() { return 0 }
-        let units = m.textPosition + if after.as_bool() { m.length } else { 0 };
-        let mut n = 0;
-        s.char_indices().find(|(_, c)| { let here = n >= units; n += c.len_utf16() as u32; here }).map_or(s.len(), |x| x.0)
+        byte_of(s, m.textPosition + if after.as_bool() { m.length } else { 0 })
+    }
+    /// A paragraph as wide as this, from its top.
+    fn lines(&self, s: &str, font: Font, px: f32, w: f32) -> Result<IDWriteTextLayout> {
+        let l = self.layout(s, font, px, w.max(1.), 100_000.)?;
+        unsafe { l.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?; l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR)?; }
+        Ok(l)
+    }
+    /// How high a paragraph is. An empty one is as high as a line.
+    pub fn para_high(&self, s: &str, font: Font, px: f32, w: f32) -> f32 {
+        let mut m = DWRITE_TEXT_METRICS::default();
+        match self.lines(s, font, px, w) { Ok(l) if unsafe { l.GetMetrics(&mut m) }.is_ok() => m.height.ceil(), _ => 0. }
+    }
+    /// Where a position in a paragraph, in bytes, is: left, top and the height of its line.
+    pub fn para_at(&self, s: &str, font: Font, px: f32, w: f32, byte: usize) -> [f32; 3] {
+        let n = s[..byte].encode_utf16().count() as u32;
+        let (mut x, mut y, mut m) = (0., 0., DWRITE_HIT_TEST_METRICS::default());
+        match self.lines(s, font, px, w) { Ok(l) if unsafe { l.HitTestTextPosition(n, false, &mut x, &mut y, &mut m) }.is_ok() => [x, m.top, m.height], _ => [0.; 3] }
+    }
+    /// The position in a paragraph, in bytes, nearest to a point.
+    pub fn para_hit(&self, s: &str, font: Font, px: f32, w: f32, [x, y]: [f32; 2]) -> usize {
+        let (mut after, mut inside, mut m) = (Default::default(), Default::default(), DWRITE_HIT_TEST_METRICS::default());
+        let Ok(l) = self.lines(s, font, px, w) else { return 0 };
+        if unsafe { l.HitTestPoint(x, y, &mut after, &mut inside, &mut m) }.is_err() { return 0 }
+        byte_of(s, m.textPosition + if after.as_bool() { m.length } else { 0 })
+    }
+    /// The areas that a part of a paragraph covers.
+    pub fn para_part(&self, s: &str, font: Font, px: f32, w: f32, (from, to): (usize, usize)) -> Vec<[f32; 4]> {
+        let units = |b: usize| s[..b].encode_utf16().count() as u32;
+        let Ok(l) = self.lines(s, font, px, w) else { return vec![] };
+        let (mut all, mut n) = (vec![DWRITE_HIT_TEST_METRICS::default(); 64], 0);
+        if unsafe { l.HitTestTextRange(units(from), units(to) - units(from), 0., 0., Some(&mut all), &mut n) }.is_err() { return vec![] }
+        all[..(n as usize).min(64)].iter().map(|m| [m.left, m.top, m.width, m.height]).collect()
     }
     /// Draws without a window, and gives back premultiplied BGRA pixels. For looking at our own pictures in tests.
     pub fn pixels(&self, w: u32, h: u32, f: impl FnOnce(&Canvas) -> Result<()>) -> Result<Vec<u8>> {
@@ -201,6 +234,24 @@ impl Canvas<'_> {
     }
     pub fn stroke(&self, area: [f32; 4], radius: f32, width: f32, c: Rgba) -> Result<()> {
         unsafe { self.dc.DrawRoundedRectangle(&Self::shape(area, radius), &self.brush(c)?, width, None) }
+        Ok(())
+    }
+    /// A round line `width` wide just inside an area, from the top as far around as `part` says.
+    pub fn ring(&self, [x, y, w, h]: [f32; 4], width: f32, part: f32, c: Rgba) -> Result<()> {
+        let (r, mid) = (w.min(h) / 2. - width / 2., [x + w / 2., y + h / 2.]);
+        if part >= 0.999 { return self.stroke([mid[0] - r, mid[1] - r, 2. * r, 2. * r], r, width, c) }
+        let to = part.max(0.) * std::f32::consts::TAU;
+        unsafe {
+            let f = self.dc.GetFactory()?;
+            let path = f.CreatePathGeometry()?;
+            let sink = path.Open()?;
+            sink.BeginFigure(Vector2 { X: mid[0], Y: mid[1] - r }, D2D1_FIGURE_BEGIN_HOLLOW);
+            sink.AddArc(&D2D1_ARC_SEGMENT { point: Vector2 { X: mid[0] + r * to.sin(), Y: mid[1] - r * to.cos() }, size: D2D_SIZE_F { width: r, height: r }, rotationAngle: 0., sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE, arcSize: if part > 0.5 { D2D1_ARC_SIZE_LARGE } else { D2D1_ARC_SIZE_SMALL } });
+            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+            sink.Close()?;
+            let ends = f.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, ..Default::default() }, None)?;
+            self.dc.DrawGeometry(&path, &self.brush(c)?, width, &ends);
+        }
         Ok(())
     }
     /// The middle of a picture of any shape, resized to fill an area, with round corners. The pixels are premultiplied BGRA.
@@ -268,11 +319,24 @@ impl Canvas<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Part of the test below, as graphics need the UI thread.
+    fn a_paragraph_knows_where_its_letters_are(g: &Gfx) {
+        let s = "Größe 👍 one two three four five six seven eight";
+        let one = g.para_high("", Font::Text, 13., 120.);
+        assert!(one > 13. && g.para_high("a", Font::Text, 13., 120.) == one && g.para_high(s, Font::Text, 13., 120.) >= 2. * one);
+        for (at, _) in s.char_indices().filter(|c| c.1.is_ascii_alphabetic()) {
+            let [x, y, h] = g.para_at(s, Font::Text, 13., 120., at);
+            assert_eq!(g.para_hit(s, Font::Text, 13., 120., [x + 0.5, y + h / 2.]), at);
+        }
+        let all = g.para_part(s, Font::Text, 13., 120., (0, s.len()));
+        assert!(all.len() >= 2 && all[1][1] > all[0][1]);
+    }
     /// Glass falls back to a plain tint when this fails, so nobody would notice at once.
     #[test]
     fn windows_accepts_our_glass() {
         let Some(_session) = crate::window::start().unwrap() else { println!("skipped: another copy is running"); return };
         let g = Gfx::new().unwrap();
+        a_paragraph_knows_where_its_letters_are(&g);
         let mut same = [0.; 20];
         for i in 0..4 { same[i * 5] = 1. }
         g.backdrop(&same).expect("a matrix over the blurred backdrop");

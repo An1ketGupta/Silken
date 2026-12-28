@@ -100,6 +100,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // The agent waits for this one, so it does nothing else.
     if args.first().is_some_and(|a| a == shell_core::agents::FLAG) { return platform::agents::hook(Agent::from_word(args.get(1).map(String::as_str))) }
+    if args.first().is_some_and(|a| a == shell_core::agents::LINE) { return platform::agents::status_line() }
     if by_windows() && !starts_with_windows() { return }
     if args.iter().any(|a| a == "--quit") { std::process::exit(!ask_to_quit() as i32) }
     if args.iter().any(|a| a == "--close") { std::process::exit(!platform::window::close_running() as i32) }
@@ -233,7 +234,7 @@ impl Shell<'_> {
         let looks = notch::Looks { theme: theme.clone(), set: self.set.notch.clone(), bar: self.set.bar.enabled, links: self.links, monitor: main };
         match (&mut self.notch, self.set.notch.enabled) {
             (Some(n), true) => n.update(looks)?,
-            (None, true) => self.notch = Some(Notch::new(self.g.clone(), self.worker.clone(), self.finder.clone(), self.watch.clone(), self.control, looks)?),
+            (None, true) => self.notch = Some(Notch::new(self.g.clone(), self.worker.clone(), self.finder.clone(), self.watch.clone(), self.control, &self.dir, looks)?),
             (_, false) => self.notch = None,
         }
         self.beside()?;
@@ -494,10 +495,11 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     let Some(session) = platform::window::start()? else { if setup && !by_windows() { ask_for_settings(); } return Ok(()) };
     let pins_file = dir.join("pins.toml");
     let mut set = store::load::<Settings>(&dir.join("settings.toml")).tidy();
-    let links = Links { claude: helpers::look(Agent::Claude, set.notch.agents), codex: helpers::look(Agent::Codex, set.notch.codex) };
+    let links = Links { claude: helpers::look(Agent::Claude, set.notch.agents), codex: helpers::look(Agent::Codex, set.notch.codex), line: helpers::look_at_line(set.notch.limits) };
     // Only until the settings change, in case the file is back next time.
     set.notch.agents &= links.claude == Link::On;
     set.notch.codex &= links.codex == Link::On;
+    set.notch.limits &= links.line == Link::On;
     let mut pins: Pins = store::load(&pins_file);
     if !pins.chosen { pins = Pins { pins: platform::apps::default_pins(), chosen: true }; let _ = store::save(&pins_file, &pins); }
 
@@ -680,6 +682,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 match r {
                     notch::Request::KeepCopies => { let mut n = s.set.clone(); n.notch.clips = true; wanted = Some(n) }
                     notch::Request::Connect(a) => { let mut n = s.set.clone(); match a { Agent::Claude => n.notch.agents = true, Agent::Codex => n.notch.codex = true } wanted = Some(n) }
+                    notch::Request::ShowLimits => { let mut n = s.set.clone(); n.notch.limits = true; wanted = Some(n) }
                     notch::Request::Sound(keyboard, back) => sound = Some((keyboard, back)),
                 }
             }
@@ -826,6 +829,9 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             // The agents' settings change with ours. If that fails, the switch goes back.
             if n.notch.agents != s.set.notch.agents { s.links.claude = helpers::set(Agent::Claude, n.notch.agents); n.notch.agents &= s.links.claude == Link::On }
             if n.notch.codex != s.set.notch.codex { s.links.codex = helpers::set(Agent::Codex, n.notch.codex); n.notch.codex &= s.links.codex == Link::On }
+            // Without the hooks, nothing listens to the status line.
+            n.notch.limits &= n.notch.agents;
+            if n.notch.limits != s.set.notch.limits { s.links.line = helpers::line(n.notch.limits); n.notch.limits &= s.links.line == Link::On }
             // A dock at the side starts below the bar, so both have to ask for space again, in order.
             if (n.bar.enabled, n.bar.hide) != (s.set.bar.enabled, s.set.bar.hide) { platform::shell::ask_again() }
             let old = std::mem::replace(&mut s.set, n);
@@ -861,7 +867,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     });
     notice::hide(s.control);
     // Windows may end us at any moment while it removes us, so the quickest goes first.
-    if leaving.is_some() { taskbar.borrow_mut().restore(); for a in Agent::ALL { helpers::set(a, false); } }
+    if leaving.is_some() { taskbar.borrow_mut().restore(); for a in Agent::ALL { helpers::set(a, false); } helpers::line(false); }
     // The desktop goes back to how it was. Whoever chose another wallpaper meanwhile keeps that next time, too.
     let theirs = wallpaper::leave(&s.wallpaper()).is_ok_and(|w| w == Wall::Theirs);
     if s.set.wallpaper && theirs { s.set.wallpaper = false; s.save("settings.toml", &s.set) }

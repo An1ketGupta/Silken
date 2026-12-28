@@ -18,7 +18,7 @@ pub const STEPS: usize = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
-    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchAgents, NotchCodex, NotchSound, NotchShots, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, BackgroundButton, Wallpaper, AllMonitors, BarHides, Playing, /** By its `id`. */ Theme(&'static str), Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
+    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchAgents, NotchCodex, NotchLimits, NotchSound, NotchShots, NotchDownloads, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, BackgroundButton, Wallpaper, AllMonitors, BarHides, Playing, /** By its `id`. */ Theme(&'static str), Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
     Files, Everywhere, Engine(Engine), Record, Forget, Startup, StartupApps, TaskbarPage, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
     CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens the source code. */ Source, /** Opens a form on GitHub. */ Form(&'static str), /** Opens a page about the app. */ Read(&'static str), /** Opens the page with new versions. */ Releases, /** Puts everything back before Windows removes us. */ Uninstall,
 }
@@ -173,7 +173,8 @@ impl Facts<'_> {
                     v.push(choice("Shape", n.floating, vec![("Hanging from the edge", false, Act::NotchShape(false)), ("Floating", true, Act::NotchShape(true))]));
                     v.push(switch("Open under the pointer", "Otherwise it opens with a click", n.hover, Act::NotchHover));
                     v.push(switch("Show new screenshots", "Among its files, so you can drag them where you need them. They stay in your Screenshots folder", n.shots, Act::NotchShots));
-                    v.push(switch("Keep what you copy", "The last 50 texts, to find, pin and copy again. Only in memory until you exit, and without what apps mark as private", n.clips, Act::NotchClips));
+                    v.push(switch("Show new downloads", "Among its files, too. They stay in your Downloads folder", n.downloads, Act::NotchDownloads));
+                    v.push(switch("Keep what you copy", "The last 50 texts, links, files and pictures, to find, pin and copy again. Only in memory until you exit, and without what apps mark as private", n.clips, Act::NotchClips));
                     for (a, on, act) in [(Agent::Claude, n.agents, Act::NotchAgents), (Agent::Codex, n.codex, Act::NotchCodex)] {
                         let help = match (self.known.agents.of(a), a) {
                             (Link::Missing, Agent::Claude) => "Claude Code wasn't found on this PC. Use it once, then turn this on",
@@ -185,10 +186,18 @@ impl Facts<'_> {
                         };
                         v.push(switch(match a { Agent::Claude => "Say when Claude Code waits", Agent::Codex => "Say when Codex waits" }, help, on, act));
                     }
+                    if n.agents {
+                        let help = match self.known.agents.line {
+                            Link::Taken => "Claude Code tells this only to its status line, and you have one of your own. It was left as it is",
+                            Link::Missing | Link::Failed => "Claude Code's settings file can't be changed, or has something in it that isn't expected. It was left as it is",
+                            _ => "How much of your session and week is used. Claude Code tells this only to its status line, so turning this on adds one to its settings file, and turning it off takes it out",
+                        };
+                        v.push(switch("Show Claude Code's limits", help, n.limits, Act::NotchLimits));
+                    }
                     v.push(switch("Sound when the focus timer ends", "The one that Windows uses for reminders", n.sound, Act::NotchSound));
-                    v.push(switch("Say when something changes", "For a few seconds: charging, a low battery, headphones that connect, an app that wants your attention, new screenshots, and what you copy while the notch keeps it", n.news, Act::NotchNews));
+                    v.push(switch("Say when something changes", "For a few seconds: charging, a low battery, headphones that connect, an app that wants your attention, new screenshots and downloads, and what you copy while the notch keeps it", n.news, Act::NotchNews));
                     v.push(switch("Hide it when sharing the screen", "It also stays out of screenshots and recordings", n.private, Act::NotchPrivate));
-                    v.push(Item::Text("Drop files on the notch to keep them at hand, and drag them out where you need them. The files themselves stay where they are. The list is gone when you exit.".into()));
+                    v.push(Item::Text("Drop files on the notch to keep them at hand, and drag them out where you need them. The files themselves stay where they are. The list is gone when you exit. Tasks and notes are kept, on this PC.".into()));
                     v.push(Item::Text("While it is hidden, click the middle of the top edge or press Ctrl+Alt+N to open it.".into()));
                 }
             }
@@ -282,6 +291,8 @@ pub fn apply(s: &mut Settings, a: Act) -> bool {
         Act::NotchClips => s.notch.clips ^= true,
         Act::NotchAgents => s.notch.agents ^= true,
         Act::NotchCodex => s.notch.codex ^= true,
+        Act::NotchLimits => s.notch.limits ^= true,
+        Act::NotchDownloads => s.notch.downloads ^= true,
         Act::NotchSound => s.notch.sound ^= true,
         Act::NotchShots => s.notch.shots ^= true,
         Act::NotchShape(floating) => s.notch.floating = floating,

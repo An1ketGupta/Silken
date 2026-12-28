@@ -2,11 +2,25 @@
 use crate::{apps, background, icons::{self, Wanted}, events::{Event, post}, startup::{renew, startup}, wallpaper};
 use shell_core::{apps::App, fullscreen::Rect, pixels::Dress, scene::Picture};
 use std::collections::VecDeque;
-use std::path::Path;
-use std::sync::mpsc::{Sender, channel};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, mpsc::{Sender, channel}};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
 
-pub enum Job { ListWindows, /** Finds the apps with an icon beside the clock. */ ListBackground, Icon(App, u32), /** An icon with something around it. */ Dressed(App, u32, Dress), Launch(App), /** Is a window in this area? */ Covered(Rect), /** Shows our wallpaper or the user's own. Nothing means only finding out whether we could. */ Wallpaper(Option<wallpaper::Ask>), /** Minimises everything, or brings it back. */ Desktop, /** Finds the main colour of the wallpaper. */ WallColour, /** Makes small pictures of themes' wallpapers. */ Scenes(Vec<(Scene, Picture)>), /** Finds what the dock needs to know about an app, and has it pinned there. */ PinToDock(App), Open(String), OpenWith(App, Vec<String>), /** Reads or changes starting with Windows. The flag is for tests. */ Startup(Option<bool>, bool), /** Brings what starts us with Windows up to date. */ RenewStartup }
+/// A file that is written off the UI thread. Only what was put here last is, so nothing old can come after it.
+#[derive(Clone)]
+pub struct Saved { path: PathBuf, text: Arc<Mutex<Option<String>>> }
+impl Saved {
+    pub fn new(path: PathBuf) -> Self { Self { path, text: Arc::default() } }
+    pub fn put(&self, text: String) { *self.text.lock().unwrap() = Some(text) }
+    /// Writes what is waiting, if anything is.
+    pub fn write(&self) {
+        let mut text = self.text.lock().unwrap();
+        // If it can't be written now, it may be the next time.
+        if text.as_ref().is_some_and(|t| shell_core::store::save_bytes(&self.path, t.as_bytes()).is_ok()) { *text = None }
+    }
+}
+
+pub enum Job { ListWindows, /** Writes a file. */ Save(Saved), /** Finds the apps with an icon beside the clock. */ ListBackground, Icon(App, u32), /** An icon with something around it. */ Dressed(App, u32, Dress), Launch(App), /** Is a window in this area? */ Covered(Rect), /** Shows our wallpaper or the user's own. Nothing means only finding out whether we could. */ Wallpaper(Option<wallpaper::Ask>), /** Minimises everything, or brings it back. */ Desktop, /** Finds the main colour of the wallpaper. */ WallColour, /** Makes small pictures of themes' wallpapers. */ Scenes(Vec<(Scene, Picture)>), /** Finds what the dock needs to know about an app, and has it pinned there. */ PinToDock(App), Open(String), OpenWith(App, Vec<String>), /** Reads or changes starting with Windows. The flag is for tests. */ Startup(Option<bool>, bool), /** Brings what starts us with Windows up to date. */ RenewStartup }
 
 /// Which small picture: the theme, whether it is dark, and the size.
 pub type Scene = (&'static str, bool, (u32, u32));
@@ -24,6 +38,7 @@ impl Worker {
             let mut waiting = VecDeque::new();
             while let Some(job) = waiting.pop_front().or_else(|| rx.recv().ok()) {
                 match job {
+                    Job::Save(f) => f.write(),
                     Job::ListWindows => post(Event::WindowList(known.list())),
                     Job::ListBackground => post(Event::Background(background::list())),
                     Job::Icon(app, size) => if let Some(pixels) = apps::icon(&app, size) { post(Event::Icon { app, size, pixels, dressed: None }) },

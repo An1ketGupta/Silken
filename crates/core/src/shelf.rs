@@ -2,11 +2,14 @@
 
 /// More would be hard to find anything in.
 pub const LIMIT: usize = 30;
-/// New screenshots come by themselves, so only the latest stay.
+/// New screenshots and downloads come by themselves, so only the latest of each stay.
 pub const SHOTS: usize = 6;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Entry { pub path: String, /** A screenshot that came by itself. */ pub shot: bool }
+pub struct Entry { pub path: String, /** What came by itself. None is from the user. */ pub came: Option<Came> }
+/// What shows up without being asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Came { Shot, Download }
 impl Entry { pub fn name(&self) -> &str { name(&self.path) } }
 
 /// The last part of a path, or all of it for a drive.
@@ -36,24 +39,27 @@ impl Shelf {
     pub fn add(&mut self, paths: &[String]) {
         for p in paths.iter().rev() {
             self.drop_path(p);
-            self.0.insert(0, Entry { path: p.clone(), shot: false });
+            self.0.insert(0, Entry { path: p.clone(), came: None });
         }
         self.trim();
     }
-    /// A new screenshot. One that the user put here stays theirs.
-    pub fn shot(&mut self, path: &str) {
-        if self.0.iter().any(|e| same(&e.path, path)) { return }
-        self.0.insert(0, Entry { path: path.into(), shot: true });
+    /// A new screenshot or download. One that the user put here stays theirs. Returns whether it wasn't there yet.
+    pub fn come(&mut self, path: &str, how: Came) -> bool {
+        if self.0.iter().any(|e| same(&e.path, path)) { return false }
+        self.0.insert(0, Entry { path: path.into(), came: Some(how) });
         self.trim();
+        true
     }
     pub fn remove(&mut self, path: &str) { self.drop_path(path) }
     pub fn clear(&mut self) { self.0.clear() }
 
     fn trim(&mut self) {
-        let mut shots = 0;
-        self.0.retain(|e| { shots += e.shot as usize; !e.shot || shots <= SHOTS });
+        for how in [Came::Shot, Came::Download] {
+            let mut n = 0;
+            self.0.retain(|e| { let its = e.came == Some(how); n += its as usize; !its || n <= SHOTS });
+        }
         // What came by itself goes before what the user chose.
-        while self.0.len() > LIMIT { let at = self.0.iter().rposition(|e| e.shot).unwrap_or(self.0.len() - 1); self.0.remove(at); }
+        while self.0.len() > LIMIT { let at = self.0.iter().rposition(|e| e.came.is_some()).unwrap_or(self.0.len() - 1); self.0.remove(at); }
     }
 }
 /// Windows doesn't tell large letters from small ones in paths.
@@ -64,6 +70,12 @@ pub fn window(first: usize, all: usize, fit: usize) -> std::ops::Range<usize> { 
 
 /// Whether a file in the folder for screenshots is a picture. Programs also write temporary files there.
 pub fn is_picture(name: &str) -> bool { name.rsplit_once('.').is_some_and(|(n, e)| !n.is_empty() && !n.starts_with('~') && ["png", "jpg", "jpeg", "jxr", "bmp", "gif", "webp"].contains(&e.to_lowercase().as_str())) }
+
+/// Whether a file in the folder for downloads is one, or only a part of one that is still on its way. Browsers mark those by their ending.
+pub fn is_download(name: &str) -> bool {
+    let end = name.rsplit_once('.').map_or(String::new(), |n| n.1.to_lowercase());
+    !name.starts_with(['.', '~']) && !["crdownload", "part", "partial", "download", "opdownload", "tmp", "temp", "ini", "lnk"].contains(&end.as_str())
+}
 
 #[cfg(test)]
 mod tests {
@@ -84,16 +96,20 @@ mod tests {
     #[test]
     fn screenshots_never_push_out_what_the_user_chose() {
         let mut s = Shelf::default();
-        s.shot(r"C:\s\mine.png");
+        s.come(r"C:\s\mine.png", Came::Shot);
         s.add(&[r"C:\s\mine.png".into()]);
-        for i in 0..SHOTS + 3 { s.shot(&format!(r"C:\s\{i}.png")) }
+        for i in 0..SHOTS + 3 { s.come(&format!(r"C:\s\{i}.png"), Came::Shot); }
         assert_eq!(s.len(), SHOTS + 1);
+        // They have their own places.
+        s.come(r"C:\d\a.zip", Came::Download);
+        assert_eq!(s.len(), SHOTS + 2);
+        s.remove(r"C:\d\a.zip");
         assert_eq!(s.all().last().unwrap().name(), "mine.png");
         // It is there already, and stays the user's.
-        s.shot(r"C:\s\mine.png");
-        assert!(!s.all().last().unwrap().shot);
+        assert!(!s.come(r"C:\s\mine.png", Came::Shot));
+        assert!(s.all().last().unwrap().came.is_none());
         s.add(&paths(0..LIMIT - 1));
-        assert!(s.len() == LIMIT && s.all().iter().all(|e| !e.shot));
+        assert!(s.len() == LIMIT && s.all().iter().all(|e| e.came.is_none()));
         s.add(&paths(100..102));
         assert!(s.len() == LIMIT && s.all()[0].name() == "100.txt");
         assert!(!s.all().iter().any(|e| e.name() == "mine.png"), "the oldest one goes");
@@ -109,6 +125,10 @@ mod tests {
     #[test]
     fn the_window_never_runs_past_the_end() {
         assert_eq!([window(0, 3, 5), window(9, 7, 5), window(1, 7, 5), window(0, 0, 5)], [0..3, 2..7, 1..6, 0..0]);
+    }
+    #[test]
+    fn downloads_count_when_they_have_their_name() {
+        assert_eq!(["Report.pdf", "setup", "Unconfirmed 1.crdownload", "a.zip.PART", "desktop.ini", ".hidden", "~$x.docx"].map(is_download), [true, true, false, false, false, false, false]);
     }
     #[test]
     fn only_finished_pictures_count() {

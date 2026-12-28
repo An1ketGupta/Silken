@@ -25,10 +25,11 @@ It comes out of the top edge when it has something to say, and goes away again.
 <img alt="The notch plays music, holds files, finds a copied text, runs a focus timer and shows a question from Claude Code" src="docs/pictures/notch.webp">
 
 - **Music:** what's playing, with its cover. A click goes to the app, or to the right tab in the browser.
-- **Files:** drop them on it, and drag them out where you need them. New screenshots show up by themselves.
-- **Copied texts:** the last 50, with search. Off until you turn it on.
-- **Focus timer and stopwatch**
-- **Claude Code and Codex:** see what they do, and allow or deny what they ask for, without changing windows. Off until you connect them.
+- **Files:** drop them on it, and drag them out where you need them. New screenshots and downloads show up by themselves, and several can be packed into a ZIP archive.
+- **Clipboard:** the last 50 texts, links, colors, files and pictures, with search. Off until you turn it on.
+- **Focus timer, breaks and a stopwatch**
+- **Tasks and notes:** with a day and a length, headings and checklists. They stay on your PC.
+- **Claude Code and Codex:** see what they do, and allow or deny what they ask for, without changing windows, and how much of your plan is used. Off until you connect them.
 - **Apps that want your attention:** the notch names them, and a click takes you there.
 
 ## 16 themes, each light and dark
