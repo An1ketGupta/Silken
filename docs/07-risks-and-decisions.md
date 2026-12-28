@@ -138,7 +138,7 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-26 | The Start button has our own sign, not the Windows logo | It is Microsoft's trademark | Proposed |
 | 2026-12-26 | Store when something was opened, and the file's path as written | The list needs both. It stays on this PC, can be cleared, and the privacy page says so | Proposed |
 | 2026-12-26 | Leave the lock screen, the volume pop-up, Alt+Tab and Windows' own notifications as they are | We know of no supported way to replace them | Proposed |
-| 2026-12-26 | A notch in the middle of the top edge, in five stages | You asked for it and approved the stages | Agreed, look waiting for approval |
+| 2026-12-26 | A notch in the middle of the top edge, in five stages | You asked for it and approved the stages | Agreed. You approved the look on 28 December 2026 |
 | 2026-12-26 | On the main monitor the notch takes the place of what's playing on the bar | Both would show the same, in the same place | Agreed |
 | 2026-12-26 | Without the top bar, only a thin line of the closed notch stays | Nothing reserves space then, and it would lie on browser tabs and title bars | Replaced: it is hidden while it has nothing to show |
 | 2026-12-26 | The bars beside the track don't move | You saw them move in the video. While anything moves, Windows draws the whole screen 60 times a second, for hours of music | Agreed |
@@ -203,7 +203,7 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-27 | Where a palette's text would be hard to read on glass, its colour changes a little and the glass lets less through | An editor has a solid background, and we don't. The contrast tests run for every theme | Proposed |
 | 2026-12-27 | The app draws the new wallpapers from the theme's colours when they are needed | 30 pictures would make the program several MB larger. Drawing one takes at most about a quarter of a second, on the worker thread | Proposed |
 | 2026-12-27 | The setup has a step of its own for the theme | 16 pictures don't fit beside light, dark, accent and wallpaper | Proposed |
-| 2026-12-27 | The notch has a wide music card, as large as its other pages. The Control Center keeps the tall one | You asked for it to be horizontal like the notch. Unlike the first wide page, it has the colours of the cover, a large cover and the whole width for the track | Agreed, look waiting for approval |
+| 2026-12-27 | The notch has a wide music card, as large as its other pages. The Control Center keeps the tall one | You asked for it to be horizontal like the notch. Unlike the first wide page, it has the colours of the cover, a large cover and the whole width for the track | Agreed. You approved the look on 28 December 2026 |
 | 2026-12-27 | The name Silken is final, and `name_final` is "yes". We register no trademark | You decided it: this is a free project to show, not to sell | Agreed |
 | 2026-12-27 | This repository is the public one, with its history. Every commit has GitHub's no-reply address. This replaces the separate public copy | You want the project and its history to be seen, but not your email address | Agreed |
 | 2026-12-27 | A tag publishes the release at once, without a draft. Beside the versioned setup program there is the same file as `Silken-setup.exe` | You want people to download it straight from the page. One link then always gives the latest version | Agreed |
@@ -238,8 +238,8 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-28 | An app comes before its open windows | Enter after an app's name has always opened the app | Proposed |
 | 2026-12-28 | The notch shows the whole picture of a video, 192 px wide, instead of a square from its middle | You found it blurry. Edge gives Windows only 150 x 83 pixels, and the square used 83 of them, enlarged 2.2 times. Whole, it is enlarged 1.6 times at 125% scaling, and nothing is cut off. A larger picture would have to come from the internet, and the app sends nothing by itself | Proposed |
 | 2026-12-28 | Pictures are resized once, when they are drawn, with a sharper filter (Catmull-Rom) | A small cover was first enlarged and then made smaller again, which blurred it twice | Proposed |
-| 2026-12-28 | The first Store submission waits for "Publish now" after Microsoft has checked it | The check can run while you test, and it goes live within minutes of your word | Proposed |
-| 2026-12-28 | The notch gets a first page, buttons for the pages below it, 324 px of height and one kind of tile | You like the look of Yado Notch better and asked for these changes. We took ideas from it, and no code or artwork | Agreed, look waiting for approval |
+| 2026-12-28 | The first Store submission waits for "Publish now" after Microsoft has checked it | The check can run while you test, and it goes live within minutes of your word | Replaced on 28 December 2026: it goes live by itself |
+| 2026-12-28 | The notch gets a first page, buttons for the pages below it, 324 px of height and one kind of tile | You like the look of Yado Notch better and asked for these changes. We took ideas from it, and no code or artwork | Agreed. You approved the look on 28 December 2026 |
 | 2026-12-28 | The dark notch is close to black. It still follows light and dark, and hides while it has nothing to show | It should seem to belong to the edge of the screen. You asked for the other two before | Proposed |
 | 2026-12-28 | A ruler sets the focus timer, instead of buttons for 5, 15, 25 and 50 minutes | You asked for it. It also works with the wheel and the arrow keys | Agreed |
 | 2026-12-28 | The clipboard page keeps links, colors, files and pictures, too. Still off at first and only in memory | You asked for it. Pictures are limited to 12 and 40 MB, and of files only the paths are kept | Agreed, limits proposed |
@@ -249,5 +249,6 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-28 | New downloads show up among the files | You asked for it. A switch in Settings turns it off | Agreed |
 | 2026-12-28 | Files can be packed into a ZIP archive, always a new one beside the first file | You asked for it. It is written by our own code, so no new library. Making PDFs and converting pictures stay out | Agreed |
 | 2026-12-28 | A button keeps the PC and its screens on. A low battery ends it | You asked for it. Without an end it could empty a laptop | Agreed, the end is proposed |
+| 2026-12-28 | The first Store submission is 1.2.0 instead of 1.1.0, and it goes live by itself once Microsoft has approved it. Replaces waiting for "Publish now" | Your choice, after you tried 1.2.0 | Agreed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

@@ -44,8 +44,8 @@ try {
   Click 'Keep awake'; Start-Sleep -Milliseconds 300; Shot 'awake'; Click 'Keep awake'
   # The buttons for the pages float below. The pointer can go down to them, but beside them it is on the desktop.
   $c = Find 'Tasks'; Go $c.X $c.Y; Start-Sleep -Milliseconds 700; Check 'the buttons below keep it open' (Is-Open) (Notch)
-  [Desk]::Click($false); Check 'and lead to the pages' (Wait-For { Find 'Add a task' }) (Notch)
-  Click 'Add a task'; foreach ($k in 0x54, 0x45, 0x41, 0x20, 0x35, 0x4D) { [Desk]::Keys($k) }; [Desk]::Keys(0x0D)
+  [Desk]::Click($false); Check 'and lead to the pages' (Wait-For { Find 'Add a task*' }) (Notch)
+  Click 'Add a task*'; foreach ($k in 0x54, 0x45, 0x41, 0x20, 0x35, 0x4D) { [Desk]::Keys($k) }; [Desk]::Keys(0x0D)
   Check 'a task is added, with its length' (Wait-For { Find 'tea, 5 min*' }) (Notch); Shot 'tasks'
   Page 'Notes'; Click 'New note'; foreach ($k in 0x48, 0x49) { [Desk]::Keys($k) }; Check 'a note can be written' (Wait-For { Find 'hi*' }) (Notch); Shot 'notes'
   Start-Sleep -Milliseconds 900; Check 'both are saved' (((Get-Content "$data\tasks.toml" -Raw) -like '*tea*') -and ((Get-Content "$data\notes.toml" -Raw) -like '*hi*'))

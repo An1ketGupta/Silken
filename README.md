@@ -22,7 +22,7 @@ Under 4 MB · free · no account · no administrator rights · [all versions](..
 
 It comes out of the top edge when it has something to say, and goes away again.
 
-<img alt="The notch plays music, holds files, finds a copied text, runs a focus timer and shows a question from Claude Code" src="docs/pictures/notch.webp">
+<img alt="The notch shows music, a timer, the month and tasks on its first page, then tasks, notes, the clipboard, files, the focus timer and a question from Codex" src="docs/pictures/notch.webp">
 
 - **Music:** what's playing, with its cover. A click goes to the app, or to the right tab in the browser.
 - **Files:** drop them on it, and drag them out where you need them. New screenshots and downloads show up by themselves, and several can be packed into a ZIP archive.

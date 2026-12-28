@@ -144,7 +144,7 @@ Built on the branch `notch` on 26 December 2026. You asked for it after seeing [
 
 | Stage | Result | State |
 |---|---|---|
-| **1. The notch** | The shape, opening and closing, its first page with music, battery and switches, news about the battery and headphones, and its page in Settings | Built. Its look is waiting for approval |
+| **1. The notch** | The shape, opening and closing, its first page with music, battery and switches, news about the battery and headphones, and its page in Settings | Built. You approved its look on 28 December 2026, with the new first page |
 | **2. Files and screenshots** | Drop files in and drag them out, and new screenshots appear. PDFs, converting, resizing and shrinking pictures were left out at your request | Built |
 | **3. Clipboard and timer** | History with search and pins, a focus timer and a stopwatch | Built |
 | **4. Files from a phone** | A QR code opens a page on the phone, which sends files over Wi-Fi | Left out at your request |
