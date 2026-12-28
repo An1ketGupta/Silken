@@ -64,11 +64,10 @@ pub fn here() -> (i32, i32) {
     unsafe {
         let mut r = RECT::default();
         if let Some((h, false)) = crate::apps::front() && !crate::apps::minimized(h) && GetWindowRect(HWND(h as _), &mut r).is_ok() { return ((r.left + r.right) / 2, (r.top + r.bottom) / 2) }
-        let mut p = POINT::default();
-        let _ = GetCursorPos(&mut p);
-        (p.x, p.y)
+        pointer()
     }
 }
+pub fn pointer() -> (i32, i32) { let mut p = POINT::default(); unsafe { let _ = GetCursorPos(&mut p); } (p.x, p.y) }
 
 /// Tells when Windows' own Start comes up, as [`Event::WindowsStart`], through the interface Windows has for that.
 pub struct StartWatch { of: IAppVisibility, cookie: u32 }

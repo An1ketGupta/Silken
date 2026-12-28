@@ -64,6 +64,14 @@ fn read(path: &str, room: &mut Room) -> Option<Vec<Entry>> {
         }
     }
 }
+/// The names in a folder, and whether each is a folder too. Without the files that Windows hides from everyone.
+pub(crate) fn names(path: &str) -> Option<Vec<(String, bool)>> { Some(read(path, &mut room())?.into_iter().map(|e| (e.name, e.folder)).collect()) }
+/// The number that Windows knows a folder by.
+fn number(h: &OwnedHandle) -> Option<u64> {
+    let mut i = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(raw(h), &mut i) }.ok()?;
+    Some((i.nFileIndexHigh as u64) << 32 | i.nFileIndexLow as u64)
+}
 fn entry(i: &FILE_ID_BOTH_DIR_INFO, name: String) -> Option<Entry> {
     let is = |a: FILE_FLAGS_AND_ATTRIBUTES| i.FileAttributes & a.0 != 0;
     // Windows hides its own files twice.
@@ -135,9 +143,7 @@ impl Drop for Map { fn drop(&mut self) { unsafe { let _ = UnmapViewOfFile(self.a
 fn walk(root: &str, stop: &AtomicBool) -> Option<Builder> {
     struct All { b: Builder, next: Vec<(u32, String)>, busy: usize }
     let top = open(&format!("{root}\\"), FILE_READ_ATTRIBUTES.0).ok()?;
-    let mut i = BY_HANDLE_FILE_INFORMATION::default();
-    unsafe { GetFileInformationByHandle(raw(&top), &mut i) }.ok()?;
-    let all = Mutex::new(All { b: Builder::new(root, (i.nFileIndexHigh as u64) << 32 | i.nFileIndexLow as u64), next: vec![(0, format!("{root}\\"))], busy: 0 });
+    let all = Mutex::new(All { b: Builder::new(root, number(&top)?), next: vec![(0, format!("{root}\\"))], busy: 0 });
     let more = Condvar::new();
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(2, 8);
     std::thread::scope(|s| for _ in 0..threads {
@@ -223,6 +229,18 @@ impl Drive {
         self.next = next;
         true
     }
+    /// Reads one folder again, because we changed something in it. Some drives have no journal that would tell.
+    fn again(&mut self, folder: &str) -> Option<()> {
+        if self.map.is_none() { self.map = Map::open(&self.file).ok() }
+        let v = self.map.as_ref()?.view()?;
+        let id = number(&open(folder, FILE_READ_ATTRIBUTES.0).ok()?)?;
+        let (mut dirs, mut room) = (vec![self.changes.dir(&v, id)?], room());
+        while let Some(d) = dirs.pop() {
+            if let Some(all) = self.changes.path(&v, d).and_then(|p| read(&p, &mut room)) { dirs.extend(self.changes.set(&v, d, &all)) }
+        }
+        self.changes.settle(&v);
+        Some(())
+    }
     /// Lets go of the memory, and writes the changes into the file once there are many or the journal would forget them.
     fn rest(&mut self) {
         let Some(v) = self.map.as_ref().and_then(Map::view) else { return };
@@ -266,6 +284,11 @@ impl Drives {
             if !stop.load(Ordering::Relaxed) { post(Event::Listed) }
         });
         if begun.is_err() { self.walking.store(false, Ordering::Relaxed) }
+    }
+    /// Call after changing something in a folder.
+    pub fn again(&mut self, folder: &str) {
+        let folder = if folder.len() == 2 { format!("{folder}\\") } else { folder.into() };
+        if let Some(d) = self.all.iter_mut().find(|d| folder.get(..2).is_some_and(|f| f.eq_ignore_ascii_case(&d.root))) { d.again(&folder); }
     }
     /// Takes over what a walk has found.
     pub fn take(&mut self) {
@@ -361,6 +384,12 @@ mod tests {
         std::fs::rename(mine.join(format!("two/deep/{a}.txt")), mine.join(format!("{b}.txt"))).unwrap();
         say("moved away", &mut d, &a, 0);
         say("and renamed", &mut d, &b, 1);
+        // Told by us, without asking the journal.
+        std::fs::rename(mine.join(format!("{b}.txt")), mine.join(format!("{b}{b}.txt"))).unwrap();
+        let t = Instant::now();
+        d.again(&mine.canonicalize().unwrap().to_string_lossy()[4..]);
+        println!("read one folder again in {:?}", t.elapsed());
+        assert_eq!(d.search(&look(&b), 40).unwrap().iter().map(|f| f.name.clone()).collect::<Vec<_>>(), [format!("{b}{b}.txt")]);
         // As if the program had been closed: from the file and the journal alone.
         d.rest();
         for x in &mut d.all { (x.changes, x.next) = (Changes::default(), -1) }

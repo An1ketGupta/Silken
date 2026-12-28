@@ -19,6 +19,7 @@ pub mod shelf;
 pub mod overview;
 pub mod pages;
 pub mod panel;
+pub mod peek;
 pub mod pixels;
 pub mod pointer;
 pub mod product;

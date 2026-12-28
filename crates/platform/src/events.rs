@@ -1,4 +1,4 @@
-use shell_core::{apps::{App, Background, Handle, Window}, pixels::Dress, search::{Found, Look}, shortcut::Shortcut};
+use shell_core::{apps::{App, Background, Handle, Window}, pixels::Dress, peek::{Peek, Refused}, search::{Found, Look}, shortcut::Shortcut};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::sync::{Mutex, atomic::{AtomicIsize, AtomicU32, Ordering}};
@@ -9,7 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub type WinId = isize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key { Left, Right, Up, Down, Home, End, Enter, Escape, Menu, Tab, Back, Delete, SelectAll, Copy, Cut, Paste }
+pub enum Key { Left, Right, Up, Down, Home, End, Enter, Escape, Menu, Tab, Back, Delete, SelectAll, Copy, Cut, Paste, /** F2. */ Rename, /** Ctrl+Space. */ Peek }
 
 /// What an assistive tool asked a control to become.
 #[derive(Clone, Debug, PartialEq)]
@@ -118,6 +118,12 @@ pub enum Event {
     Found { look: Look, files: Vec<Found> },
     /// The names of the files on a drive are known now, so searching again finds more.
     Listed,
+    /// What is in a file or folder.
+    Peek(Peek),
+    /// A file or folder got another path, or kept its own.
+    Renamed { path: String, to: Result<String, Refused> },
+    /// A file or folder went to the Recycle Bin, or didn't.
+    Recycled { path: String, done: Result<(), Refused> },
     /// What an app offers besides being opened.
     Options(shell_core::options::Options),
     /// Whether an app was started as administrator. If not, the user probably said no.

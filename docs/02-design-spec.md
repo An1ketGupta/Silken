@@ -178,6 +178,11 @@ Separate groups, 8 px apart:
 - **Kinds:** once something is typed, a row below the search line offers All, Apps, Folders, Documents, Pictures, Videos, Music, Code and Inside files. Tab goes to the next one and Shift+Tab back, or click one. It always opens with All, and Esc goes back to it. With nothing typed, a kind of file lists the latest.
 - **One kind** shows up to eight results. Without any, it offers a web search, and for Inside files also the page where Windows' index is set up. Neither is chosen by itself.
 - **No results:** offer web search. Never show a blank panel.
+- **Preview:** a card of 320 px beside the launcher, with the start of a text, a picture, or the first names in a folder, and below it the name, kind, size, age and folder. Ctrl+Space or the menu shows it, and it follows the chosen file. It is off each time the launcher opens. Esc closes it first. On a narrow screen the launcher moves aside, and below 200 px for the card it says that there is no room.
+- **The menu of a file:** Open, Run as administrator for programs, Show in its folder, Preview, Copy file, Copy path, Rename, Move to the Recycle Bin.
+- **Rename:** F2 or the menu. The name takes the place of the search, with all but the ending selected. What Windows wouldn't take is said below it while the text stays.
+- **What became of it** is said where the kinds are, until the next key.
+- **Dragging a row** takes the file along. The launcher stays until the pointer has left it, so letting go too early does nothing.
 - **Slow file results** appear below the apps and never move the item already selected. If only a web search is left while files may still turn up, nothing is selected yet, so Enter can't send a search by accident.
 - **Room:** at most four apps, two settings pages and four files, and fewer files on a low screen. The list never scrolls.
 

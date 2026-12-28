@@ -16,7 +16,7 @@ pub type Rgba = [f32; 4];
 fn color(c: Rgba) -> D2D1_COLOR_F { D2D1_COLOR_F { r: c[0], g: c[1], b: c[2], a: c[3] } }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Font { Text, Bold, /** Large text: titles and big numbers. */ Title, Icon }
+pub enum Font { Text, Bold, /** Large text: titles and big numbers. */ Title, Icon, /** Every letter equally wide. */ Code }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Align { Left, Center, Right }
 
@@ -110,7 +110,7 @@ impl Gfx {
     fn format(&self, font: Font, px: f32) -> Result<IDWriteTextFormat> {
         let key = (font, (px * 4.) as u32);
         if let Some(f) = self.formats.borrow().get(&key) { return Ok(f.clone()) }
-        let family = match font { Font::Icon => w!("Segoe Fluent Icons"), Font::Title => w!("Segoe UI Variable Display"), _ => w!("Segoe UI Variable Text") };
+        let family = match font { Font::Icon => w!("Segoe Fluent Icons"), Font::Title => w!("Segoe UI Variable Display"), Font::Code => w!("Consolas"), _ => w!("Segoe UI Variable Text") };
         let weight = if matches!(font, Font::Bold | Font::Title) { DWRITE_FONT_WEIGHT_SEMI_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL };
         unsafe {
             let f = self.write.CreateTextFormat(family, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, w!("en-us"))?;

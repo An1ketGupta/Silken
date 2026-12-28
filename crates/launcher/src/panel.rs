@@ -1,11 +1,14 @@
 //! Draws the launcher and knows where everything in it is.
+use crate::preview::{self, Preview};
 use platform::access::{Access, Control, Role, State};
 use platform::comp::*;
+use platform::files::Drops;
 use platform::gfx::{Align, Canvas, Font, Gfx, Scene};
 use platform::shell::Monitor;
+use platform::system;
 use platform::window::{self, Keys, Surface};
 use platform::{Interface, Rect, Result, WinId};
-use shell_core::{apps::App, edit::Line, search::{Hit, Kind, Open}};
+use shell_core::{apps::App, edit::Line, peek::{Inside, Peek}, search::{Hit, Kind, Open}};
 use std::collections::HashMap;
 use ui::glass::{ROOM as EDGE, rounded};
 use ui::motion::{appear, blink, resize, v2, v3};
@@ -29,6 +32,7 @@ const ICON: f32 = 28.;
 /// Where icons and headings start.
 const SIDE: f32 = 23.;
 const HINT: &str = "Search apps and files, or calculate";
+const NAME: &str = "New name";
 /// Pictures kept, about 7 KB each at 125% scaling.
 const PICTURES: usize = 120;
 
@@ -37,6 +41,8 @@ const LIST_ID: u64 = 2;
 const NEWS_ID: u64 = 3;
 pub const MORE_ID: u64 = 4;
 const KINDS_ID: u64 = 5;
+const PEEK_ID: u64 = 6;
+const NOTE_ID: u64 = 7;
 const ROWS: u64 = 10;
 const CHIPS: u64 = 100;
 
@@ -51,6 +57,25 @@ fn more_in((y, high, _): (f32, f32, bool)) -> [f32; 4] { [WIDTH - SIDE + 3. - MO
 
 /// The name of the group while nothing is typed yet.
 const RECENT: &str = "Recently opened";
+
+/// Everything the launcher shows at a moment.
+#[derive(Clone, Copy)]
+pub struct View<'a> {
+    pub line: &'a Line,
+    /// The line holds a new name for a file, not a search.
+    pub naming: bool,
+    /// The kinds to choose from, and the one that is chosen.
+    pub kind: Option<Kind>,
+    /// Something to say, in place of the kinds.
+    pub note: Option<&'a str>,
+    pub hits: &'a [Hit],
+    pub recent: bool,
+    pub chosen: Option<usize>,
+    /// The user picked that one.
+    pub moved: bool,
+    pub peek: Option<&'a Peek>,
+}
+impl View<'_> { fn strip(&self) -> bool { self.kind.is_some() || self.note.is_some() } }
 
 /// Where the results start.
 fn top(kinds: bool) -> f32 { if kinds { FIELD + KINDS } else { FIELD } }
@@ -127,6 +152,8 @@ fn paint_rows(g: &Gfx, c: &Canvas, t: &Theme, hits: &[Hit], rows: &[(f32, f32, b
 }
 
 pub struct Panel {
+    /// Says when something dragged from here leaves the window. Nothing can be dropped on it.
+    _drops: Option<Drops>,
     access: Access,
     scene: Scene,
     surface: Surface,
@@ -137,6 +164,7 @@ pub struct Panel {
     /// The kinds to choose from, while they are shown.
     kinds: SpriteVisual,
     kind: Option<Kind>,
+    note: Option<String>,
     chips: Vec<(f32, f32)>,
     /// Everything on the glass. Cut off where the glass ends, as that grows and shrinks.
     list: SpriteVisual,
@@ -155,6 +183,10 @@ pub struct Panel {
     rows: Vec<(f32, f32, bool)>,
     /// The row that shows the button for more.
     more: Option<usize>,
+    /// Made when it is first needed.
+    preview: Option<Preview>,
+    /// How large the preview is while there is one, at 100% scaling.
+    aside: Option<(f32, f32)>,
     /// The corner of the window on the screen.
     corner: (i32, i32),
     blinks: bool,
@@ -166,6 +198,7 @@ impl Panel {
         let surface = Surface::new(window::Kind::Popup, "Launcher")?;
         surface.keys(Keys::Typing);
         let access = Access::new(&surface);
+        let drops = Drops::new(&surface).ok();
         let scene = g.scene(&surface)?;
         let glass = Glass::new(g, t, t.radius.large * s, s)?;
         scene.root.Children()?.InsertAtTop(&glass.root)?;
@@ -182,8 +215,8 @@ impl Panel {
         let top = on.Children()?;
         for v in [&glow, &list, &kinds, &field, &caret] { top.InsertAtTop(v)? }
         top.InsertAtTop(&icons)?;
-        let mut p = Self { access, scene, surface, monitor, glass, field, caret, kinds, kind: None, chips: chips(g, t.size.body, s), list, glow, icons, pictures: HashMap::new(), clock: 0, shift: 0., height: FIELD, window: 0, text: t.size.input, shown: false, rows: vec![], more: None, corner: (0, 0), blinks: t.animate };
-        p.draw(g, t, &Line::default(), None, &[], false, None, false)?;
+        let mut p = Self { _drops: drops, access, scene, surface, monitor, glass, field, caret, kinds, kind: None, note: None, chips: chips(g, t.size.body, s), list, glow, icons, pictures: HashMap::new(), clock: 0, shift: 0., height: FIELD, window: 0, text: t.size.input, shown: false, rows: vec![], more: None, preview: None, aside: None, corner: (0, 0), blinks: t.animate };
+        p.draw(g, t, View { line: &Line::default(), naming: false, kind: None, note: None, hits: &[], recent: false, chosen: None, moved: false, peek: None })?;
         Ok(p)
     }
     pub fn id(&self) -> WinId { self.surface.id() }
@@ -223,30 +256,33 @@ impl Panel {
     fn room(&self) -> f32 { self.monitor.rect.height() as f32 / self.monitor.scale * 0.8 - 2. * PAD }
     pub fn fits(&self, hits: &[Hit], recent: bool, kinds: bool) -> bool { layout(hits, recent, kinds).1 <= self.room() }
 
-    #[allow(clippy::too_many_arguments)]
     /// Draws it all. True if the window should get smaller, with [`Panel::settle`], once the glass has.
-    pub fn draw(&mut self, g: &Gfx, t: &Theme, line: &Line, kind: Option<Kind>, hits: &[Hit], recent: bool, chosen: Option<usize>, moved: bool) -> Result<bool> {
+    pub fn draw(&mut self, g: &Gfx, t: &Theme, v: View) -> Result<bool> {
+        let View { line, hits, recent, chosen, .. } = v;
         let s = self.monitor.scale;
-        let (rows, height) = layout(hits, recent, kind.is_some());
+        let (rows, height) = layout(hits, recent, v.strip());
         (self.rows, self.height) = (rows, height);
         self.more = chosen.filter(|i| hits.get(*i).is_some_and(has_more));
         let (w, h) = ((WIDTH * s).round(), (height * s).round());
         let r = self.monitor.rect;
+        self.aside = v.peek.and_then(|_| self.beside());
         // On a very low screen, move up rather than run off the bottom.
         let usual = r.top + (r.height() as f32 * 0.2) as i32;
         let raised = usual > r.bottom - h as i32 - (PAD * s) as i32;
         let smooth = self.shown && t.animate && !raised;
         // The window has to be large enough before the glass grows, and may only shrink after it.
         let later = smooth && h as i32 != self.window && (h as i32) < self.window;
-        if !later { self.fit(h as i32) }
+        // A preview needs its room at once.
+        self.fit(if later { self.window } else { h as i32 });
         let e = (EDGE * s).round();
         self.glass.root.SetOffset(v3(e, e))?;
         resize(&g.comp, &self.glass.root.cast()?, w, h, t.time.open, smooth)?;
-        self.draw_field(g, t, line, w)?;
-        self.draw_kinds(g, t, kind, w)?;
+        self.draw_field(g, t, line, v.naming, w)?;
+        self.draw_strip(g, t, v.kind, v.note, w)?;
         self.draw_list(g, t, hits, recent, chosen, w, h)?;
         self.draw_icons(g, hits)?;
-        self.tell(line, hits, recent, chosen, moved);
+        self.draw_preview(g, t, v.peek)?;
+        self.tell(&v);
         Ok(later)
     }
     /// Makes the window as high as the glass.
@@ -255,13 +291,32 @@ impl Panel {
         self.window = h;
         let (r, s) = (self.monitor.rect, self.monitor.scale);
         let (w, e) = ((WIDTH * s).round() as i32, (EDGE * s).round() as i32);
-        let left = r.left + (r.width() - w) / 2;
+        let (more, high) = self.aside.map_or((0, 0), |(w, h)| (((preview::GAP + w) * s).round() as i32, (h * s).round() as i32));
+        let (all, h) = (w + more, h.max(high));
+        // It only moves aside if the preview has no room beside it.
+        let left = (r.left + (r.width() - w) / 2).min(r.right - all - (PAD * s) as i32).max(r.left);
         let top = (r.top + (r.height() as f32 * 0.2) as i32).min(r.bottom - h - (PAD * s) as i32).max(r.top);
         self.corner = (left - e, top - e);
-        self.surface.place(Rect::new(left - e, top - e, left + w + e, top + h + e));
+        self.surface.place(Rect::new(left - e, top - e, left + all + e, top + h + e));
     }
 
-    fn draw_field(&mut self, g: &Gfx, t: &Theme, line: &Line, w: f32) -> Result<()> {
+    /// How large a preview can be on this screen, at 100% scaling.
+    fn beside(&self) -> Option<(f32, f32)> {
+        let wide = (self.monitor.rect.width() as f32 / self.monitor.scale - WIDTH - preview::GAP - 2. * PAD).min(preview::WIDTH);
+        (wide >= preview::LEAST).then(|| (wide, preview::HIGH.min(self.room())))
+    }
+    /// How large pictures in a preview may be, in pixels. Nothing if the screen is too narrow for one.
+    pub fn peek_room(&self) -> Option<(u32, u32)> { self.beside().map(|(w, h)| preview::room(w, h, self.monitor.scale)) }
+    fn draw_preview(&mut self, g: &Gfx, t: &Theme, p: Option<&Peek>) -> Result<()> {
+        let s = self.monitor.scale;
+        let (Some(p), Some((w, h))) = (p, self.aside) else { return self.preview.as_mut().map_or(Ok(()), Preview::hide) };
+        if self.preview.is_none() { self.preview = Some(Preview::new(g, t, &self.scene.root, s)?) }
+        let e = (EDGE * s).round();
+        let area = [e + ((WIDTH + preview::GAP) * s).round(), e, (w * s).round(), (h * s).round()];
+        self.preview.as_mut().map_or(Ok(()), |v| v.show(g, t, p, area, system::now(), s))
+    }
+
+    fn draw_field(&mut self, g: &Gfx, t: &Theme, line: &Line, naming: bool, w: f32) -> Result<()> {
         let s = self.monitor.scale;
         let (h, px, wide) = (FIELD * s, self.text * s, w - (LEFT + 20.) * s);
         let caret = g.text_at(line.text(), Font::Text, px, line.cursor());
@@ -278,10 +333,10 @@ impl Panel {
                 c.fill([LEFT * s + a, 17. * s, b - a, h - 34. * s], 4. * s, [t.accent[0], t.accent[1], t.accent[2], if t.contrast { 0.45 } else { 0.3 }])?;
             }
             c.within([LEFT * s - 1., 0., wide + 2., h], |c| {
-                if line.is_empty() { c.text(HINT, Font::Text, px, [LEFT * s, 0., wide, h], Align::Left, t.text2) }
+                if line.is_empty() { c.text(if naming { NAME } else { HINT }, Font::Text, px, [LEFT * s, 0., wide, h], Align::Left, t.text2) }
                 else { c.text(line.text(), Font::Text, px, [LEFT * s - shift, 0., 100_000., h], Align::Left, t.text) }
             })?;
-            c.text("\u{E721}", Font::Icon, 20. * s, [SIDE * s, 0., 24. * s, h], Align::Left, t.text2)
+            c.text(if naming { "\u{E8AC}" } else { "\u{E721}" }, Font::Icon, 20. * s, [SIDE * s, 0., 24. * s, h], Align::Left, t.text2)
         })?)?;
         let x = LEFT * s + caret - shift;
         self.caret.SetOffset(v3(x.round(), (h - 26. * s) / 2.))?;
@@ -290,14 +345,19 @@ impl Panel {
         Ok(())
     }
 
-    fn draw_kinds(&mut self, g: &Gfx, t: &Theme, kind: Option<Kind>, w: f32) -> Result<()> {
-        if kind == self.kind { return Ok(()) }
-        self.kind = kind;
-        self.kinds.SetIsVisible(kind.is_some())?;
-        let (Some(kind), s) = (kind, self.monitor.scale) else { return Ok(()) };
+    /// The kinds, or a line of text in their place.
+    fn draw_strip(&mut self, g: &Gfx, t: &Theme, kind: Option<Kind>, note: Option<&str>, w: f32) -> Result<()> {
+        if kind == self.kind && note == self.note.as_deref() { return Ok(()) }
+        (self.kind, self.note) = (kind, note.map(Into::into));
+        self.kinds.SetIsVisible(kind.is_some() || note.is_some())?;
+        let s = self.monitor.scale;
         self.kinds.SetOffset(v3(0., (FIELD * s).round()))?;
         self.kinds.SetSize(v2(w, (KINDS * s).round()))?;
-        self.kinds.SetBrush(&g.draw(w, (KINDS * s).round(), |c| paint_kinds(c, t, &self.chips, kind, s))?)
+        self.kinds.SetBrush(&g.draw(w, (KINDS * s).round(), |c| match (note, kind) {
+            (Some(n), _) => c.text(n, Font::Text, t.size.body * s, [SIDE * s, 2. * s, w - 2. * SIDE * s, CHIP * s], Align::Left, t.text2),
+            (_, Some(k)) => paint_kinds(c, t, &self.chips, k, s),
+            _ => Ok(()),
+        })?)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -306,7 +366,7 @@ impl Panel {
         self.list.SetIsVisible(!hits.is_empty())?;
         self.glow.SetIsVisible(chosen.is_some())?;
         if hits.is_empty() { return Ok(()) }
-        let from = top(self.kind.is_some());
+        let from = self.top();
         let top = from * s;
         self.list.SetOffset(v3(0., top))?;
         self.list.SetSize(v2(w, h - top))?;
@@ -321,6 +381,7 @@ impl Panel {
         Ok(())
     }
 
+    fn top(&self) -> f32 { top(self.kind.is_some() || self.note.is_some()) }
     fn picture_size(&self) -> u32 { (ICON * self.monitor.scale).round() as u32 }
 
     fn draw_icons(&mut self, g: &Gfx, hits: &[Hit]) -> Result<()> {
@@ -366,25 +427,35 @@ impl Panel {
     }
     pub fn kind_at(&self, x: i32, y: i32) -> Option<Kind> {
         let (x, y) = self.inside(x, y);
-        if self.kind.is_none() || !(FIELD..FIELD + KINDS).contains(&y) { return None }
+        if self.kind.is_none() || self.note.is_some() || !(FIELD..FIELD + KINDS).contains(&y) { return None }
         let x = x * self.monitor.scale;
         self.chips.iter().zip(Kind::EVERY).find(|((from, w), _)| (*from..from + w).contains(&x)).map(|(_, k)| k.0)
     }
     pub fn kind_of(id: u64) -> Option<Kind> { Kind::EVERY.get(id.checked_sub(CHIPS)? as usize).map(|k| k.0) }
     pub fn in_field(&self, x: i32, y: i32) -> bool { let (x, y) = self.inside(x, y); (0. ..WIDTH).contains(&x) && (0. ..FIELD).contains(&y) }
-    pub fn outside(&self, x: i32, y: i32) -> bool { let (x, y) = self.inside(x, y); !(0. ..WIDTH).contains(&x) || !(0. ..self.height).contains(&y) }
+    /// Whether this is neither on the launcher nor on the preview.
+    pub fn outside(&self, x: i32, y: i32) -> bool {
+        let (x, y) = self.inside(x, y);
+        let on = |from: f32, w: f32, h: f32| (from..from + w).contains(&x) && (0. ..h).contains(&y);
+        !on(0., WIDTH, self.height) && !self.aside.is_some_and(|(w, h)| on(WIDTH + preview::GAP, w, h))
+    }
+    /// Whether the pointer has left the window, also during a drag.
+    pub fn left(&self) -> bool { let (x, y) = platform::shell::pointer(); !self.surface.area().contains(x, y) }
     pub fn text_at(&self, g: &Gfx, line: &Line, x: i32) -> usize {
         let s = self.monitor.scale;
         g.text_hit(line.text(), Font::Text, self.text * s, x as f32 - (EDGE + LEFT) * s + self.shift)
     }
 
     pub fn row_of(id: u64) -> Option<usize> { id.checked_sub(ROWS).map(|i| i as usize) }
-    fn tell(&mut self, line: &Line, hits: &[Hit], recent: bool, chosen: Option<usize>, moved: bool) {
+    fn tell(&mut self, v: &View) {
+        let View { line, hits, recent, chosen, moved, .. } = *v;
         let s = self.monitor.scale;
         let area = |y: f32, h: f32| Rect::new((EDGE * s) as i32, ((EDGE + y) * s) as i32, ((EDGE + WIDTH) * s) as i32, ((EDGE + y + h) * s) as i32);
-        let hint = State::Text { line: line.clone(), hint: HINT.into() };
-        let mut c = vec![Control::new(FIELD_ID, "Search", Role::TextInput, area(0., FIELD)).state(hint)];
-        if let Some(now) = self.kind {
+        let (called, hint) = if v.naming { (NAME, NAME) } else { ("Search", HINT) };
+        let hint = State::Text { line: line.clone(), hint: hint.into() };
+        let mut c = vec![Control::new(FIELD_ID, called, Role::TextInput, area(0., FIELD)).state(hint)];
+        if let Some(n) = v.note { c.push(Control::new(NOTE_ID, n, Role::Label, area(FIELD, KINDS)).state(State::Live)) }
+        if let Some(now) = self.kind.filter(|_| v.note.is_none()) {
             c.push(Control::new(KINDS_ID, "Show", Role::RadioGroup, area(FIELD, KINDS)));
             for (i, ((x, w), (k, name))) in self.chips.iter().zip(Kind::EVERY).enumerate() {
                 let mut r = area(FIELD + 2., CHIP);
@@ -400,7 +471,7 @@ impl Panel {
             let first = &hits[0];
             let n = hits.len();
             c.push(Control::new(NEWS_ID, if recent { format!("{n} opened lately") } else { format!("{only}{}, {}. {n} result{}", first.name, first.detail, if n == 1 { "" } else { "s" }) }, Role::Label, area(FIELD, 1.)).state(State::Live));
-            c.push(Control::new(LIST_ID, if recent { RECENT } else { "Results" }, Role::ListBox, area(top(self.kind.is_some()), self.height - top(self.kind.is_some()))));
+            c.push(Control::new(LIST_ID, if recent { RECENT } else { "Results" }, Role::ListBox, area(self.top(), self.height - self.top())));
             for (i, (h, r)) in hits.iter().zip(&self.rows).enumerate() {
                 c.push(Control::new(ROWS + i as u64, format!("{}, {}", h.name, h.detail), Role::ListBoxOption, area(r.0, r.1)).state(State::Chosen(chosen == Some(i))).inside(LIST_ID));
             }
@@ -408,6 +479,12 @@ impl Panel {
                 let [x, y, w, h] = more_in(self.rows[i]);
                 c.push(Control::new(MORE_ID, "Options", Role::Button, Rect::new(((EDGE + x) * s) as i32, ((EDGE + y) * s) as i32, ((EDGE + x + w) * s) as i32, ((EDGE + y + h) * s) as i32)).help(hits[i].name.clone()));
             }
+        }
+        if let (Some(p), Some((w, h))) = (v.peek.filter(|p| p.inside != Inside::Waiting), self.aside) {
+            let mut r = area(0., h);
+            (r.left, r.right) = (((EDGE + WIDTH + preview::GAP) * s) as i32, ((EDGE + WIDTH + preview::GAP + w) * s) as i32);
+            let (at, folder) = preview::place(p, system::now());
+            c.push(Control::new(PEEK_ID, format!("Preview of {}. {}. {at}. {folder}", p.name(), p.about()), Role::Label, r).state(State::Live));
         }
         self.access.set_with("Launcher", Role::Dialog, &c, FIELD_ID, chosen.filter(|_| moved).map_or(0, |i| ROWS + i as u64));
     }
@@ -433,6 +510,7 @@ mod tests {
     fn pictures() {
         let _session = platform::window::start().unwrap().expect("another copy is running");
         let g = Gfx::new().unwrap();
+        preview::tests::draw(&g);
         let hits = [
             Hit { open: Open::App(App::new("Visual Studio Code", None, None)), name: "Visual Studio Code".into(), detail: "App".into() },
             Hit { open: Open::File { path: String::new(), folder: false }, name: "Notes about code.docx".into(), detail: "Documents".into() },

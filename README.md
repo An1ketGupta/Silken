@@ -43,7 +43,7 @@ Each has a wallpaper to go with it, if you want it.
 | **Dock** | Your apps at the bottom, left or right, with live previews. Drop a file on an icon to open it. An arrow lists the apps that run in the background, so you can quit them |
 | **Top bar** | The app in front, what's playing, network, volume, battery and time. It slides in at the top edge and hides again |
 | **Start** | Your pinned apps, all apps and recent files. It can open with the Windows key |
-| **Launcher** | Open an app, find any file on your PC, a word in a document or a setting, or work out a sum |
+| **Launcher** | Open an app, find any file on your PC, a word in a document or a setting, or work out a sum. Preview, rename or drag out what you found |
 | **Control Center** | Wi-Fi, Bluetooth, brightness, the volume of each app, music, and a calendar with your notifications |
 | **Overview** | Every open window at once, as live pictures |
 

@@ -1,5 +1,6 @@
 use super::*;
 use platform::Rect;
+use shell_core::peek::Inside;
 use platform::window::start;
 use shell_core::options::Recent;
 
@@ -79,6 +80,84 @@ fn what_else_a_result_offers() {
     assert!(l.line.is_empty() && l.kind == Kind::Documents);
     key(&mut l, Key::Escape, with);
     assert!(l.open && l.kind == Kind::All && l.kinds().is_none());
+
+    // What can be done with a file. Only a made-up one, which isn't there.
+    let (dir, plan) = ("C:\\not there 7391", "C:\\not there 7391\\Test plan.docx");
+    let file = |name: &str| Found { path: format!("{dir}\\{name}"), name: name.into(), ..Default::default() };
+    l.handle(&Event::Typed { win, text: "test".into() }).unwrap();
+    for _ in 0..3 { key(&mut l, Key::Tab, with) }
+    let look = l.look();
+    l.handle(&Event::Found { look, files: vec![file("Test plan.docx"), file("Test.txt")] }).unwrap();
+    let at_plan = l.hits.iter().position(|h| h.name == "Test plan.docx").unwrap();
+    while l.chosen != Some(at_plan) { key(&mut l, Key::Down, with) }
+    key(&mut l, Key::Menu, with);
+    assert!(l.menu.take().is_some());
+
+    // The preview follows the chosen file. A late answer about another one is ignored.
+    key(&mut l, Key::Peek, with);
+    assert_eq!(l.peek, Some(Peek::new(plan)));
+    let about = |path: &str| Event::Peek(Peek { inside: Inside::Text(vec!["Hello".into()]), ..Peek::new(path) });
+    l.handle(&about("C:\\other.txt")).unwrap();
+    assert_eq!(l.peek, Some(Peek::new(plan)));
+    l.handle(&about(plan)).unwrap();
+    assert_ne!(l.peek, Some(Peek::new(plan)));
+    let p = l.panel.as_ref().unwrap();
+    let on = |x: f32, y: f32| (((x + ui::glass::ROOM) * 1.25) as i32, ((y + ui::glass::ROOM) * 1.25) as i32);
+    let ((x, y), (fx, fy)) = (on(800., 300.), on(1010., 300.));
+    assert!(!p.outside(x, y) && p.row(x, y).is_none() && p.outside(fx, fy), "a click on the preview closes nothing");
+    key(&mut l, Key::Down, with);
+    assert_eq!(l.peek.as_ref().map(|p| p.path.clone()), l.file().map(|f| f.0));
+    key(&mut l, Key::Up, with);
+    key(&mut l, Key::Escape, with);
+    assert!(l.open && !l.peeking && l.peek.is_none() && !l.line.is_empty(), "Escape closes only the preview");
+
+    // A new name is typed in place of the search, with all but the ending selected.
+    key(&mut l, Key::Rename, with);
+    assert_eq!(l.naming.as_ref().map(|n| n.line.selected()), Some("Test plan"));
+    l.handle(&Event::Typed { win, text: "a/b".into() }).unwrap();
+    key(&mut l, Key::Enter, with);
+    assert!(l.note.as_deref().is_some_and(|n| n.contains("can't have")) && !l.naming.as_ref().unwrap().busy && l.line.text() == "test");
+    key(&mut l, Key::Escape, with);
+    assert!(l.naming.is_none() && l.open && l.line.text() == "test");
+    key(&mut l, Key::Rename, with);
+    l.handle(&Event::Typed { win, text: "Done".into() }).unwrap();
+    key(&mut l, Key::Enter, with);
+    assert!(l.naming.as_ref().unwrap().busy);
+    l.handle(&Event::Renamed { path: plan.into(), to: Err(Refused::Exists) }).unwrap();
+    assert!(l.naming.as_ref().is_some_and(|n| !n.busy && n.line.text() == "Done.docx") && l.note.as_deref() == Some(Refused::Exists.why()));
+    let done = format!("{dir}\\Done.docx");
+    l.handle(&Event::Renamed { path: plan.into(), to: Ok(done.clone()) }).unwrap();
+    assert!(l.naming.is_none() && l.hits[at_plan].name == "Done.docx" && l.file() == Some((done.clone(), false)), "it stays in the list under its new name");
+
+    // The button held down and moved takes the file along. Without moving, it stays a click.
+    let (hx, hy) = on(200., 64. + panel::KINDS + 28. + 46. * at_plan as f32 + 20.);
+    l.handle(&Event::Down { win, x: hx, y: hy }).unwrap();
+    l.handle(&Event::Move { win, x: hx + 4, y: hy }).unwrap();
+    assert!(l.press.as_ref().is_some_and(|p| p.0 == done) && !l.carrying);
+    l.handle(&Event::Move { win, x: hx + 12, y: hy }).unwrap();
+    assert!(l.carrying && l.press.is_none() && l.open);
+    l.handle(&Event::Dragged { win, dropped: false }).unwrap();
+    assert!(!l.carrying && l.open && l.history == History::default());
+
+    // Gone from the list once it is in the Recycle Bin, and what comes next is never a web search.
+    l.handle(&Event::Recycled { path: "C:\\else".into(), done: Err(Refused::InUse) }).unwrap();
+    assert_eq!(l.hits.len(), 2);
+    l.open = true;
+    l.handle(&Event::Recycled { path: dir.into(), done: Ok(()) }).unwrap();
+    assert!(l.hits.is_empty() && l.chosen.is_none() && l.files.is_empty());
+
+    // Something of ours that is dragged closes it at the edge that is seen, not at that of the window.
+    let ((ix, iy), (ox, oy)) = (on(300., 20.), on(300., -8.));
+    (l.open, l.carrying) = (true, false);
+    l.handle(&Event::DragOver { win, x: ox, y: oy }).unwrap();
+    assert!(l.open, "from another app");
+    l.carrying = true;
+    l.handle(&Event::DragOver { win, x: ix, y: iy }).unwrap();
+    assert!(l.open);
+    l.handle(&Event::DragOver { win, x: ox, y: oy }).unwrap();
+    assert!(!l.open && !l.carrying);
+    l.open = true;
+    l.requests();
 
     // The rows for what Windows says.
     let app = all.iter().find(|a| a.key == chosen).unwrap();

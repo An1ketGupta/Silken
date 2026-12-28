@@ -218,5 +218,9 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-28 | Its GitHub token is for this repository only and stays in Windows Credential Manager. The page is only for this PC and needs a key that is new at every start | With the token, someone could answer and close issues in your name | Proposed |
 | 2026-12-28 | An idea's stage and an issue's priority are labels on GitHub. Done and Declined are closed issues | There is no second list to keep, and everyone sees what is planned | Proposed |
 | 2026-12-28 | Settings, About, has "Report a problem" and "Suggest an idea". They open the forms on GitHub with nothing filled in | Few people find the forms through "Source code". Filling in the version would send something that the privacy policy doesn't list | Agreed |
+| 2026-12-28 | The preview is a card beside the launcher, shown with Ctrl+Space, and off each time | Always on, it would read every file someone passes on the way down the list. PowerToys uses the same keys | Proposed |
+| 2026-12-28 | Moving to the Recycle Bin is only in the menu, without a key and without asking again | The Delete key belongs to the text. The file can be brought back, and Windows asks when it couldn't | Proposed |
+| 2026-12-28 | Renaming never replaces a file, and main folders can't be renamed or recycled | A search finds folders that people don't expect there | Proposed |
+| 2026-12-28 | A file dragged out of the launcher is copied or linked, never moved | The same as in the notch | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".
