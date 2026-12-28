@@ -201,7 +201,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let n = 352;
         let art: Vec<u8> = (0..n * n).flat_map(|i| { let (x, y) = ((i % n) as f32 / n as f32, (i / n) as f32 / n as f32); let sun = (((x - 0.55).powi(2) + (y - 0.42).powi(2)).sqrt() < 0.2) as u8 as f32; let sea = (y > 0.62) as u8 as f32; [40. + 60. * sea, 70. + 110. * sun * (1. - sea), 214. + 40. * sun - 90. * sea, 255.].map(|v: f32| v as u8) }).collect();
-        let st = Media { cover: Some(Arc::new(Cover { size: n, pixels: art })), ..laptop().media.unwrap() };
+        let st = Media { cover: Some(Arc::new(Cover { size: (n, n), pixels: art })), ..laptop().media.unwrap() };
+        // What a browser gives for a video, which is this small. A real one can stand in for it.
+        let (vw, vh) = (150, 83);
+        let video: Vec<u8> = (0..vw * vh).flat_map(|i| { let (x, y) = (i % vw, i / vw); if (x / 6 + y / 6) % 2 == 0 && y > 50 { [240, 240, 240, 255] } else if x < vw / 2 { [30, 170, 230, 255] } else { [120, 50, 20, 255] } }).collect();
+        let video = Media { cover: Some(Arc::new(Cover { size: (vw, vh), pixels: std::env::var("SHELL_COVER").ok().and_then(|f| platform::picture::read(&std::fs::read(f).unwrap(), (vw, vh))).unwrap_or(video) })), title: "A Whole Evening at the Harbour | FULL RECORDING | December 27, 2026".into(), artist: "The Tidelines".into(), previous: false, next: false, shuffle: None, repeat: None, ..st.clone() };
         let plain = Media { cover: None, title: "A Rather Long Title That Needs Two Lines".into(), ..st.clone() };
         let live = Media { time: None, seek: false, shuffle: None, repeat: None, previous: false, ..Media { cover: st.cover.clone(), ..plain.clone() } };
         let long = Media { title: "How We Restored a Hundred-Year-Old Sailing Boat From Nothing, and What It Took in the End".into(), artist: "The Slow Harbour Workshop".into(), shuffle: None, time: Some(shell_core::track::Time { at: 4_210_000, length: 7_930_000, seen: 0, rate: 1000 }), ..st.clone() };
@@ -254,7 +258,7 @@ mod tests {
             ("named", crate::content::named_after(&g, 13., "Ada", 900.)), ("named-long", crate::content::named_after(&g, 13., "Wolfeschlegelsteinhausenbergerdorff", 900.)),
             ("playing", closed(&g, 13., Some(&st), None, &None, 900.)), ("paused", closed(&g, 13., Some(&paused), None, &None, 180.)),
             ("charging", news(&g, 13., &News::Charging(64), None)), ("low", news(&g, 13., &News::Low(20), None)), ("headphones", news(&g, 13., &News::Headphones("WH-1000XM5".into()), None)),
-            ("music", music(Some(&st), None, 0)), ("music-plain", music(Some(&plain), None, 0)), ("music-live", music(Some(&live), None, 0)), ("music-long", music(Some(&long), None, 0)), ("music-none", music(None, None, 0)), ("music-keys", music(Some(&st), None, 0)), ("music-source", music(Some(&st), None, 0)), ("shot", news(&g, 13., &News::Shot, Some(wide.clone()))),
+            ("music", music(Some(&st), None, 0)), ("music-plain", music(Some(&plain), None, 0)), ("music-video", music(Some(&video), None, 0)), ("music-live", music(Some(&live), None, 0)), ("music-long", music(Some(&long), None, 0)), ("music-none", music(None, None, 0)), ("music-keys", music(Some(&st), None, 0)), ("music-source", music(Some(&st), None, 0)), ("shot", news(&g, 13., &News::Shot, Some(wide.clone()))),
             ("counting", closed(&g, 13., None, None, &clock, 900.)), ("playing-timer", closed(&g, 13., Some(&st), None, &clock, 900.)), ("time", news(&g, 13., &News::Time(25), None)), ("copied", news(&g, 13., &News::Copied, None)),
             ("clips-off", clips(0, "", false, false)), ("clips-none", clips(0, "", false, true)), ("clips", clips(23, "", false, true)), ("clips-find", clips(23, "meet", true, true)), ("clips-nothing", clips(23, "xyz", true, true)), ("clips-keys", clips(3, "", false, true)),
             ("timer", times(0, 0)), ("timer-runs", times(1, 754_000)), ("timer-over", times(2, 0)), ("timer-keys", times(1, 754_000)), ("timer-over-keys", times(2, 0)),

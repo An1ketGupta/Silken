@@ -203,19 +203,15 @@ impl Canvas<'_> {
         unsafe { self.dc.DrawRoundedRectangle(&Self::shape(area, radius), &self.brush(c)?, width, None) }
         Ok(())
     }
-    /// A square picture, resized to fill `[left, top, size]`, with round corners. The pixels are premultiplied BGRA.
-    pub fn picture(&self, pixels: &[u8], from: u32, [x, y, size]: [f32; 3], radius: f32) -> Result<()> {
-        let n = size.round().max(1.) as u32;
+    /// The middle of a picture of any shape, resized to fill an area, with round corners. The pixels are premultiplied BGRA.
+    pub fn picture(&self, pixels: &[u8], from: (u32, u32), area: [f32; 4], radius: f32) -> Result<()> { self.part(pixels, from, area, area, radius) }
+    /// The same, but only `area` of it is shown.
+    pub fn part(&self, pixels: &[u8], from: (u32, u32), [x, y, w, h]: [f32; 4], area: [f32; 4], radius: f32) -> Result<()> {
+        let to = [w, h].map(|n| n.round().max(1.) as u32);
+        let to = (to[0], to[1]);
         let own;
-        let pixels = if n == from { pixels } else { own = shell_core::pixels::resize(pixels, from as usize, n as usize); &own };
-        self.photo(pixels, (n, n), [x, y], radius)
-    }
-    /// A square picture, resized to `[left, top, size]`, of which only `area` is shown, with round corners.
-    pub fn part(&self, pixels: &[u8], from: u32, [x, y, size]: [f32; 3], area: [f32; 4], radius: f32) -> Result<()> {
-        let n = size.round().max(1.) as u32;
-        let own;
-        let pixels = if n == from { pixels } else { own = shell_core::pixels::resize(pixels, from as usize, n as usize); &own };
-        self.shaped(pixels, (n, n), [x, y], area, radius)
+        let pixels = if to == from { pixels } else { own = shell_core::pixels::resize(pixels, from, shell_core::pixels::middle(from, (w, h)), to); &own };
+        self.shaped(pixels, to, [x, y], area, radius)
     }
     /// A picture in its own size, `w` x `h` pixels, with round corners.
     pub fn photo(&self, pixels: &[u8], (w, h): (u32, u32), [x, y]: [f32; 2], radius: f32) -> Result<()> { self.shaped(pixels, (w, h), [x, y], [x, y, w as f32, h as f32], radius) }

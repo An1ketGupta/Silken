@@ -51,10 +51,53 @@ fn average(px: &[u8], side: usize, x: f32, y: f32, step: f32) -> [f32; 4] {
     sum.map(|s| s / all)
 }
 
-/// The same square picture in another size.
-pub fn resize(px: &[u8], from: usize, to: usize) -> Vec<u8> {
-    let step = from as f32 / to as f32;
-    (0..to * to).flat_map(|i| average(px, from, (i % to) as f32 * step, (i / to) as f32 * step, step)).map(|v| (v * 255.).round() as u8).collect()
+/// How much a pixel counts at this distance (Catmull-Rom). It goes below zero on the way, which keeps edges sharp.
+fn sharp(d: f32) -> f32 {
+    let d = d.abs();
+    if d < 1. { (1.5 * d - 2.5) * d * d + 1. } else if d < 2. { ((2.5 - 0.5 * d) * d - 4.) * d + 2. } else { 0. }
+}
+/// Which of `from` pixels in a row make up each of `to` new ones, and how much of each, for the part that starts at `start` and is `long`.
+fn shares(from: u32, start: f32, long: f32, to: u32) -> Vec<(usize, Vec<f32>)> {
+    let step = long / to as f32;
+    let wide = step.max(1.);
+    (0..to).map(|i| {
+        let mid = start + (i as f32 + 0.5) * step - 0.5;
+        // Past the edge, the last pixel goes on.
+        let at = |n: f32| n.clamp(0., from as f32 - 1.) as usize;
+        let (first, last) = ((mid - 2. * wide).ceil(), (mid + 2. * wide).floor());
+        let mut all = vec![0.; at(last) - at(first) + 1];
+        for n in first as i32..=last as i32 { all[at(n as f32) - at(first)] += sharp((n as f32 - mid) / wide) }
+        let sum: f32 = all.iter().sum();
+        all.iter_mut().for_each(|v| *v /= sum);
+        (at(first), all)
+    }).collect()
+}
+/// The part `[left, top, width, height]` of a picture of `w` x `h` pixels, in another size and as sharp as it can be.
+pub fn resize(px: &[u8], (w, h): (u32, u32), [x, y, pw, ph]: [f32; 4], (nw, nh): (u32, u32)) -> Vec<u8> {
+    let (across, down) = (shares(w, x, pw, nw), shares(h, y, ph, nh));
+    let px = px.as_chunks::<4>().0;
+    let mix = |sum: [f32; 4], p: [f32; 4], by: f32| [0, 1, 2, 3].map(|k| sum[k] + p[k] * by);
+    let mut rows = Vec::with_capacity((nw * h) as usize);
+    for row in px.chunks_exact(w as usize) {
+        for (from, all) in &across { rows.push(row[*from..].iter().zip(all).fold([0.; 4], |sum, (p, by)| mix(sum, p.map(f32::from), *by))) }
+    }
+    let mut out = Vec::with_capacity((nw * nh * 4) as usize);
+    for (from, all) in &down {
+        for i in 0..nw as usize {
+            let [b, g, r, a] = all.iter().enumerate().fold([0.; 4], |sum, (n, by)| mix(sum, rows[(from + n) * nw as usize + i], *by));
+            // Colours are never stronger than their alpha.
+            let a = a.round().clamp(0., 255.);
+            out.extend([b, g, r, a].map(|v| v.round().clamp(0., a) as u8));
+        }
+    }
+    out
+}
+/// The largest part in the middle of a picture that has the shape of `to`.
+pub fn middle((w, h): (u32, u32), to: (f32, f32)) -> [f32; 4] {
+    let (w, h) = (w as f32, h as f32);
+    let k = (w / to.0).min(h / to.1);
+    let (pw, ph) = (to.0 * k, to.1 * k);
+    [(w - pw) / 2., (h - ph) / 2., pw, ph]
 }
 
 /// What goes around an app's own icon.
@@ -181,6 +224,27 @@ mod tests {
         let d = dress(&picture(100, |_, _| true), 100, 58, &BARE);
         let mid = (29 * 58 + 29) * 4;
         assert_eq!(&d[mid..mid + 4], [10, 100, 200, 255]);
+    }
+    #[test]
+    fn another_size_keeps_colours_and_edges() {
+        let flat = picture(83, |_, _| true);
+        for to in [(40, 40), (83, 83), (185, 90)] { assert!(resize(&flat, (83, 83), [0., 0., 83., 83.], to).as_chunks::<4>().0.iter().all(|p| *p == [10, 100, 200, 255]), "{to:?}") }
+        // An edge between black and white stays within two pixels when it gets twice as large, and nothing overflows.
+        let px: Vec<u8> = (0..16 * 8).flat_map(|i| if i % 16 < 8 { [0, 0, 0, 255] } else { [255; 4] }).collect();
+        let large = resize(&px, (16, 8), [0., 0., 16., 8.], (32, 16));
+        assert_eq!(large.len(), 32 * 16 * 4);
+        let row: Vec<u8> = large[..32 * 4].iter().step_by(4).copied().collect();
+        assert!(row[..15].iter().all(|v| *v < 8) && row[17..].iter().all(|v| *v > 247), "{row:?}");
+        let round = resize(&picture(64, |x, y| (x - 32.).hypot(y - 32.) < 20.), (64, 64), [0., 0., 64., 64.], (90, 90));
+        assert!(round.as_chunks::<4>().0.iter().all(|c| c[..3].iter().all(|v| *v <= c[3])), "colours must not be stronger than their alpha");
+    }
+    #[test]
+    fn the_middle_has_the_shape_that_is_asked_for() {
+        assert_eq!(middle((150, 83), (40., 40.)), [33.5, 0., 83., 83.]);
+        assert_eq!(middle((100, 200), (50., 25.)), [0., 75., 100., 50.]);
+        // Only the right half of a picture is asked for.
+        let px: Vec<u8> = (0..4 * 2).flat_map(|i| if i % 4 < 2 { [0, 0, 0, 255] } else { [200, 200, 200, 255] }).collect();
+        assert!(resize(&px, (4, 2), [3., 0., 1., 2.], (1, 1))[0] > 190);
     }
     #[test]
     fn shrinking_keeps_the_mean_and_any_shape() {

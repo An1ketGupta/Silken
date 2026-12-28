@@ -611,7 +611,7 @@ fn write(g: &Gfx, t: &Theme, c: &Canvas, want: &[Content], h: f32, s: f32) -> Re
         if let Some(cover) = &p.cover {
             let d = (COVER * s).round();
             let left = x + 3. * s;
-            c.picture(&cover.pixels, cover.size, [left.round(), ((h - d) / 2.).round(), d], d / 2.)?;
+            c.picture(&cover.pixels, cover.size, [left.round(), ((h - d) / 2.).round(), d, d], d / 2.)?;
             at = left + d + 7. * s - 2. * s;
         }
         if !p.faces.is_empty() {
@@ -619,7 +619,7 @@ fn write(g: &Gfx, t: &Theme, c: &Canvas, want: &[Content], h: f32, s: f32) -> Re
             // The newest is on top.
             for (n, face) in p.faces.iter().enumerate().rev() {
                 let (l, top) = ((at + n as f32 * OVER * s).round(), ((h - d) / 2.).round());
-                match face { Some(f) => c.picture(&f.pixels, f.size, [l, top, d], t.radius.small * 0.7 * s)?, None => c.fill([l, top, d, d], d / 2., t.accent)? }
+                match face { Some(f) => c.picture(&f.pixels, f.size, [l, top, d, d], t.radius.small * 0.7 * s)?, None => c.fill([l, top, d, d], d / 2., t.accent)? }
             }
             at += (FACE + OVER * (p.faces.len() - 1) as f32 + 6.) * s;
         }
@@ -714,7 +714,7 @@ mod tests {
         let (g, s, wide) = (Gfx::new().unwrap(), 1.5, 1280.);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
         std::fs::create_dir_all(&dir).unwrap();
-        let plain = |c: [u8; 3]| Arc::new(Cover { size: 64, pixels: [c[0], c[1], c[2], 255].repeat(64 * 64) });
+        let plain = |c: [u8; 3]| Arc::new(Cover { size: (64, 64), pixels: [c[0], c[1], c[2], 255].repeat(64 * 64) });
         let note = |app: &str, c| Note { id: 0, app: shell_core::apps::App::new(app, None, None), icon: Some(plain(c)), title: String::new(), text: String::new(), at: 0, code: None };
         let notes = Notes::On(vec![note("Mail", [200, 120, 40]), note("Chat", [90, 180, 60]), note("News", [60, 60, 210])]);
         let status = Status {

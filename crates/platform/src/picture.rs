@@ -12,13 +12,43 @@ use windows::core::*;
 pub(crate) fn decode(from: &IStream, (w, h): (u32, u32)) -> Result<Vec<u8>> {
     unsafe {
         let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-        let frame = f.CreateDecoderFromStream(from, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?.GetFrame(0)?;
-        let (mut fw, mut fh) = (0, 0);
-        frame.GetSize(&mut fw, &mut fh)?;
+        let (frame, (fw, fh)) = open(&f, from)?;
         let k = (fw as f32 / w as f32).min(fh as f32 / h as f32);
-        let (cw, ch) = (((w as f32 * k) as u32).clamp(1, fw.max(1)), ((h as f32 * k) as u32).clamp(1, fh.max(1)));
+        cut(&f, &frame, (fw, fh), (((w as f32 * k) as u32).clamp(1, fw), ((h as f32 * k) as u32).clamp(1, fh)), (w, h))
+    }
+}
+
+/// A picture in its own shape, and its size. Its shorter side has at most `most` pixels, and a small picture stays
+/// small. One that is higher than wide, or wider than a film, loses its ends.
+pub(crate) fn whole(from: &IStream, most: u32) -> Result<((u32, u32), Vec<u8>)> {
+    unsafe {
+        let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let (frame, (fw, fh)) = open(&f, from)?;
+        let (cw, ch) = shape((fw, fh));
+        let k = (most as f32 / ch as f32).min(1.);
+        let size = ((cw as f32 * k).round() as u32, (ch as f32 * k).round() as u32);
+        Ok((size, cut(&f, &frame, (fw, fh), (cw, ch), size)?))
+    }
+}
+/// The part of a picture that [`whole`] keeps.
+fn shape((w, h): (u32, u32)) -> (u32, u32) { let h = h.min(w); (w.min((h as f32 * WIDEST).round() as u32), h) }
+/// Slightly more than 16:9, as small pictures of videos are rounded: 150 x 83.
+const WIDEST: f32 = 1.85;
+
+unsafe fn open(f: &IWICImagingFactory, from: &IStream) -> Result<(IWICBitmapFrameDecode, (u32, u32))> {
+    unsafe {
+        let frame = f.CreateDecoderFromStream(from, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?.GetFrame(0)?;
+        let (mut w, mut h) = (0, 0);
+        frame.GetSize(&mut w, &mut h)?;
+        if w == 0 || h == 0 { return Err(E_FAIL.into()) }
+        Ok((frame, (w, h)))
+    }
+}
+/// `cw` x `ch` pixels from the middle of a frame, resized to `w` x `h`.
+unsafe fn cut(f: &IWICImagingFactory, frame: &IWICBitmapFrameDecode, (fw, fh): (u32, u32), (cw, ch): (u32, u32), (w, h): (u32, u32)) -> Result<Vec<u8>> {
+    unsafe {
         let clip = f.CreateBitmapClipper()?;
-        clip.Initialize(&frame, &WICRect { X: ((fw - cw) / 2) as i32, Y: ((fh - ch) / 2) as i32, Width: cw as i32, Height: ch as i32 })?;
+        clip.Initialize(frame, &WICRect { X: ((fw - cw) / 2) as i32, Y: ((fh - ch) / 2) as i32, Width: cw as i32, Height: ch as i32 })?;
         let scale = f.CreateBitmapScaler()?;
         scale.Initialize(&clip, w, h, WICBitmapInterpolationModeFant)?;
         let out = f.CreateFormatConverter()?;
@@ -80,6 +110,18 @@ mod tests {
         let back = super::read(&file, (64, 32)).expect("a picture");
         assert!(file.starts_with(&[0xFF, 0xD8]) && px.iter().zip(&back).enumerate().all(|(i, (a, b))| i % 4 == 3 || a.abs_diff(*b) < 12));
         assert!(super::jpeg(&px[4..], (64, 32)).is_err());
+    }
+    #[test]
+    fn a_cover_keeps_its_shape_and_is_never_enlarged() {
+        unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+        let of = |size: (u32, u32)| {
+            let file = super::jpeg(&vec![200; (size.0 * size.1 * 4) as usize], size).unwrap();
+            let (got, px) = super::whole(&unsafe { super::SHCreateMemStream(Some(&file)) }.unwrap(), 352).unwrap();
+            assert_eq!(px.len(), (got.0 * got.1 * 4) as usize);
+            got
+        };
+        assert_eq!([(150, 83), (300, 300), (1280, 720), (1000, 1000)].map(of), [(150, 83), (300, 300), (626, 352), (352, 352)]);
+        assert_eq!([(90, 160), (900, 100), (1, 1)].map(of), [(90, 90), (185, 100), (1, 1)]);
     }
     #[test]
     fn takes_the_middle_and_survives_nonsense() {

@@ -572,6 +572,14 @@ pub mod tests {
         for m in [None, Some(full.clone()), Some(Media { time: None, seek: false, shuffle: None, repeat: None, ..full.clone() }), Some(Media { seek: false, artist: String::new(), playing: false, ..full })] {
             fits(music(m.as_ref(), None, 0));
         }
+        // The cover keeps its shape, and all controls keep their room beside it, also with hours in the times.
+        for size in [(352, 352), (400, 300), (150, 83), (185, 100)] {
+            let m = Media { cover: Some(Arc::new(Cover { size, pixels: vec![200; (size.0 * size.1 * 4) as usize] })), time: Some(Time { at: 0, length: 7_930_000, seen: 0, rate: 1000 }), ..laptop().media.unwrap() };
+            let page = music(Some(&m), None, 0);
+            let [_, _, w, h] = page.0.iter().find(|i| i.part == Part::Source).unwrap().area;
+            assert!((w / h - size.0 as f32 / size.1 as f32).abs() < 0.01, "{size:?}: {w} x {h}");
+            fits(page);
+        }
         fits(away(2));
         for (n, first) in [(0, 0), (1, 0), (6, 0), (7, 0), (7, 9), (30, 12)] {
             let mut shelf = Shelf::default();

@@ -14,6 +14,8 @@ use std::sync::Arc;
 pub const SIZE: [f32; 2] = [372., 452.];
 /// And of the wide one. The notch's other pages are as large, so it keeps its shape between them.
 pub const WIDE: [f32; 2] = [596., 172.];
+/// The cover of a video on the wide card is this wide.
+const WIDEST: f32 = 192.;
 /// Corners of the cover on the wide card.
 pub const ART: f32 = 16.;
 /// Half a slider's handle, which reaches past the ends of the track.
@@ -119,32 +121,36 @@ pub fn pieces(m: &Media, held: Option<u8>, now: i64) -> Vec<Piece> {
 pub fn wide(m: &Media, held: Option<u8>, now: i64) -> Vec<Piece> {
     const PAD: f32 = 20.;
     const TOP: f32 = 4.;
-    /// The cover, which is as high as everything beside it.
+    /// A square cover is as high as everything beside it.
     const COVER: f32 = WIDE[1] - TOP - PAD;
-    const X: f32 = PAD + COVER + 24.;
-    const LONG: f32 = WIDE[0] - PAD - X;
-    /// The buttons end where the cover does.
+    /// The buttons end where that does.
     const HIGH: f32 = 44.;
     const ROW: f32 = TOP + COVER - HIGH;
+    // Browsers only give small pictures of videos. Whole, and not much enlarged, they are the sharpest.
+    let shape = m.cover.as_ref().map_or(1., |c| c.size.0 as f32 / c.size.1 as f32);
+    let art = (COVER * shape).clamp(COVER, WIDEST);
+    let tall = (art / shape).min(COVER);
+    let x = PAD + art + 24.;
+    let long = WIDE[0] - PAD - x;
     let at = position(m, held, now);
     // Without a position, a long title gets its room.
-    let (tall, sizes) = if at.is_some() { (66., [24., 20., 16., 14.]) } else { (92., [28., 24., 22., 15.]) };
+    let (high, sizes) = if at.is_some() { (66., [24., 20., 16., 14.]) } else { (92., [28., 24., 22., 15.]) };
     let mut v = vec![
         piece(None, [0., 0., WIDE[0], WIDE[1]], Look::Paper, ""),
-        piece(None, [PAD, TOP, COVER, COVER], Look::Art(m.cover.clone()), ""),
-        headline(m, [X, TOP, LONG, tall], sizes, true),
+        piece(None, [PAD, TOP + (COVER - tall) / 2., art, tall], Look::Art(m.cover.clone()), ""),
+        headline(m, [x, TOP, long, high], sizes, true),
     ];
     if let Some((part, [past, left], shown)) = at {
         // Hours take more room. By the length, so nothing moves while it plays.
         let side = if m.time.is_some_and(|t| t.length >= 3_600_000) { 58. } else { 42. };
         const Y: f32 = 72.;
-        v.push(piece(None, [X, Y, side, 26.], Look::Time { text: past, right: false }, ""));
-        v.push(seek(m, [X + side - HANDLE, Y, LONG - 2. * side + 2. * HANDLE, 26.], Look::Track { part, handle: m.seek }, part, shown));
-        v.push(piece(None, [X + LONG - side, Y, side, 26.], Look::Time { text: left, right: true }, ""));
+        v.push(piece(None, [x, Y, side, 26.], Look::Time { text: past, right: false }, ""));
+        v.push(seek(m, [x + side - HANDLE, Y, long - 2. * side + 2. * HANDLE, 26.], Look::Track { part, handle: m.seek }, part, shown));
+        v.push(piece(None, [x + long - side, Y, side, 26.], Look::Time { text: left, right: true }, ""));
     }
-    v.extend(buttons(m, [[X, ROW, HIGH, HIGH], [X + HIGH + 8., ROW, 76., HIGH], [X + HIGH + 92., ROW, HIGH, HIGH]]));
+    v.extend(buttons(m, [[x, ROW, HIGH, HIGH], [x + HIGH + 8., ROW, 76., HIGH], [x + HIGH + 92., ROW, HIGH, HIGH]]));
     // From the right, so what a player doesn't have leaves no hole. The signs, not their areas, end where the track does.
-    let side = |n: f32| [X + LONG + 11. - 38. - n * 42., ROW + 3., 38., 38.];
+    let side = |n: f32| [x + long + 11. - 38. - n * 42., ROW + 3., 38., 38.];
     if let Some(on) = m.shuffle { v.push(shuffle(on, side(if m.repeat.is_some() { 2. } else { 1. }))) }
     if let Some(r) = m.repeat { v.push(repeat(r, side(1.))) }
     v.push(sound(side(0.)));
@@ -173,7 +179,7 @@ pub fn paint(g: &Gfx, t: &Theme, look: &Look, disabled: bool, (w, h): (f32, f32)
             // Its right corners lie past the edge of the card, which cuts it off.
             let (r, more) = (24. * s, 24. * s);
             match p {
-                Some(p) => c.part(&p.pixels, p.size, [0., -more / 2., h + more], [0., 0., w + more, h], r),
+                Some(p) => c.part(&p.pixels, p.size, [0., -more / 2., h + more, h + more], [0., 0., w + more, h], r),
                 None => { c.fill([0., 0., w + more, h], r, t.fill)?; icon("\u{E8D6}", 48., ink2) }
             }
         }

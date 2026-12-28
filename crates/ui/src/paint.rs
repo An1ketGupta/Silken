@@ -19,7 +19,7 @@ pub fn slider(c: &Canvas, t: &Theme, [x, y, w, h]: [f32; 4], part: f32, (thick, 
 /// The picture of what is playing, or a note without one.
 pub fn cover(c: &Canvas, t: &Theme, p: &Option<Arc<Cover>>, [x, y, w, h]: [f32; 4], r: f32, s: f32) -> Result<()> {
     match p {
-        Some(p) => c.picture(&p.pixels, p.size, [x, y, w], r),
+        Some(p) => c.picture(&p.pixels, p.size, [x, y, w, h], r),
         None => { soft(c, t, [x, y, w, h], r, t.fill, s)?; c.text("\u{E8D6}", Font::Icon, w * 0.36, [x, y, w, h], Align::Center, t.text2) }
     }
 }
