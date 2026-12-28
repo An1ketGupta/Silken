@@ -239,7 +239,7 @@ While the taskbar hides, General also says that Windows still brings it up for a
 
 While a shortcut is being recorded, our own shortcuts are let go so they can be recognised as taken. Windows gives a shortcut held by another app to that app, so pressing one of those does nothing here.
 
-**Privacy** says that nothing is sent by itself, has the switch for crash reports, and shows the last report with **Send by email**, **Copy** and **Delete**. **About** has the version, the licence, Help, **Source code**, **Licences of its parts** and Exit.
+**Privacy** says that nothing is sent by itself, has the switch for crash reports, and shows the last report with **Send by email**, **Copy** and **Delete**. **About** has the version, the licence, Help, **Report a problem** and **Suggest an idea**, which say that everyone can read what is written there, **Source code**, **Licences of its parts** and Exit.
 
 ### First run
 

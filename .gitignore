@@ -2,3 +2,4 @@ target/
 *.log
 /scratch/
 /mockup/next/shots/
+__pycache__/

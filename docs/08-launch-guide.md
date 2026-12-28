@@ -67,4 +67,11 @@ Release `1.0.0` as a **pre-release** first. Look for a mix: Intel, AMD and NVIDI
 
 ## 6. Afterwards
 
+`tools\admin.ps1` shows what people report and suggest, the downloads and the visitors, on your PC only. Two commands make it complete:
+
+1. `tools\admin.ps1 --token` saves a GitHub token, for visitors, security reports, replies and labels. It says which permissions the token needs.
+2. `tools\admin.ps1 --daily` counts the downloads every day, because GitHub only has their total.
+
+It can't show who uses the app: the app sends nothing.
+
 Apply to the [SignPath Foundation](https://signpath.org/apply) for free signing. It wants two-factor sign-in on GitHub and SignPath, and a section called "Code signing policy" in the README.

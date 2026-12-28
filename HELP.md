@@ -1,6 +1,6 @@
 # Help with Silken
 
-Something missing here? [Ask or report it on GitHub](../../issues), where everyone can read it. Security problems can be reported [in private](../../security/advisories/new).
+Something missing here? [Ask or report it on GitHub](../../issues), where everyone can read it. **Report a problem** and **Suggest an idea** in Settings, under About, open the forms for it. Security problems can be reported [in private](../../security/advisories/new).
 
 ## Installing
 

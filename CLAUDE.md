@@ -25,6 +25,8 @@ A desktop layer for Windows 11 in native Rust, free and open source under the GP
 | Uninstalling puts the real taskbar and wallpaper back, also after a crash (exit your own copy first) | `tools\test-leave.ps1` |
 | The setup program that people download, or `-Test` for a separate test version | `tools\setup.ps1` |
 | What still stands in the way of a release | `tools\check-release.ps1` |
+| The maintainer's page: problems, ideas, downloads and visitors, read from GitHub. `--token`, `--daily` and `--remove` set it up and undo that | `tools\admin.ps1` |
+| Its tests, against a made-up GitHub; `--demo` shows it with made-up data | `python tools\admin\test_admin.py` |
 | Source lines for a crash report | `tools\read-crash.ps1 <report.txt>` |
 | After changing a dependency: the licence list in the app | `tools\make-licences.ps1` |
 | Memory left behind by closed windows (about a minute, up to three for the control center, shows nothing on screen) | `cargo test --profile fast -p settings leaks -- --ignored --nocapture`, or `-p control-center`, or `-p overview`, or `-p notch` |

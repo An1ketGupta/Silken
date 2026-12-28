@@ -207,5 +207,10 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-27 | The name Silken is final, and `name_final` is "yes". We register no trademark | You decided it: this is a free project to show, not to sell | Agreed |
 | 2026-12-27 | This repository is the public one, with its history. Every commit has GitHub's no-reply address. This replaces the separate public copy | You want the project and its history to be seen, but not your email address | Agreed |
 | 2026-12-27 | A tag publishes the release at once, without a draft. Beside the versioned setup program there is the same file as `Silken-setup.exe` | You want people to download it straight from the page. One link then always gives the latest version | Agreed |
+| 2026-12-28 | A page for the maintainer, `tools\admin.ps1`, shows problems, ideas, downloads and visitors. It runs only on your PC and reads GitHub. It isn't part of the app | You asked where to see them. GitHub has all of it, so this needs no server and no change to what the app sends | Agreed |
+| 2026-12-28 | The page can't show who uses the app or how many do, and we don't count it | That would break "sends nothing by itself". Downloads include repeats and bots | Agreed |
+| 2026-12-28 | Its GitHub token is for this repository only and stays in Windows Credential Manager. The page is only for this PC and needs a key that is new at every start | With the token, someone could answer and close issues in your name | Proposed |
+| 2026-12-28 | An idea's stage and an issue's priority are labels on GitHub. Done and Declined are closed issues | There is no second list to keep, and everyone sees what is planned | Proposed |
+| 2026-12-28 | Settings, About, has "Report a problem" and "Suggest an idea". They open the forms on GitHub with nothing filled in | Few people find the forms through "Source code". Filling in the version would send something that the privacy policy doesn't list | Agreed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

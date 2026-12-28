@@ -20,7 +20,7 @@ pub const STEPS: usize = 7;
 pub enum Act {
     Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchAgents, NotchSound, NotchShots, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, BackgroundButton, Wallpaper, AllMonitors, BarHides, Playing, /** By its `id`. */ Theme(&'static str), Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
     Files, Engine(Engine), Record, Forget, Startup, StartupApps, TaskbarPage, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
-    CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens the source code. */ Source, /** Opens a page about the app. */ Read(&'static str), /** Opens the page with new versions. */ Releases,
+    CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens the source code. */ Source, /** Opens a form on GitHub. */ Form(&'static str), /** Opens a page about the app. */ Read(&'static str), /** Opens the page with new versions. */ Releases,
 }
 
 pub enum Item {
@@ -221,6 +221,8 @@ impl Facts<'_> {
                 v.push(Item::Text("Runs on top of Windows and replaces none of its files. Exiting removes everything from the screen and restores the taskbar.".into()));
                 v.push(Item::Text("It never looks for new versions by itself.".into()));
                 v.push(Item::Buttons(vec![("See the latest version", Act::Releases), ("Help", Act::Read("HELP.md"))]));
+                v.push(Item::Text("Something doesn't work, or is missing? Both open a form on GitHub in your browser. You need an account there, and everyone can read what you write.".into()));
+                v.push(Item::Buttons(vec![("Report a problem", Act::Form(product::PROBLEM)), ("Suggest an idea", Act::Form(product::IDEA))]));
                 v.push(Item::Buttons(vec![("Run setup again", Act::Setup), ("Exit", Act::Exit)]));
                 v.push(Item::Buttons(vec![("Source code", Act::Source), ("Licence", Act::Read("LICENSE")), ("Licences of its parts", Act::Licences)]));
             }
@@ -358,6 +360,13 @@ mod tests {
         let known = Known { report: Some("Version 1\nfault".into()), ..Known::default() };
         let v = Facts { set: &s, startup: None, recording: false, known: &known }.page(Page::Privacy);
         assert!(v.iter().any(|i| matches!(i, Item::Report(r) if r == "Version 1\nfault")) && acts(&v).contains(&Act::DeleteReport));
+    }
+    #[test]
+    fn about_says_that_the_forms_are_public_before_it_offers_them() {
+        let v = Facts { set: &Settings::default(), startup: None, recording: false, known: &Known::default() }.page(Page::About);
+        let said = v.iter().position(|i| matches!(i, Item::Text(t) if t.contains("everyone can read"))).unwrap();
+        let offered = v.iter().position(|i| matches!(i, Item::Buttons(b) if b.iter().any(|b| b.1 == Act::Form(product::PROBLEM)) && b.iter().any(|b| b.1 == Act::Form(product::IDEA)))).unwrap();
+        assert_eq!(offered, said + 1);
     }
     #[test]
     fn an_unknown_theme_counts_as_the_first() {

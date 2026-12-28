@@ -754,6 +754,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     }
                     settings::Request::Exit => return false,
                     settings::Request::Source => s.worker.send(Job::Open(product::SOURCE.into())),
+                    settings::Request::Form(f) => s.worker.send(Job::Open(product::form(f))),
                     settings::Request::Read(p) => s.worker.send(Job::Open(product::page(p))),
                     settings::Request::Releases => s.worker.send(Job::Open(product::releases())),
                     settings::Request::Licences => s.show_licences(),
