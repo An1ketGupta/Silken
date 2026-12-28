@@ -238,5 +238,6 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-28 | An app comes before its open windows | Enter after an app's name has always opened the app | Proposed |
 | 2026-12-28 | The notch shows the whole picture of a video, 192 px wide, instead of a square from its middle | You found it blurry. Edge gives Windows only 150 x 83 pixels, and the square used 83 of them, enlarged 2.2 times. Whole, it is enlarged 1.6 times at 125% scaling, and nothing is cut off. A larger picture would have to come from the internet, and the app sends nothing by itself | Proposed |
 | 2026-12-28 | Pictures are resized once, when they are drawn, with a sharper filter (Catmull-Rom) | A small cover was first enlarged and then made smaller again, which blurred it twice | Proposed |
+| 2026-12-28 | The first Store submission waits for "Publish now" after Microsoft has checked it | The check can run while you test, and it goes live within minutes of your word | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

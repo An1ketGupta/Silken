@@ -10,7 +10,7 @@ Everything in the public repository can be read by anyone. Never put a password,
 
 ## 1. Name
 
-The name is Silken and the logo is "Calm water". Both are in the app, and the version is `1.0.0`.
+The name is Silken and the logo is "Calm water". Both are in the app, and the version is in `Cargo.toml`.
 
 The name is final, so `name_final` is `yes` and GitHub can build a release.
 
@@ -73,9 +73,9 @@ Free, and only you can do it, because it needs your ID. The name in the Store is
 2. In [Partner Center](https://aka.ms/submitwindowsapp), choose *New product*, *MSIX or PWA app*, and reserve the name. "Silken" is taken there, so it is "Silken Desktop". If you reserve another, put it into `product.toml` as `store_name`: the two must be the same.
 3. Under *Product management*, *Product identity*, copy three values into `product.toml`: `Package/Identity/Name` as `store_identity`, `Package/Identity/Publisher` as `store_publisher`, and `Package/Properties/PublisherDisplayName` as `store_author`.
 4. Turn on Developer Mode, exit your own copy, and run `tools\test-package.ps1`. It must say "0 failed".
-5. `tools\package.ps1` builds the package. Upload it in a new submission.
-6. The privacy policy's address is that of `PRIVACY.md` on GitHub, and the one for support is that of the issues page, so your email stays private.
-7. Under *Submission options*, say why it needs `runFullTrust`: it is a desktop app that shows a dock and a bar, and hides the taskbar only if the user chooses it in the first questions. Exiting puts it back.
+5. `tools\package.ps1` builds the package.
+6. Fill in the submission from the [Store listing](09-store-listing.md), which has every text, answer and picture. The addresses in it are pages on GitHub, so your email stays private.
+7. Submit it with the hold on. Microsoft checks it, and it goes live only when you choose **Publish now**.
 
 A new version needs a higher version number in `Cargo.toml`, a new package and a new submission.
 

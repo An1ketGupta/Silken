@@ -26,3 +26,39 @@ for look in "light", "dark":
         page.paste(panel, (x, y), mask)
         x += width + 50
     page.resize((1600, 900), Image.LANCZOS).save(root / f"docs/pictures/panels-{look}.png", optimize=True)
+
+# For the Microsoft Store: target/store-pictures. It wants PNG files of at least 1366 x 768, and a tile of 300 x 300.
+out = root / "target/store-pictures"
+out.mkdir(parents=True, exist_ok=True)
+def wall(look): return ImageOps.fit(Image.open(root / f"crates/ui/src/wall/tide-{look}.jpg").convert("RGB"), size, Image.LANCZOS)
+def put(page, picture, x, y, radius):
+    mask, shade = rounded(picture, radius), Image.new("L", size)
+    shade.paste(mask.point(lambda v: v * 90 // 255), (x, y + 18))
+    page.paste((4, 24, 32), (0, 0), shade.filter(ImageFilter.GaussianBlur(26)))
+    page.paste(picture, (x, y), mask)
+def drawn(name): return Image.open(root / f"target/pictures/{name}").convert("RGB")
+
+ImageOps.fit(Image.open(root / "docs/pictures/desktop.jpg").convert("RGB"), size, Image.LANCZOS).save(out / "1-desktop.png")
+page = wall("light")
+for i, name in enumerate(("music", "files", "clips", "timer", "agents", "agents-asks")):
+    # Without the desktop around it, which the pictures have for its corners.
+    card = drawn(f"Notch-{name}-dark.bmp").crop((60, 0, 954, 312)).resize((830, 290), Image.LANCZOS)
+    put(page, card, 105 + i % 2 * 880, 55 + i // 2 * 340, 40)
+page.save(out / "2-notch.png")
+for n, look in (3, "dark"), (6, "light"):
+    page, x = wall(look), 150
+    for name, width in ("Panel", 520), ("Music", 500), ("Today", 500):
+        card = drawn(f"{name}-{look}.bmp")
+        card = card.resize((width, round(card.height * width / card.width)), Image.LANCZOS)
+        put(page, card, x, (size[1] - card.height) // 2, 32)
+        x += width + 50
+    page.save(out / f"{n}-panels-{look}.png")
+ImageOps.fit(Image.open(root / "docs/pictures/themes.jpg").convert("RGB"), size, Image.LANCZOS).save(out / "4-themes.png")
+page = wall("dark")
+for i, theme in enumerate(("tide", "tokyo-night", "blossom")):
+    card = drawn(f"settings-Appearance-{theme}.jpg")
+    card = card.resize((590, round(card.height * 590 / card.width)), Image.LANCZOS)
+    put(page, card, 45 + i * 620, (size[1] - card.height) // 2, 24)
+page.save(out / "5-settings.png")
+Image.open(root / "docs/pictures/logo.png").save(out / "tile-300.png")
+wall("dark").save(out / "hero-1920.png")
