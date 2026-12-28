@@ -141,11 +141,20 @@ pub fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
             let [x, y] = ASKED_ROOM.map(|n| n * s);
             c.within([x, y, w - 2. * x, h - 2. * y], |c| c.paragraph(text, Font::Text, ASKED_TEXT * s, [x, y, w - 2. * x, h - 2. * y], t.text))
         }
-        Look::Session { name, says, ink: i2 } => {
-            soft(c, t, all, h / 2., t.card, s)?;
-            let x = 14. * s;
-            c.text(name, Font::Bold, t.size.body * s, [x, 0., w * 0.55 - x, h], Align::Left, t.text)?;
-            c.text(says, Font::Text, 12. * s, [w * 0.55, 0., w * 0.45 - x, h], Align::Right, colour(t, *i2))
+        Look::Session { icon, name, more, says, ink: i2 } => {
+            card(c, t, all, TILE * s, s)?;
+            let (tone, mid, d) = (colour(t, *i2), h / 2., (33. * s).round());
+            let (x, y) = ((11. * s).round(), (mid - d / 2.).round());
+            // In high contrast, a tint would be a colour nobody chose.
+            if t.contrast { outline(c, [x, y, d, d], d / 2., s.round().max(1.), t.edge)? } else { c.fill([x, y, d, d], d / 2., blend(tone, 0.16, t.card))? }
+            c.text(icon, Font::Icon, 16. * s, [x, y, d, d], Align::Center, if *i2 == Ink::Quiet { t.text2 } else { tone })?;
+            let (left, right, line, px) = (x + d + 11. * s, w - 14. * s, 19. * s, 12. * s);
+            let (top, wide, dot) = (mid - line - 0.5 * s, g.text_width(says, Font::Text, px) + 2., (7. * s).round());
+            c.text(says, Font::Text, px, [right - wide, top, wide, line], Align::Right, t.text)?;
+            let from = (right - wide - dot - 6. * s).round();
+            c.fill([from, (top + (line - dot) / 2.).round(), dot, dot], dot / 2., tone)?;
+            c.text(name, Font::Bold, t.size.body * s, [left, top, from - left - 8. * s, line], Align::Left, t.text)?;
+            c.text(more, Font::Text, px, [left, mid + 1.5 * s, right - left, 18. * s], Align::Left, t.text2)
         }
         Look::Count { icon, text, ink: i2 } => {
             let (px, sign, gap) = (t.size.body * s, 14. * s, 7. * s);
@@ -163,7 +172,7 @@ pub fn glow(i: &Item, keyboard: bool, s: f32) -> ([f32; 4], f32) {
     let out = if keyboard && matches!(i.look, Look::Round(_) | Look::Player(player::Look::Main(_)) | Look::Tab { .. } | Look::Chip(_, true)) { AROUND } else { 0. };
     let [x, y, w, h] = i.area;
     let area = [x - out, y - out, w + 2. * out, h + 2. * out].map(|n| (n * s).round());
-    (area, match i.look { Look::File { .. } | Look::Clip { .. } => (TILE + out) * s, Look::Tab { .. } => (TAB + out) * s, Look::Player(player::Look::Art(_)) => (player::ART + out) * s, _ => area[2].min(area[3]) / 2. })
+    (area, match i.look { Look::File { .. } | Look::Clip { .. } | Look::Session { .. } => (TILE + out) * s, Look::Tab { .. } => (TAB + out) * s, Look::Player(player::Look::Art(_)) => (player::ART + out) * s, _ => area[2].min(area[3]) / 2. })
 }
 /// The cover under the pointer says that it leads somewhere.
 pub fn leads(c: &Canvas, t: &Theme, [x, y, w, h]: [f32; 4], pressed: bool, s: f32) -> Result<()> {
@@ -218,10 +227,12 @@ mod tests {
         };
         let agents = |how: u8| {
             use crate::content::{Helpers, tests::hook};
-            use shell_core::agents::{Agents, Link};
+            use shell_core::agents::{Agent, Agents, Link, Links, Said};
             let mut a = Agents::default();
-            let mut say = |id, e: &str, who: &str, tool: &str, input: &str, at| { a.hear(id, hook(e, who, who, tool, input), at); };
-            if how >= 3 { say(1, "Stop", "website", "", "0", -500_000); say(2, "Notification", "holiday-planner", "", "0", 0); say(3, "UserPromptSubmit", "garden", "", "0", 0); }
+            let mut say = |id, e: &str, who: &str, tool: &str, input: &str, at| { let agent = if who == "holiday-planner" { Agent::Codex } else { Agent::Claude }; a.hear(id, Said { agent, ..hook(e, who, who, tool, input) }, at); };
+            if how == 8 { say(1, "UserPromptSubmit", "garden", "", "0", 0); say(2, "PostToolUse", "garden", "Bash", r#"{"command":"cargo test --workspace"}"#, 0); say(3, "Stop", "holiday-planner", "", "0", -500_000) }
+            if how == 3 { say(1, "Stop", "shop", "", "0", -9_000_000) }
+            if (3..8).contains(&how) { say(1, "Stop", "website", "", "0", -500_000); say(2, "Notification", "holiday-planner", "", "0", 0); say(3, "UserPromptSubmit", "garden", "", "0", 0); say(3, "PostToolUse", "garden", "Edit", r#"{"file_path":"C:/work/garden/src/watering.rs"}"#, 0); }
             match how {
                 4 => { say(4, "PermissionRequest", "garden", "Bash", r#"{"command":"git push origin main\nnpm publish --access public"}"#, 0); say(5, "PermissionRequest", "website", "Bash", r#"{"command":"ls"}"#, 0) }
                 5 => say(4, "PermissionRequest", "garden", "Edit", r#"{"file_path":"C:\\work\\garden\\src\\plants\\watering.rs","old_string":"a\nb","new_string":"c"}"#, 0),
@@ -229,7 +240,9 @@ mod tests {
                 7 => say(4, "PermissionRequest", "garden", "AskUserQuestion", r#"{"questions":[{"question":"Should the watering plan repeat every week or every month?"}]}"#, 0),
                 _ => {}
             }
-            Helpers { agents: &a, link: [Link::Off, Link::Failed, Link::On, Link::On][how.min(3) as usize], ready: true, now: 0 }.page(&g)
+            let on = Link::On;
+            let links = match how { 0 => Links::default(), 1 => Links { claude: Link::Failed, codex: Link::Off }, 2 | 8 => Links { claude: on, codex: Link::Off }, _ => Links { claude: on, codex: on } };
+            Helpers { agents: &a, links, fresh: how == 9, ready: true, now: 0 }.page(&g)
         };
         let times = |how: u8, now: i64| {
             let mut t = shell_core::timer::Times::default();
@@ -239,14 +252,14 @@ mod tests {
         };
         let pages: Vec<(&str, Page)> = vec![
             ("named", crate::content::named_after(&g, 13., "Ada", 900.)), ("named-long", crate::content::named_after(&g, 13., "Wolfeschlegelsteinhausenbergerdorff", 900.)),
-            ("playing", closed(&g, 13., Some(&st), 0, &None, 900.)), ("paused", closed(&g, 13., Some(&paused), 0, &None, 180.)),
+            ("playing", closed(&g, 13., Some(&st), None, &None, 900.)), ("paused", closed(&g, 13., Some(&paused), None, &None, 180.)),
             ("charging", news(&g, 13., &News::Charging(64), None)), ("low", news(&g, 13., &News::Low(20), None)), ("headphones", news(&g, 13., &News::Headphones("WH-1000XM5".into()), None)),
             ("music", music(Some(&st), None, 0)), ("music-plain", music(Some(&plain), None, 0)), ("music-live", music(Some(&live), None, 0)), ("music-long", music(Some(&long), None, 0)), ("music-none", music(None, None, 0)), ("music-keys", music(Some(&st), None, 0)), ("music-source", music(Some(&st), None, 0)), ("shot", news(&g, 13., &News::Shot, Some(wide.clone()))),
-            ("counting", closed(&g, 13., None, 0, &clock, 900.)), ("playing-timer", closed(&g, 13., Some(&st), 0, &clock, 900.)), ("time", news(&g, 13., &News::Time(25), None)), ("copied", news(&g, 13., &News::Copied, None)),
+            ("counting", closed(&g, 13., None, None, &clock, 900.)), ("playing-timer", closed(&g, 13., Some(&st), None, &clock, 900.)), ("time", news(&g, 13., &News::Time(25), None)), ("copied", news(&g, 13., &News::Copied, None)),
             ("clips-off", clips(0, "", false, false)), ("clips-none", clips(0, "", false, true)), ("clips", clips(23, "", false, true)), ("clips-find", clips(23, "meet", true, true)), ("clips-nothing", clips(23, "xyz", true, true)), ("clips-keys", clips(3, "", false, true)),
             ("timer", times(0, 0)), ("timer-runs", times(1, 754_000)), ("timer-over", times(2, 0)), ("timer-keys", times(1, 754_000)), ("timer-over-keys", times(2, 0)),
-            ("agents-off", agents(0)), ("agents-failed", agents(1)), ("agents-none", agents(2)), ("agents", agents(3)), ("agents-asks", agents(4)), ("agents-asks-keys", agents(4)), ("agents-edit", agents(5)), ("agents-long", agents(6)), ("agents-question", agents(7)),
-            ("idle-waits", closed(&g, 13., None, 1, &clock, 900.)), ("playing-waits", closed(&g, 13., Some(&st), 1, &None, 900.)), ("waits", news(&g, 13., &News::Waits("garden".into()), None)), ("finished", news(&g, 13., &News::Finished("holiday-planner".into()), None)),
+            ("agents-off", agents(0)), ("agents-failed", agents(1)), ("agents-none", agents(2)), ("agents", agents(3)), ("agents-asks", agents(4)), ("agents-asks-keys", agents(4)), ("agents-edit", agents(5)), ("agents-long", agents(6)), ("agents-question", agents(7)), ("agents-few", agents(8)), ("agents-fresh", agents(9)), ("agents-keys", agents(3)),
+            ("idle-waits", closed(&g, 13., None, Some(shell_core::agents::Agent::Claude), &clock, 900.)), ("playing-waits", closed(&g, 13., Some(&st), Some(shell_core::agents::Agent::Claude), &None, 900.)), ("waits", news(&g, 13., &News::Waits(shell_core::agents::Agent::Codex, "garden".into()), None)), ("finished", news(&g, 13., &News::Finished(shell_core::agents::Agent::Claude, "holiday-planner".into()), None)), ("attention", news(&g, 13., &News::Attention("WhatsApp".into()), None)),
             ("files-none", files(0, false)), ("files-over", files(3, true)), ("files", files(4, false)), ("files-many", files(12, false)), ("files-keys", files(4, false)),
         ];
         let sys = System { dark: true, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None };

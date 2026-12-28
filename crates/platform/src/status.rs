@@ -19,7 +19,8 @@ use windows::Win32::System::{Com::*, WinRT::CreateStreamOverRandomAccessStream};
 use windows::core::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Network { #[default] Offline, Wired, Wifi { bars: u8 } }
+pub enum Network { #[default] Offline, Wired { internet: bool }, Wifi { bars: u8, internet: bool } }
+impl Network { pub fn internet(self) -> bool { matches!(self, Self::Wired { internet: true } | Self::Wifi { internet: true, .. }) } }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Battery { pub percent: u8, pub plugged_in: bool }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,7 +57,7 @@ pub enum Want { #[default] Nothing, Panel, Music, Sound, Devices }
 /// Radios and brightness are None when this PC lacks them, or while [`Watch::controls`] is off.
 /// The lists are empty unless a panel shows them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Status { pub network: Network, pub battery: Option<Battery>, pub volume: Option<Volume>, pub media: Option<Media>, pub wifi: Option<Radio>, pub bluetooth: Option<Radio>, pub brightness: Option<u8>, pub playing: Vec<Playing>, pub outputs: Vec<Output>, pub devices: Vec<Device>, /** The headphones that play sound now, if any do. */ pub headphones: Option<String> }
+pub struct Status { pub network: Network, /** What the Wi-Fi network in use is called. */ pub wifi_name: Option<String>, pub battery: Option<Battery>, pub volume: Option<Volume>, pub media: Option<Media>, pub wifi: Option<Radio>, pub bluetooth: Option<Radio>, pub brightness: Option<u8>, pub playing: Vec<Playing>, pub outputs: Vec<Output>, pub devices: Vec<Device>, /** The headphones that play sound now, if any do. */ pub headphones: Option<String> }
 
 enum Ask {
     Refresh, Resend, NewDevice, NewSession, Track, TogglePlay, Skip(bool), Media(bool),
@@ -205,11 +206,17 @@ impl Drop for Player {
     }
 }
 
-fn network() -> Network {
-    let Ok(p) = NetworkInformation::GetInternetConnectionProfile() else { return Network::Offline };
-    if p.IsWlanConnectionProfile().unwrap_or(false) {
-        Network::Wifi { bars: p.GetSignalBars().and_then(|b| b.Value()).unwrap_or(4) }
-    } else { Network::Wired }
+/// The connection in use, and the name of a Wi-Fi network. Windows names no connection for the internet when there is
+/// none, so then we look for a Wi-Fi network that is joined all the same.
+fn network() -> (Network, Option<String>) {
+    let level = |p: &ConnectionProfile| p.GetNetworkConnectivityLevel().unwrap_or(NetworkConnectivityLevel::None);
+    let wifi = |p: &ConnectionProfile| p.IsWlanConnectionProfile().unwrap_or(false);
+    let joined = || NetworkInformation::GetConnectionProfiles().ok()?.into_iter().find(|p| wifi(p) && level(p) != NetworkConnectivityLevel::None);
+    let Some(p) = NetworkInformation::GetInternetConnectionProfile().ok().or_else(joined) else { return (Network::Offline, None) };
+    let internet = level(&p) == NetworkConnectivityLevel::InternetAccess;
+    if !wifi(&p) { return (Network::Wired { internet }, None) }
+    let name = p.ProfileName().ok().map(|n| n.to_string()).filter(|n| !n.is_empty());
+    (Network::Wifi { bars: p.GetSignalBars().and_then(|b| b.Value()).unwrap_or(4), internet }, name)
 }
 fn battery() -> Option<Battery> {
     if PowerManager::BatteryStatus().ok()? == BatteryStatus::NotPresent { return None }
@@ -261,7 +268,8 @@ impl Watch {
             const QUIET: Duration = Duration::from_millis(300);
             let mut check: Option<(Instant, u8, u8)> = None;
             loop {
-                let now = Status { network: network(), battery: battery(), volume: speaker.as_ref().and_then(|s| s.read()), media: player.as_ref().and_then(|p| p.read()), wifi: radios.as_ref().and_then(|r| r.read(Air::Wifi)), bluetooth: radios.as_ref().and_then(|r| r.read(Air::Bluetooth)), brightness, playing: mixer.as_ref().map_or(vec![], |m| m.read()), outputs: outputs.clone(), devices: found.clone(), headphones: headphones.clone() };
+                let (network, wifi_name) = network();
+                let now = Status { network, wifi_name, battery: battery(), volume: speaker.as_ref().and_then(|s| s.read()), media: player.as_ref().and_then(|p| p.read()), wifi: radios.as_ref().and_then(|r| r.read(Air::Wifi)), bluetooth: radios.as_ref().and_then(|r| r.read(Air::Bluetooth)), brightness, playing: mixer.as_ref().map_or(vec![], |m| m.read()), outputs: outputs.clone(), devices: found.clone(), headphones: headphones.clone() };
                 if last.as_ref() != Some(&now) { post(Event::Status(now.clone())); last = Some(now) }
                 let first = if let Some((at, want, tries)) = check {
                     match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {

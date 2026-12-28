@@ -1,4 +1,5 @@
 //! When the notch at the top of the screen opens and closes, and when it says something by itself.
+use crate::agents::Agent;
 
 /// Resting on the notch this long opens it. Passing over it on the way to a window's title bar doesn't.
 pub const OPEN_AFTER: u32 = 140;
@@ -63,12 +64,12 @@ impl Mind {
 
 /// Something the notch says for a moment.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum News { Charging(u8), Low(u8), /** Headphones took over the sound. */ Headphones(String), /** A new screenshot, which can be dragged away at once. */ Shot, /** The focus timer of so many minutes ran out. */ Time(i64), /** The user picked a text, and it is on the clipboard now. */ Copied, /** Claude Code asks for something in this project. */ Waits(String), /** It is done after a long turn. */ Finished(String) }
+pub enum News { Charging(u8), Low(u8), /** Headphones took over the sound. */ Headphones(String), /** A new screenshot, which can be dragged away at once. */ Shot, /** The focus timer of so many minutes ran out. */ Time(i64), /** The user picked a text, and it is on the clipboard now. */ Copied, /** An agent asks for something in this project. */ Waits(Agent, String), /** It is done after a long turn. */ Finished(Agent, String), /** This app flashes, as it wants to be looked at. */ Attention(String) }
 impl News {
     /// How long it stays.
-    pub fn time(&self) -> u32 { match self { News::Shot => NEWS + 2000, News::Time(_) | News::Waits(_) => 10_000, News::Finished(_) => NEWS + 2000, News::Copied => 1500, _ => NEWS } }
+    pub fn time(&self) -> u32 { match self { News::Shot => NEWS + 2000, News::Time(_) | News::Waits(..) => 10_000, News::Attention(_) => 8000, News::Finished(..) => NEWS + 2000, News::Copied => 1500, _ => NEWS } }
     /// The user asked for it, so it isn't one of those that can be turned off.
-    pub fn asked_for(&self) -> bool { matches!(self, News::Time(_) | News::Copied | News::Waits(_) | News::Finished(_)) }
+    pub fn asked_for(&self) -> bool { matches!(self, News::Time(_) | News::Copied | News::Waits(..) | News::Finished(..)) }
 }
 
 /// What to call someone whose full name or account this is: the first name, which a comma puts last. Many type their account in small letters.

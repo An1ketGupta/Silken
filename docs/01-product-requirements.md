@@ -80,8 +80,9 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | N3 | Take files, say when something was copied, show new screenshots, and hand both out again by dragging or copying | Should |
 | N4 | Clipboard history with search and pins, off until the user turns it on, and a focus timer with a stopwatch | Should |
 | N5 | Receive files from a phone over Wi-Fi with a QR code. Left out at your request on 26 December 2026 | Could |
-| N6 | Show when Claude Code waits or is done, and allow or deny what it asks for. Only once the user has connected it | Should |
+| N6 | Show when Claude Code or Codex waits or is done, and allow or deny what it asks for. Only once the user has connected it, each on its own | Should |
 | N7 | A click on what is playing goes to its window or browser tab. A cross hides the notch while it plays, and the pointer at the top edge brings it back | Should |
+| N8 | Say which app wants attention when it flashes, and go to its window with a click | Should |
 
 ### Launcher
 
@@ -99,6 +100,8 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | L10 | Show only one kind: apps, folders, documents, pictures, videos, music or code | Should |
 | L11 | Find documents by the words in them, through the existing Windows Search index | Should |
 | L12 | Open a web address that was typed | Should |
+| L13 | Show what is in the chosen file or folder | Should |
+| L14 | Copy, rename, drag out and recycle a file that was found, without ever replacing or losing one | Should |
 
 ### Settings
 
@@ -106,7 +109,7 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 |---|---|---|
 | S1 | Turn each piece on or off. A disabled piece isn't loaded | Must |
 | S2 | Change size, position, accent colour and light, dark or automatic mode | Must |
-| S3 | Turn on "start with Windows" | Must |
+| S3 | Turn on "start with Windows". Then we are there right after signing in, without the Windows taskbar showing first where that can be avoided | Must |
 | S4 | At first run, ask before setting the Windows taskbar to auto-hide | Must |
 | S5 | Restore the taskbar's original state on exit | Must |
 | S6 | ~~Enter, view and deactivate a licence~~ Dropped: the app is free. About says so, and links to the source code | - |

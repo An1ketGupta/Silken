@@ -10,7 +10,7 @@ use shell_core::pixels::ROOM;
 use shell_core::settings::Edge;
 use std::collections::HashMap;
 use ui::glass::rounded;
-use ui::motion::{fade, follow, ms, settle, slide, spring, v2, v3};
+use ui::motion::{blink, fade, follow, ms, settle, slide, spring, v2, v3};
 use ui::{Glass, Theme, paint};
 
 /// How much larger the icon under the pointer is.
@@ -215,6 +215,8 @@ impl Visuals {
         fill.SetBrush(&g.solid(colour)?)?;
         i.mark.Children()?.RemoveAll()?;
         i.mark.Children()?.InsertAtTop(&fill)?;
+        // Flashes a few times and then stays, as an endless one would make Windows draw all the time.
+        if mark == Mark::Waiting && t.animate { blink(&g.comp, &fill.cast()?, true)? }
         spring(&g.comp, &i.mark_props, "w", wide * s, t.springs.mark, t.animate)?;
         fade(&g.comp, &i.mark.cast()?, if mark == Mark::None { 0. } else { 1. }, 150)
     }

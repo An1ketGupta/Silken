@@ -6,9 +6,6 @@ use platform::{Interface, Result};
 use shell_core::edit::Line;
 use ui::{Theme, paint::{cover, faint, outline, slider, soft}, player::{self, toned}};
 
-/// Corners of the square switches.
-pub const TILE_ROUND: f32 = 20.;
-
 /// Between the edge of a text field and its text.
 pub const INSET: f32 = 12.;
 /// How far long text in a field moves to the left, so its cursor can be seen.
@@ -47,17 +44,12 @@ fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
         Look::Heading(text) => line(c, text, Font::Bold, t.size.small, [0., 0., wide, high], ink2),
         Look::Strong(text) => line(c, text, Font::Bold, t.size.list, [0., 0., wide, high], ink),
         Look::Text(text) => if high > 51. { c.paragraph(text, Font::Text, t.size.small * s, all, ink2) } else { line(c, text, Font::Text, t.size.body, [0., 0., wide, high], ink2) },
-        Look::Tile(what, on) => {
-            let r = TILE_ROUND * s;
-            if *on { c.fill(all, r, if i.disabled { faint(t.accent, 0.4) } else { t.accent })? } else { soft(c, t, all, r, t.card, s)?; if !t.dark && !t.contrast { outline(c, all, r, s.round().max(1.), faint(t.line, 0.6))? } }
-            icon(c, what, 20., all, if *on { t.on_accent } else { ink })
-        }
-        Look::Under { text, more } => {
-            let long = g.text_width(text, Font::Text, t.size.small * s);
-            let from = ((w - long - if *more { 13. * s } else { 0. }) / 2.).max(0.).round();
-            c.text(text, Font::Text, t.size.small * s, [from, 0., long + 1., h], Align::Left, t.text)?;
-            if *more { icon(c, "\u{E76C}", 8., [from + long + 3. * s, s, 11. * s, h], t.text2)? }
-            Ok(())
+        Look::Tile { icon: what, name, detail, on } => {
+            let d = (34. * s).round();
+            let a = [(9. * s).round(), ((h - d) / 2.).round(), d, d];
+            if *on { c.fill(a, d / 2., if i.disabled { faint(t.accent, 0.4) } else { t.accent })? } else { soft(c, t, a, d / 2., t.fill, s)? }
+            icon(c, what, 16., a, if *on { t.on_accent } else { ink })?;
+            lines(c, 51., wide - 51., name, detail)
         }
         Look::Icon(what) => icon(c, what, if *what == "\u{E711}" || *what == "\u{E76C}" && wide < 30. { 10. } else { 16. }, all, if wide < 31. { ink2 } else { ink }),
         Look::Cover(p) => cover(c, t, p, all, t.radius.small * s, s),
@@ -186,8 +178,9 @@ mod tests {
         for dark in [true, false] {
             let sys = System { dark, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None };
             let t = Theme::new(&sys, &Settings::default());
-            for view in VIEWS {
+            for (view, without) in VIEWS.map(|v| (v, false)).into_iter().chain([(View::Panel, true)]) {
                 let mut st = laptop();
+                if without { st.network = platform::status::Network::Wifi { bars: 3, internet: false }; st.devices.truncate(1); }
                 if let Some(m) = &mut st.media { m.cover = Some(cover.clone()) }
                 let ns = notes(3);
                 // Some have a second picture: before the user allowed notifications, with a password, and with a question.
@@ -214,7 +207,7 @@ mod tests {
                     let mut f = b"BM".to_vec();
                     for v in [54 + px.len() as u32, 0, 54, 40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend(v.to_le_bytes()) }
                     f.extend(px);
-                    std::fs::write(dir.join(format!("{view:?}{name}-{}.bmp", if dark { "dark" } else { "light" })), f).unwrap();
+                    std::fs::write(dir.join(format!("{view:?}{name}{}-{}.bmp", if without { "-without" } else { "" }, if dark { "dark" } else { "light" })), f).unwrap();
                 }
             }
         }

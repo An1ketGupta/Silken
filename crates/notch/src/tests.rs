@@ -6,11 +6,11 @@ use shell_core::settings::Settings;
 /// A notch in a window that is never shown.
 fn stage(g: &Gfx, set: &Set, bar: bool) -> (Stage, Looks) {
     let sys = System { dark: true, accent: [0, 120, 212], transparency: true, animations: true, energy_saver: false, contrast: None, wall: None };
-    let l = Looks { theme: Theme::new(&sys, &Settings::default()), set: set.clone(), bar, link: Link::Off, monitor: platform::shell::monitors()[0] };
+    let l = Looks { theme: Theme::new(&sys, &Settings::default()), set: set.clone(), bar, links: Links::default(), monitor: platform::shell::monitors()[0] };
     (Stage::new(g, &l).unwrap(), l)
 }
 fn page(g: &Gfx, s: &Status, shown: Shown) -> Page {
-    match shown { Shown::Away => content::away(2), Shown::Named => content::named_after(g, 13., s.media.as_ref().map_or("Ada", |m| &m.title), 600.), Shown::Closed => content::closed(g, 13., s.media.as_ref(), 0, &None, 600.), Shown::News => content::news(g, 13., &News::Shot, None), Shown::Music => content::music(s.media.as_ref(), None, 0),
+    match shown { Shown::Away => content::away(2), Shown::Named => content::named_after(g, 13., s.media.as_ref().map_or("Ada", |m| &m.title), 600.), Shown::Closed => content::closed(g, 13., s.media.as_ref(), None, &None, 600.), Shown::News => content::news(g, 13., &News::Shot, None), Shown::Music => content::music(s.media.as_ref(), None, 0),
         Shown::Files => {
             let (mut shelf, mut thumbs) = (Shelf::default(), Thumbs::new());
             shelf.add(&[r"C:\a\one.png".into(), format!(r"C:\a\{}.txt", s.media.as_ref().map_or("", |m| &m.title))]);
@@ -25,7 +25,7 @@ fn page(g: &Gfx, s: &Status, shown: Shown) -> Page {
         Shown::Agents => {
             let mut a = Agents::default();
             a.hear(1, content::tests::hook("PermissionRequest", "a", "garden", "Bash", &format!(r#"{{"command":"echo {}"}}"#, s.media.as_ref().map_or("", |m| &m.title))), 0);
-            Helpers { agents: &a, link: Link::On, ready: true, now: 0 }.page(g)
+            Helpers { agents: &a, links: Links { claude: Link::On, codex: Link::Off }, fresh: false, ready: true, now: 0 }.page(g)
         }
         Shown::Timer => { let mut t = Times::default(); t.focus.toggle(0); Clocks { times: &t, now: s.media.as_ref().map_or(0, |m| m.title.len() as i64 * 1000) }.page() }
     }
@@ -134,6 +134,32 @@ fn it_hides_until_something_happens(g: &Gfx, control: WinId) {
     assert_eq!(n.stage.shown, Some(Shown::Away));
     it_shows_the_name(&mut n);
     it_says_that_something_was_copied(&mut n);
+    it_says_which_app_flashes(&mut n);
+}
+
+fn it_says_which_app_flashes(n: &mut Notch) {
+    let win = |handle, name: &str| shell_core::apps::Window { handle, title: "Secret".into(), app: shell_core::apps::App::new(name, None, None), minimized: false };
+    // No windows have such numbers, so none of them is in front.
+    let (chat, mail) = (win(3, "Chat"), win(5, "Mail"));
+    n.news = None;
+    n.handle(&Event::WindowList(vec![chat.clone(), mail.clone()])).unwrap();
+    n.handle(&Event::Attention(3)).unwrap();
+    assert_eq!((n.news.clone(), n.stage.shown), (Some(News::Attention("Chat".into())), Some(Shown::News)));
+    n.handle(&Event::Timer(TIMER_NEWS)).unwrap();
+    n.handle(&Event::Attention(3)).unwrap();
+    assert_eq!(n.news, None, "said again at every blink");
+    n.handle(&Event::Attention(5)).unwrap();
+    assert!(n.news.is_some());
+    n.handle(&Event::WindowList(vec![chat])).unwrap();
+    assert_eq!(n.news, None, "its window was closed");
+    n.handle(&Event::Attention(9)).unwrap();
+    assert_eq!(n.news, None, "a window that nobody knows");
+    n.handle(&Event::WindowList(vec![mail])).unwrap();
+    n.news = Some(News::Waits(Agent::Codex, "garden".into()));
+    n.handle(&Event::Attention(5)).unwrap();
+    assert!(matches!(n.news, Some(News::Waits(..))), "an agent says more");
+    n.news = None;
+    n.show().unwrap();
 }
 
 /// The pointer at the edge, or the bar, brings the user's name out while nothing else is going on.

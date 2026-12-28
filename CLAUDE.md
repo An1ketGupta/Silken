@@ -16,6 +16,7 @@ A desktop layer for Windows 11 in native Rust, free and open source under the GP
 | Counts the apps with an icon on the taskbar, prints no names | `cargo test -p platform live_background -- --ignored --nocapture` |
 | Tracks, apps' volume, sound devices and Bluetooth without the desktop; plays a silent track | `cargo test -p platform live_lists -- --ignored --nocapture` |
 | Lists the names on your drives and follows changes in a folder of its own, prints only numbers | `cargo test --profile fast -p platform live_drives -- --ignored --nocapture` |
+| Moves a tiny file of its own to the Recycle Bin, where it stays | `cargo test -p platform live_bin -- --ignored` |
 | What the installed apps offer in their menus, prints no names | `cargo test -p platform live_options -- --ignored --nocapture` |
 | Finds and chooses a tab in a browser that nobody sees; `$env:SHELL_BROWSER` names another than Edge | `cargo test -p platform live_tab -- --ignored --nocapture` |
 | Pictures of the bar and every panel in `target\pictures`, without showing a window | `cargo test -p bar -p notch -p control-center -p dock -p launcher -p start -p settings -p ui pictures -- --ignored` |
@@ -41,7 +42,7 @@ A desktop layer for Windows 11 in native Rust, free and open source under the GP
 
 Tests that use hidden windows skip themselves while a copy of the app runs. With `$env:SHELL_COPY = 'test'`, test builds go by another name and run beside it.
 The desktop tests move the real mouse, so run them one at a time and leave the PC alone. **Ask the user first, every time.** They refuse to start during a call or while the PC is in use, and stop if someone moves the mouse. Don't work around that. They use the `fast` build unless `$env:SHELL_PROFILE = 'release'`.
-`--data <dir>` keeps settings elsewhere, and `--split` treats one screen as two monitors with different scaling. `--look contrast,still` pretends Windows uses high contrast and no animations, and `--look solid` that transparency is off. `--timing` logs each step of starting and how long the launcher and overview take. `--only <text>` limits the overview to windows whose title starts with it, so tests never touch the user's windows. `--no-setup` skips the first-run questions. `--crash panic` or `fault` crashes on purpose. `--close` exits and waits, and `--uninstall` also undoes and deletes everything of ours: **without `--data` that means the user's own settings.** `--agent-hook` is what Claude Code starts; with `--data`, its settings file is only touched if `CLAUDE_CONFIG_DIR` says where it is.
+`--data <dir>` keeps settings elsewhere, and `--split` treats one screen as two monitors with different scaling. `--look contrast,still` pretends Windows uses high contrast and no animations, and `--look solid` that transparency is off. `--timing` logs each step of starting and how long the launcher and overview take. `--only <text>` limits the overview to windows whose title starts with it, so tests never touch the user's windows. `--no-setup` skips the first-run questions. `--crash panic` or `fault` crashes on purpose. `--close` exits and waits, and `--uninstall` also undoes and deletes everything of ours: **without `--data` that means the user's own settings.** `--agent-hook` is what Claude Code starts, and `--agent-hook codex` what Codex does; with `--data`, their settings are only touched if `CLAUDE_CONFIG_DIR` or `CODEX_HOME` says where they are. `--startup` is what Windows starts, and leaves at once unless starting with Windows is on.
 
 ## Rules
 
@@ -56,4 +57,4 @@ The desktop tests move the real mouse, so run them one at a time and leave the P
 - Always give back what we take from the desktop: reserved space and the taskbar setting, including after a crash. Whatever we change or store outside the program's folder must also be undone in `crates\app\src\leave.rs`, which uninstalling runs.
 - Animations run in the compositor. Don't drive them from timers, and never let one repeat without an end: even unseen, it makes Windows draw all the time.
 - Every control needs a name and role through `Access`, and must work from the keyboard.
-- Logs never contain file names, window titles, media titles, device names, anything from notifications or anything from Claude Code.
+- Logs never contain file names, window titles, media titles, device names, anything from notifications or anything from Claude Code or Codex.

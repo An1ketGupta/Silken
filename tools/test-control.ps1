@@ -43,6 +43,8 @@ try {
     Check "$($r[0]) shows the true state" ((Switched $r[1]) -eq "$($real.State)") "windows $($real.State), panel $(Switched $r[1])"
   }
 
+  $n = Find 'Wi-Fi,*'; Check 'Wi-Fi says whether it is connected' (-not $n -or $n.Name -match '^Wi-Fi, (Connected to .|Not connected|On$|Off$|Unavailable$)') 'the name is not shown here'
+
   $v = Slider 'Volume'
   if ($v -and (Switched 'Mute') -eq 'On') { 'SKIPPED volume: the sound is muted, and setting it would unmute it' }
   elseif ($v) {

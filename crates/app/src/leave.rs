@@ -1,7 +1,7 @@
 //! Puts everything back before the program is removed, whether it was closed well or not. The uninstaller starts this.
-use crate::{CRASHED, LAST_CRASH, Taskbar, WALL_COLOUR, claude, testing};
+use crate::{CRASHED, LAST_CRASH, Taskbar, WALL_COLOUR, helpers, testing};
 use platform::{shell::taskbar, startup, wallpaper, window::close_running};
-use shell_core::agents::Link;
+use shell_core::agents::{Agent, Link};
 use std::{fs, path::Path};
 use ui::themes;
 
@@ -9,7 +9,7 @@ use ui::themes;
 pub const RUNNING: i32 = 1;
 pub const TASKBAR: i32 = 2;
 pub const WALLPAPER: i32 = 4;
-pub const CLAUDE: i32 = 8;
+pub const AGENTS: i32 = 8;
 pub const FILES: i32 = 16;
 
 /// Every file we write. Only these are deleted, so nothing that someone else put there can be lost.
@@ -29,8 +29,8 @@ pub fn undo(dir: &Path) -> i32 {
     }
     let back = wallpaper::restore(&themes::wallpaper(themes::find(""), dir, None));
     if back.is_err() { left |= WALLPAPER }
-    // Only a test without a place for Claude Code's settings has nothing to do here.
-    if claude::set(false) == Link::Failed { left |= CLAUDE }
+    // Only a test without a place for the agents' settings has nothing to do here.
+    for a in Agent::ALL { if helpers::set(a, false) == Link::Failed { left |= AGENTS } }
     startup::forget(testing());
     if !clean(dir, &wallpaper::in_use(dir), left) { left |= FILES }
     left

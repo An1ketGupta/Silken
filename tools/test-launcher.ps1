@@ -25,6 +25,9 @@ function Chosen { # The name of the selected result
     $p = $null; if ($x.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p) -and $p.Current.IsSelected) { return $x.Current.Name }
   }
 }
+# Files of our own to preview, rename and recycle. Not in the folder for temporary files, because those are left out.
+$own = "$Root\scratch\test-files"; Remove-Item $own -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $own | Out-Null
+"Hello from the launcher's test" | Set-Content "$own\zqlaunchertest.txt" -Encoding ascii
 $script:Shell = Start-Process $Exe "--no-setup --timing --data `"$data`"" -PassThru; [void][Desk]::WaitVisible('Dock picture', 5000); Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000)
 $before = [Desk]::Front(); $mine = @(Get-Process charmap -ErrorAction SilentlyContinue).Id
 try {
@@ -95,9 +98,43 @@ try {
   Check 'opens from the bar menu' (Wait-For { Is-Open }); [Desk]::Keys(0x1B)
   Check 'a real list of apps arrives' (Wait-For { @(Select-String -Path "$data\apps.toml" -Pattern '^\[\[apps\]\]').Count -gt 20 } 15000)
   Check 'lists the files of the PC' (Wait-For { Test-Path "$data\index\C.names" } 60000)
+  # Dragged out, into a window of ours that is there first, so it can't take the keyboard later.
+  $drop = Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\drops.ps1`" -Out `"$data\dropped.txt`" -Drag `"$PSCommandPath`"" -PassThru
+  [void](Wait-For { [Desk]::FindWindowW([NullString]::Value, 'Drop here') -ne [IntPtr]::Zero } 8000); Start-Sleep -Milliseconds 600
+  [void](Open-It); Type-It 'ZQLAUNCHERTEST'
+  if (Wait-For { (Chosen) -eq 'zqlaunchertest.txt, test-files' } 5000) {
+    $r = Results | Where-Object Name -eq 'zqlaunchertest.txt, test-files' | Select-Object -First 1
+    [Desk]::Glide(960, 700, $r.X, $r.Y, 10); Start-Sleep -Milliseconds 150; [Desk]::Button($true)
+    try { [Desk]::Glide($r.X, $r.Y, ($r.X + 20), ($r.Y + 10), 6); $stays = Is-Open; [Desk]::Glide(($r.X + 20), ($r.Y + 10), 960, 560, 16); Start-Sleep -Milliseconds 300; [Desk]::Glide(960, 560, 965, 562, 3); Start-Sleep -Milliseconds 200 } finally { [Desk]::Button($false) }
+    # 560 is below the launcher, but still in its window, which goes on around it for the shadow.
+    Check 'it stays while the file is still over it' $stays
+    $got = { Get-Content "$data\dropped.txt" -ErrorAction SilentlyContinue }
+    Check 'a file can be dragged out' (Wait-For { (& $got) -like "*zqlaunchertest.txt*Copy*" -or (& $got) -like "*zqlaunchertest.txt*Link*" }) (& $got)
+    Check 'and stays where it was' (Test-Path "$own\zqlaunchertest.txt")
+    Check 'the launcher got out of the way' (Wait-For { -not (Is-Open) })
+  } else { Check 'finds the file to drag' $false (Chosen) }
+  Stop-Process $drop.Id -ErrorAction SilentlyContinue; if (Is-Open) { [Desk]::Keys(0x1B); [Desk]::Keys(0x1B); [void](Wait-For { -not (Is-Open) }) }
+  # Only with our own file, and only while it is the chosen one.
+  [void](Open-It); Type-It 'ZQLAUNCHERTEST'; $there = Wait-For { (Chosen) -eq 'zqlaunchertest.txt, test-files' } 5000; Check 'finds a new file' $there (Chosen)
+  if ($there) {
+    function Says($like) { Get-Controls | Where-Object { $_.Window -eq 'Launcher' -and $_.Name -like $like } | Select-Object -First 1 }
+    [Desk]::Keys(0x11, 0x20); Check 'Ctrl+Space shows a preview' (Wait-For { Says 'Preview of zqlaunchertest.txt. TXT, 32 bytes*' }) ((Says 'Preview*').Name)
+    Start-Sleep -Milliseconds 400; [Desk]::Shot(480, 180, 1200, 640, "$Root\scratch\launcher-preview.png")
+    [Desk]::Keys(0x1B); Check 'Escape closes only the preview' ((Wait-For { -not (Says 'Preview of*') }) -and (Is-Open))
+    [Desk]::Keys(0x71); Check 'F2 asks for a new name' (Wait-For { Says 'New name' })
+    Type-It 'ZQLAUNCHERNEW'; Start-Sleep -Milliseconds 200; [Desk]::Shot(480, 180, 1200, 300, "$Root\scratch\launcher-rename.png")
+    [Desk]::Keys(0x0D); Check 'and renames it' ((Wait-For { Test-Path "$own\zqlaunchernew.txt" }) -and -not (Test-Path "$own\zqlaunchertest.txt") -and (Wait-For { (Chosen) -eq 'zqlaunchernew.txt, test-files' })) (Chosen)
+    $r = Results | Where-Object Name -eq 'zqlaunchernew.txt, test-files' | Select-Object -First 1
+    [Desk]::Glide(960, 700, $r.X, $r.Y, 10); [Desk]::Click($true); Check 'its menu has the Recycle Bin' (Wait-For { Offers 'Move to the Recycle Bin' })
+    Start-Sleep -Milliseconds 300; [Desk]::Shot(480, 180, 1200, 640, "$Root\scratch\launcher-file-menu.png")
+    $o = Offers 'Move to the Recycle Bin'; [Desk]::Glide($r.X, $r.Y, $o.X, $o.Y, 8); [Desk]::Click($false)
+    Check 'and it goes there' ((Wait-For { -not (Test-Path "$own\zqlaunchernew.txt") } 5000) -and (Wait-For { Says '*zqlaunchernew.txt* is in the Recycle Bin' })) ((Says '*Recycle Bin*').Name)
+    Check 'the launcher stays open' ((Is-Open) -and [Desk]::Front() -eq 'Launcher') ([Desk]::Front())
+  }
+  [Desk]::Keys(0x1B); [Desk]::Keys(0x1B); [void](Wait-For { -not (Is-Open) })
   Start-Sleep 2; $m = (Get-Usage).PrivateMB; Check 'dock, bar and launcher stay under 60 MB' ($m -lt 60) "$m MB"; "     memory $m MB"
 } finally {
-  Stop-Shell; Get-Process charmap -ErrorAction SilentlyContinue | Where-Object Id -notin $mine | Stop-Process
+  Stop-Shell; if ($drop) { Stop-Process $drop.Id -ErrorAction SilentlyContinue }; Remove-Item $own -Recurse -Force -ErrorAction SilentlyContinue; Get-Process charmap -ErrorAction SilentlyContinue | Where-Object Id -notin $mine | Stop-Process
 }
 $log = Get-Content "$data\logs\shell.log"
 function Worst($what) { $v = $log | ForEach-Object { if ($_ -match "$what in ([\d.]+) ms") { [double]$Matches[1] } }; if ($v) { ($v | Measure-Object -Maximum).Maximum } else { 9999 } }

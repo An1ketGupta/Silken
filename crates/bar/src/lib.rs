@@ -718,7 +718,7 @@ mod tests {
         let note = |app: &str, c| Note { id: 0, app: shell_core::apps::App::new(app, None, None), icon: Some(plain(c)), title: String::new(), text: String::new(), at: 0, code: None };
         let notes = Notes::On(vec![note("Mail", [200, 120, 40]), note("Chat", [90, 180, 60]), note("News", [60, 60, 210])]);
         let status = Status {
-            network: Network::Wifi { bars: 4 }, volume: Some(Volume { percent: 38, muted: false }), battery: Some(Battery { percent: 79, plugged_in: false }),
+            network: Network::Wifi { bars: 4, internet: true }, volume: Some(Volume { percent: 38, muted: false }), battery: Some(Battery { percent: 79, plugged_in: false }),
             media: Some(Media { title: "Low Water".into(), artist: "The Tidelines".into(), playing: true, cover: Some(plain([40, 70, 214])), ..Default::default() }), ..Default::default()
         };
         for dark in [true, false] {

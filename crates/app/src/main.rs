@@ -10,11 +10,12 @@
 //!   shell-layer --no-setup     skip the first-run questions, for testing
 //!   shell-layer --only <text>  show only windows whose title starts with this in the overview, for testing
 //!   shell-layer --crash <how>  crash after starting, by `panic` or `fault`, for testing
-//!   shell-layer --agent-hook   what Claude Code starts to tell the running copy what it does
+//!   shell-layer --agent-hook   what Claude Code starts to tell the running copy what it does, and Codex with `codex` after it
+//!   shell-layer --startup      what Windows starts at signing in. Does nothing if the user turned that off, or a copy runs
 //!   shell-layer --timing       log how long each step of starting took
 #![windows_subsystem = "windows"]
 #![forbid(unsafe_code)]
-mod claude;
+mod helpers;
 mod leave;
 
 use bar::Bar;
@@ -29,12 +30,12 @@ use platform::notes::{Listener, Notes};
 use platform::status::Watch;
 use platform::window::{WinKey, above_tab, ask_for_settings, ask_to_quit, drop_hotkey, forget_windows_key, hotkey, last_pressed, timer, windows_key_pressed};
 use platform::worker::{Job, Worker};
-use platform::{Event, Rect, Result, WinId, clipboard, crash, gfx::Gfx, notice};
+use platform::{Event, Rect, Result, WinId, clipboard, crash, gfx::Gfx, notice, startup};
 use serde::{Deserialize, Serialize};
 use platform::wallpaper::{self, Ask, Wall};
 use settings::{Known, Page, Start};
 use shell_core::winkey::is_start;
-use shell_core::{agents::Link, apps::{App, Handle}, layout::ask_again, product, runs::Runs, search::History, settings::{Mode, Settings, WALL_ACCENT}, shortcut::Shortcut, store};
+use shell_core::{agents::{Agent, Link, Links}, apps::{App, Handle}, layout::ask_again, product, runs::Runs, search::History, settings::{Mode, Settings, WALL_ACCENT}, shortcut::Shortcut, store};
 use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
 use ui::Theme;
 
@@ -81,7 +82,8 @@ impl Taskbar {
     fn new(dir: &Path) -> Self { let file = dir.join("restore.toml"); Self { original: store::load(&file), file } }
     fn hide(&mut self, on: bool) {
         if !on { return self.restore() }
-        if !taskbar::at_bottom() { return }
+        // Right after signing in there may be none yet, and nothing to note about it. It says when it comes.
+        if !taskbar::there() || !taskbar::at_bottom() { return }
         if self.original.auto_hide.is_none() {
             self.original.auto_hide = Some(taskbar::auto_hides());
             // Without a saved state we couldn't undo the change later, so leave the taskbar alone.
@@ -96,8 +98,9 @@ impl Taskbar {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // Claude Code waits for this one, so it does nothing else.
-    if args.first().is_some_and(|a| a == shell_core::agents::FLAG) { return platform::agents::hook() }
+    // The agent waits for this one, so it does nothing else.
+    if args.first().is_some_and(|a| a == shell_core::agents::FLAG) { return platform::agents::hook(Agent::from_word(args.get(1).map(String::as_str))) }
+    if by_windows() && !starts_with_windows() { return }
     if args.iter().any(|a| a == "--quit") { std::process::exit(!ask_to_quit() as i32) }
     if args.iter().any(|a| a == "--close") { std::process::exit(!platform::window::close_running() as i32) }
     let dir = args.iter().position(|a| a == "--data").and_then(|i| args.get(i + 1)).map(PathBuf::from)
@@ -176,8 +179,8 @@ struct Shell<'a> {
     overview: Option<Overview>,
     launcher: Option<Launcher>,
     notch: Option<Notch>,
-    /// How things stand with Claude Code.
-    link: Link,
+    /// How things stand with Claude Code and Codex.
+    links: Links,
     start: Option<start::Start>,
     finder: Finder,
     /// None if this Windows can't tell. Its own Start then stays.
@@ -227,7 +230,7 @@ impl Shell<'_> {
             (_, false) => self.bar = None,
         }
         // After the bar, because it lies on it.
-        let looks = notch::Looks { theme: theme.clone(), set: self.set.notch.clone(), bar: self.set.bar.enabled, link: self.link, monitor: main };
+        let looks = notch::Looks { theme: theme.clone(), set: self.set.notch.clone(), bar: self.set.bar.enabled, links: self.links, monitor: main };
         match (&mut self.notch, self.set.notch.enabled) {
             (Some(n), true) => n.update(looks)?,
             (None, true) => self.notch = Some(Notch::new(self.g.clone(), self.worker.clone(), self.finder.clone(), self.watch.clone(), self.control, looks)?),
@@ -275,7 +278,7 @@ impl Shell<'_> {
     }
     fn known(&self) -> Known {
         let report = self.set.crash_reports.then(|| std::fs::read_to_string(self.dir.join(LAST_CRASH)).ok()).flatten();
-        Known { store: platform::package::installed(), safe: self.safe, agents: self.link, aside: !taskbar::at_bottom(), flashes: self.flashes, above_tab: above_tab().map(|k| k.1), problem: self.problem.clone(), report, wall: self.fixed_wall.then_some("Your wallpaper changes by itself, so we couldn't put it back. Choose a picture in Windows first") }
+        Known { store: platform::package::installed(), safe: self.safe, agents: self.links, aside: !taskbar::at_bottom(), flashes: self.flashes, above_tab: above_tab().map(|k| k.1), problem: self.problem.clone(), report, wall: self.fixed_wall.then_some("Your wallpaper changes by itself, so we couldn't put it back. Choose a picture in Windows first") }
     }
     /// The parts that can wait until the dock and bar are visible.
     fn finish(&mut self) -> Result<()> {
@@ -310,7 +313,8 @@ impl Shell<'_> {
     fn ask_colour(&self) { if self.set.accent.as_deref() == Some(WALL_ACCENT) && !self.safe { self.worker.send(Job::WallColour) } }
     /// Tells the user quietly about the last crash, but never during setup.
     fn remind(&mut self) {
-        if self.safe || self.window.is_some() { return }
+        // Without a taskbar, Windows has no place for it.
+        if self.safe || self.window.is_some() || !taskbar::there() { return }
         let crash = self.dir.join(CRASHED);
         if self.set.crash_reports && crash.exists() {
             let _ = std::fs::rename(crash, self.dir.join(LAST_CRASH));
@@ -476,18 +480,22 @@ fn release_shortcuts() { for id in FIXED.map(|f| f.0).into_iter().chain([launche
 
 /// Tests keep their own settings, and must not change what starts with Windows.
 fn testing() -> bool { std::env::args().any(|a| a == "--data") }
+/// Windows started this copy, not the user.
+fn by_windows() -> bool { std::env::args().any(|a| a == startup::FLAG) }
+fn starts_with_windows() -> bool { startup::startup(None, testing()) == startup::Startup::On }
 
 fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     let timing = std::env::args().any(|a| a == "--timing");
     let step = |s: &str| if timing { note(&format!("{:>5} ms {s}", platform::system::age())) };
     step("main");
     let setup = !std::env::args().any(|a| a == "--no-setup");
-    let Some(session) = platform::window::start()? else { if setup { ask_for_settings(); } return Ok(()) };
+    let Some(session) = platform::window::start()? else { if setup && !by_windows() { ask_for_settings(); } return Ok(()) };
     let pins_file = dir.join("pins.toml");
     let mut set = store::load::<Settings>(&dir.join("settings.toml")).tidy();
-    let link = claude::look(set.notch.agents);
+    let links = Links { claude: helpers::look(Agent::Claude, set.notch.agents), codex: helpers::look(Agent::Codex, set.notch.codex) };
     // Only until the settings change, in case the file is back next time.
-    set.notch.agents &= link == Link::On;
+    set.notch.agents &= links.claude == Link::On;
+    set.notch.codex &= links.codex == Link::On;
     let mut pins: Pins = store::load(&pins_file);
     if !pins.chosen { pins = Pins { pins: platform::apps::default_pins(), chosen: true }; let _ = store::save(&pins_file, &pins); }
 
@@ -504,14 +512,17 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     taskbar.borrow_mut().hide(set.hide_taskbar && !safe);
     { let (t, well) = (taskbar.clone(), ended_well.clone()); session.on_end(move || {
         // Windows also says this while we are putting it back already, as when it removes our package.
-        if let Ok(mut t) = t.try_borrow_mut() { t.restore() }
+        let Ok(mut t) = t.try_borrow_mut() else { return };
+        // If we come with Windows, the taskbar stays hidden, or it would be on screen until we are there. What it was is noted on the disk.
+        // Not in a package: Windows ends it the same way before it removes it, and the note goes with it.
+        if platform::package::installed() || !starts_with_windows() { t.restore() }
         well()
     }); }
 
     step("settings read");
     let g = Rc::new(Gfx::new()?);
     step("graphics ready");
-    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), link, system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, notch: None, start: None, finder: Finder::start(), start_watch: StartWatch::new().ok(), instead: None, win_key: None, recording: false, taskbar_asked: false, asks: 0, window: None, dir: dir.into(), problem: String::new(), guard: Guard::default(), safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), note };
+    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), links, system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, notch: None, start: None, finder: Finder::start(), start_watch: StartWatch::new().ok(), instead: None, win_key: None, recording: false, taskbar_asked: false, asks: 0, window: None, dir: dir.into(), problem: String::new(), guard: Guard::default(), safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), note };
     s.build()?;
     if s.set.control_center.listens() { s.listen() }
     step("on screen");
@@ -522,8 +533,12 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
         for keys in s.fixed_shortcuts() { note(&format!("{keys} is taken by another app")) }
         s.take_shortcut(None);
     }
+    // Explorer shows the wallpaper, and may still be on its way when Windows starts us. Then it says when it is there.
+    let mut early = !taskbar::there();
     // Also puts the user's own back if a crash left ours.
-    s.worker.send(Job::Wallpaper(Some(s.wallpaper())));
+    if !early { s.worker.send(Job::Wallpaper(Some(s.wallpaper()))) }
+    if early { step("before the desktop") }
+    if !testing() { s.worker.send(Job::RenewStartup) }
     let mut break_down = argument("--crash");
     if !s.problem.is_empty() { note("the launcher's shortcut is taken by another app") }
 
@@ -574,14 +589,20 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 let moved = seen.len() != s.screens.len() || seen.iter().zip(&s.screens).any(|(a, b)| !a.same(b));
                 rebuild = now != s.system || moved;
                 let low = taskbar::at_bottom();
+                if s.start_watch.is_none() { s.start_watch = StartWatch::new().ok() }
                 if low && !s.low { taskbar.borrow_mut().hide(s.set.hide_taskbar && !s.safe) }
                 s.low = low;
                 (s.system, s.screens) = (now, seen);
-                if rebuild && s.set.wallpaper { s.worker.send(Job::Wallpaper(Some(s.wallpaper()))) }
+                if rebuild && s.set.wallpaper && !early { s.worker.send(Job::Wallpaper(Some(s.wallpaper()))) }
             }
             Event::ExplorerRestarted => {
                 taskbar.borrow_mut().hide(s.set.hide_taskbar && !s.safe);
+                s.low = taskbar::at_bottom();
                 s.reserve();
+                // The one from before belonged to the old Explorer, or there was none.
+                s.start_watch = StartWatch::new().ok();
+                if std::mem::take(&mut early) { step("the desktop is there"); s.worker.send(Job::Wallpaper(Some(s.wallpaper()))); s.remind() }
+                timer(session.id(), TIMER_REBUILD, 1000);
             }
             Event::Hotkey(control_center::HOTKEY) => if let Some(m) = s.screens.first().copied() { s.toggle_panel(View::Panel, m, true, platform::apps::front().map_or(0, |f| f.0), None) },
             Event::Notes(n) => s.notes = n.clone(),
@@ -658,7 +679,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             for r in n.requests() {
                 match r {
                     notch::Request::KeepCopies => { let mut n = s.set.clone(); n.notch.clips = true; wanted = Some(n) }
-                    notch::Request::Connect => { let mut n = s.set.clone(); n.notch.agents = true; wanted = Some(n) }
+                    notch::Request::Connect(a) => { let mut n = s.set.clone(); match a { Agent::Claude => n.notch.agents = true, Agent::Codex => n.notch.codex = true } wanted = Some(n) }
                     notch::Request::Sound(keyboard, back) => sound = Some((keyboard, back)),
                 }
             }
@@ -786,8 +807,9 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             let mut n = n.tidy();
             n.welcomed |= s.set.welcomed;
             if n.hide_taskbar != s.set.hide_taskbar { taskbar.borrow_mut().hide(n.hide_taskbar && !s.safe) }
-            // Claude Code's settings change with ours. If that fails, the switch goes back.
-            if n.notch.agents != s.set.notch.agents { s.link = claude::set(n.notch.agents); n.notch.agents &= s.link == Link::On }
+            // The agents' settings change with ours. If that fails, the switch goes back.
+            if n.notch.agents != s.set.notch.agents { s.links.claude = helpers::set(Agent::Claude, n.notch.agents); n.notch.agents &= s.links.claude == Link::On }
+            if n.notch.codex != s.set.notch.codex { s.links.codex = helpers::set(Agent::Codex, n.notch.codex); n.notch.codex &= s.links.codex == Link::On }
             // A dock at the side starts below the bar, so both have to ask for space again, in order.
             if (n.bar.enabled, n.bar.hide) != (s.set.bar.enabled, s.set.bar.hide) { platform::shell::ask_again() }
             let old = std::mem::replace(&mut s.set, n);
@@ -823,7 +845,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     });
     notice::hide(s.control);
     // Windows may end us at any moment while it removes us, so the quickest goes first.
-    if leaving.is_some() { taskbar.borrow_mut().restore(); claude::set(false); }
+    if leaving.is_some() { taskbar.borrow_mut().restore(); for a in Agent::ALL { helpers::set(a, false); } }
     // The desktop goes back to how it was. Whoever chose another wallpaper meanwhile keeps that next time, too.
     let theirs = wallpaper::leave(&s.wallpaper()).is_ok_and(|w| w == Wall::Theirs);
     if s.set.wallpaper && theirs { s.set.wallpaper = false; s.save("settings.toml", &s.set) }

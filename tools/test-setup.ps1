@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot; $name = "$($Info.name) (test)"
 if (-not $NoBuild) { & "$PSScriptRoot\setup.ps1" -Test }
 $setup = "$root\target\setup\$(($name -replace '\W+', '-').Trim('-'))-$($Info.version)-setup.exe"
-$app = "$env:LOCALAPPDATA\Programs\$name"; $data = "$env:TEMP\shell-setup-test"; $claude = "$env:TEMP\shell-setup-claude"
+$app = "$env:LOCALAPPDATA\Programs\$name"; $data = "$env:TEMP\shell-setup-test"; $claude = "$env:TEMP\shell-setup-claude"; $codex = "$env:TEMP\shell-setup-codex"
 $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\$name.lnk"; $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShellLayer.Test_is1'
 $script:failed = 0
 function Check($what, $ok, $more) { if ($ok) { "PASS $what" } else { $script:failed++; "FAIL $what $more" } }
@@ -19,7 +19,7 @@ function Run-Setup { Run $setup }
 # The uninstaller goes on from a copy of itself, so its end says nothing. Its own file goes last.
 function Run-Uninstall { [void](Run "$app\unins000.exe"); [void](Wait-For { -not (Test-Path $entry) -and -not (Test-Path $app) } 40) }
 function Fresh {
-  foreach ($d in $data, $claude) { if (Test-Path $d) { Remove-Item $d -Recurse -Force }; New-Item -ItemType Directory $d | Out-Null }
+  foreach ($d in $data, $claude, $codex) { if (Test-Path $d) { Remove-Item $d -Recurse -Force }; New-Item -ItemType Directory $d | Out-Null }
   $off = "welcomed = true`n" + (('dock', 'bar', 'launcher', 'control_center', 'overview', 'start', 'notch' | ForEach-Object { "[$_]`nenabled = false`n" }) -join '')
   [IO.File]::WriteAllText("$data\settings.toml", $off)
 }
@@ -27,7 +27,7 @@ function Others { Get-Process shell-layer -ErrorAction SilentlyContinue | Where-
 function Desktop { $k = Get-ItemProperty 'HKCU:\Control Panel\Desktop'; $r = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3').Settings[8]; "$($k.WallPaper)|$($k.WallpaperStyle)|$r" }
 if (Test-Path $entry) { throw "An earlier test is still installed. Uninstall $name first" }
 
-$env:SHELL_COPY = 'setup'; $env:CLAUDE_CONFIG_DIR = $claude
+$env:SHELL_COPY = 'setup'; $env:CLAUDE_CONFIG_DIR = $claude; $env:CODEX_HOME = $codex
 $others = Others; $desktop = Desktop
 $run = 'HKCU:\Software\ShellLayerTest'; $theirs = "{`n  `"model`": `"opus`",`n  `"hooks`": {`n    `"Stop`": [`n      {`n        `"hooks`": [`n          {`n            `"type`": `"command`",`n            `"command`": `"mine.exe`"`n          }`n        ]`n      }`n    ]`n  }`n}`n"
 try {
@@ -50,6 +50,7 @@ try {
   $j = $theirs | ConvertFrom-Json
   $j.hooks.Stop += [pscustomobject]@{ hooks = @([pscustomobject]@{ type = 'command'; command = "$app\shell-layer.exe"; args = @('--agent-hook') }) }
   [IO.File]::WriteAllText("$claude\settings.json", ($j | ConvertTo-Json -Depth 9))
+  [IO.File]::WriteAllText("$codex\hooks.json", (@{ hooks = @{ Stop = @(@{ hooks = @(@{ type = 'command'; command = "& '$app\shell-layer.exe' --agent-hook codex | Write-Output" }) }) } } | ConvertTo-Json -Depth 9))
   New-Item $run -Force | Out-Null; Set-ItemProperty $run ShellLayer "`"$app\shell-layer.exe`""
   New-Item "$run\Approved" -Force | Out-Null; Set-ItemProperty "$run\Approved" ShellLayer ([byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
   foreach ($f in 'history.toml', 'last-crash.txt', 'wallpaper-dark.jpg', 'settings.bad') { [IO.File]::WriteAllText("$data\$f", '') }
@@ -62,6 +63,9 @@ try {
   $now = [IO.File]::ReadAllText("$claude\settings.json")
   Check "Claude Code's settings hold only the user's own hooks" (($now | ConvertFrom-Json | ConvertTo-Json -Depth 9 -Compress) -eq ($theirs | ConvertFrom-Json | ConvertTo-Json -Depth 9 -Compress)) $now
 
+  Check "Codex's file is gone, as it was only there for us" (-not (Test-Path "$codex\hooks.json"))
+  Check 'no task of ours is left' (-not (Get-ScheduledTask 'ShellLayerTest.*' -ErrorAction SilentlyContinue))
+
   Fresh; [void](Run-Setup); [IO.File]::WriteAllText("$data\mine.txt", 'keep')
   Run-Uninstall
   Check "a file that isn't ours stays" (((Get-ChildItem $data).Name -join ',') -eq 'mine.txt') ((Get-ChildItem $data).Name -join ', ')
@@ -69,7 +73,7 @@ try {
   Check 'the taskbar and wallpaper are as before' ((Desktop) -eq $desktop)
 } finally {
   if (Test-Path $entry) { Run-Uninstall }
-  $env:SHELL_COPY = $null; $env:CLAUDE_CONFIG_DIR = $null
-  foreach ($d in $data, $claude, $run) { if (Test-Path $d) { Remove-Item $d -Recurse -Force } }
+  $env:SHELL_COPY = $null; $env:CLAUDE_CONFIG_DIR = $null; $env:CODEX_HOME = $null
+  foreach ($d in $data, $claude, $codex, $run) { if (Test-Path $d) { Remove-Item $d -Recurse -Force } }
 }
 "$script:failed failed"; exit [int]($script:failed -gt 0)

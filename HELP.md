@@ -46,6 +46,24 @@ The first time, listing your files takes from a few seconds to a few minutes. Wh
 
 Type an address such as `github.com` to open it in your browser.
 
+## Doing something with a file
+
+Choose a file or folder in the launcher, then:
+
+| | |
+|---|---|
+| `Enter` | Open it. `Ctrl+Enter` shows it in its folder |
+| `Ctrl+Space` | Show what is in it, or close that again. The preview follows the file you choose |
+| `Ctrl+C` | Copy the file, to paste it in a folder or an email |
+| `Ctrl+Shift+C` | Copy its path |
+| `F2` | Rename it. Type the new name and press `Enter`, or `Esc` to leave it as it is |
+
+The menu with the three dots has all of these, and **Move to the Recycle Bin**. To put the file into another app or folder, drag it out of the launcher. That makes a copy or a link, and the file stays where it is.
+
+Silken never replaces another file when you rename one, and never deletes anything for good by itself. If a file doesn't fit into the Recycle Bin, Windows asks you first. Main folders such as Documents, and those that belong to Windows, can't be renamed or moved from here.
+
+With some Chinese keyboards, Windows uses `Ctrl+Space` itself. Use the menu there.
+
 ## More than opening an app
 
 When you search, the chosen app or file has a button with three dots. Click it, right-click the result, or press the right arrow at the end of what you typed. In Start, right-click an app. The menu has what Windows offers for that app:
@@ -73,11 +91,17 @@ The button with the clipboard keeps the last 50 texts you copied, once you turn 
 
 The button with the clock has a focus timer and a stopwatch. While one of them runs, the closed notch shows the minutes, and it tells you when the time is up.
 
-The button with the robot is for Claude Code. Once you connect it, the notch tells you when Claude Code asks for permission or is done after a while, and you can allow or deny from there. Allow counts only this once, and is missing when a command is too long to show whole; go to Claude Code's window then. If you don't answer, nothing is allowed. A script that uses `claude -p` waits up to ten minutes for your answer instead of being refused at once.
+When an app wants your attention, the notch shows its name for a few seconds. Click it to go to its window. To stop this, turn off “Say when something changes” in Settings, under Notch.
 
-### Taking Claude Code out again
+The button with the robot is for Claude Code and Codex. Once you connect one, the notch tells you when it asks for permission or is done after a while, and you can allow or deny from there. Allow counts only this once, and is missing when a command is too long to show whole; go to the agent's window then. If you don't answer, nothing is allowed. A script that uses `claude -p` waits up to ten minutes for your answer instead of being refused at once.
 
-Turn off “Say when Claude Code waits” in Settings, under Notch. Uninstalling Silken does the same. If our hooks are still in Claude Code’s settings file afterwards, delete the entries with `--agent-hook` from the file `.claude\settings.json` in your user folder.
+### Codex is connected, but the notch stays quiet
+
+Codex only runs hooks that you trust. Type `/hooks` in Codex, look at the new ones, which end with `--agent-hook codex | Write-Output`, and trust them. Sessions that were already open may have to be started again.
+
+### Taking Claude Code or Codex out again
+
+Turn off “Say when Claude Code waits” or “Say when Codex waits” in Settings, under Notch. Uninstalling Silken does the same. If our hooks are still there afterwards, delete the entries with `--agent-hook` from the file `.claude\settings.json` or `.codex\hooks.json` in your user folder.
 
 ### My screenshot doesn't show up
 
@@ -116,7 +140,7 @@ This can happen if Silken was ended from Task Manager. Start it again and choose
 Open Windows Settings, then Apps, then Installed apps. Find Silken, open its menu and choose **Uninstall**. You don't have to exit it first. This
 
 - closes Silken and puts back your taskbar and your wallpaper, also if it crashed before,
-- takes it out of the apps that start with Windows, and out of Claude Code's settings,
+- takes it out of the apps that start with Windows, and out of the settings of Claude Code and Codex,
 - deletes its settings, history, log and everything else it stored.
 
 What you did in Windows with its help stays, such as Wi-Fi networks you joined and devices you paired. If something can't be put back, the uninstaller says what, and how to do it yourself.
@@ -125,13 +149,13 @@ If you only delete the program's file, none of this happens. Install Silken agai
 
 ### If you got it from the Microsoft Store
 
-Open Silken's Settings, then About, and choose **Uninstall** at the bottom. That puts back your taskbar and your wallpaper, takes Silken out of Claude Code's settings and closes it. Then the list of apps in Windows opens. Find Silken there and choose **Uninstall**, which deletes everything it stored.
+Open Silken's Settings, then About, and choose **Uninstall** at the bottom. That puts back your taskbar and your wallpaper, takes Silken out of the settings of Claude Code and Codex, and closes it. Then the list of apps in Windows opens. Find Silken there and choose **Uninstall**, which deletes everything it stored.
 
 Apps from the Store can't clean up after themselves once Windows removes them. If you uninstalled it another way and something stayed:
 
 - **The taskbar hides itself:** open Windows Settings, Personalisation, Taskbar, Taskbar behaviours, and clear “Automatically hide the taskbar”.
 - **The wallpaper is ours:** choose yours again in Windows Settings, Personalisation, Background.
-- **Claude Code reports a hook that fails:** delete the entries with `--agent-hook` from the file `.claude\settings.json` in your user folder.
+- **Claude Code or Codex reports a hook that fails:** delete the entries with `--agent-hook` from the files `.claude\settings.json` and `.codex\hooks.json` in your user folder.
 
 ## Problems
 

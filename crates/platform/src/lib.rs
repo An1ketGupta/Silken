@@ -8,6 +8,7 @@ pub mod apps;
 pub mod background;
 mod bluetooth;
 mod brightness;
+mod changes;
 pub mod clipboard;
 pub mod crash;
 mod drives;

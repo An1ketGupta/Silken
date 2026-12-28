@@ -1,7 +1,7 @@
 //! What is different in the copy from the Microsoft Store. Windows installs, updates and removes it by itself, as a package.
 //!
 //! A package can't bring an uninstaller. Windows deletes its files, but doesn't know about the taskbar, the wallpaper or
-//! Claude Code's settings. So Settings has a button that puts them back first, and [`watch`] hears about it if someone
+//! the settings of Claude Code and Codex. So Settings has a button that puts them back first, and [`watch`] hears about it if someone
 //! uninstalls us elsewhere while we run.
 use crate::events::{Event, post};
 use std::path::{Path, PathBuf};

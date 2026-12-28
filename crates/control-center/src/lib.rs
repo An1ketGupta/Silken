@@ -616,8 +616,7 @@ impl Panel {
             let [l, top, w, h] = [x - out, y - out, w + 2. * out, h + 2. * out].map(|n| (n * s).round());
             let r = match i.look {
                 Look::Player(player::Look::Progress { .. }) => t.radius.card * s,
-                Look::Round(_) | Look::Player(_) | Look::Icon(_) | Look::Link { .. } | Look::Under { .. } | Look::Button(..) => w.min(h) / 2.,
-                Look::Tile(..) => draw::TILE_ROUND * s,
+                Look::Round(_) | Look::Player(_) | Look::Icon(_) | Look::Link { .. } | Look::Button(..) => w.min(h) / 2.,
                 _ => t.radius.card * s,
             };
             let own = player::toned(t, i.tone);

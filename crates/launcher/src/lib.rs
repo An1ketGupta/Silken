@@ -1,17 +1,19 @@
 //! The launcher: one search line that grows when there is something to show.
 #![forbid(unsafe_code)]
 mod panel;
+mod preview;
 
-use panel::{MORE_ID, Panel, has_more};
+use panel::{MORE_ID, Panel, View, has_more};
 use platform::finder::Finder;
 use platform::gfx::Gfx;
 use platform::shell::{Monitor, here, native};
 use platform::worker::{Job, Worker};
 use platform::window::timer;
-use platform::{Event, Key, Result, Value, WinId, With, apps, clipboard, system};
+use platform::{Event, Key, Result, Value, WinId, With, apps, clipboard, files, system};
 use shell_core::apps::{App, Handle};
 use shell_core::edit::Line;
 use shell_core::options::{self, Offer, Options, Verb, is_program};
+use shell_core::peek::{self, Peek, Refused, new_name, stem};
 use shell_core::pointer::Pointer;
 use shell_core::search::{Found, History, Hit, Kind, Look, Open, encode, instant, listed, nothing, only_apps, with_files};
 use shell_core::settings::Settings;
@@ -31,6 +33,10 @@ const FILES: usize = 4;
 const ONLY: usize = 8;
 /// Things opened lately, shown before anything is typed.
 const RECENT: usize = 7;
+/// Shown while a new name is typed.
+const NAMING: &str = "Enter renames it. Esc leaves it as it is";
+/// How far the pointer moves with the button down before it takes a file along, at 100% scaling.
+const FAR: f32 = 6.;
 
 pub enum Request {
     /// Store these. They changed.
@@ -41,10 +47,13 @@ pub enum Request {
 }
 
 #[derive(Clone)]
-enum Act { Open(Hit), Show(Hit), Take(Offer, Open), Pin(App), Dock(App), Uninstall }
+enum Act { Open(Hit), Show(Hit), Take(Offer, Open), Pin(App), Dock(App), Uninstall, Peek, Copy(String), CopyPath(String), Rename(String, bool), Recycle(String) }
 
 /// The menu of an app waits for Windows to say what the app offers.
 struct Waiting { key: String, at: Option<(i32, i32)>, keyboard: bool }
+
+/// A new name being typed for a file.
+struct Naming { path: String, line: Line, /** Windows is at it. */ busy: bool }
 
 pub struct Launcher {
     g: Rc<Gfx>,
@@ -76,6 +85,18 @@ pub struct Launcher {
     moved: bool,
     pointer: Pointer,
     dragging: bool,
+    /// The file the button went down on, and where.
+    press: Option<(String, i32, i32)>,
+    /// That file is on its way to somewhere else.
+    carrying: bool,
+    /// Shows what is in the chosen file. Off, each time it opens.
+    peeking: bool,
+    peek: Option<Peek>,
+    naming: Option<Naming>,
+    /// Windows moves something to the Recycle Bin, and may ask about it.
+    binning: bool,
+    /// What became of it, until something else is done.
+    note: Option<String>,
     asked: Option<Waiting>,
     menu: Option<Menu<Act>>,
     left: Left,
@@ -88,7 +109,7 @@ impl Launcher {
     pub fn new(g: Rc<Gfx>, worker: Worker, finder: Finder, control: WinId, theme: Theme, set: Settings, screens: &[Monitor], apps: Vec<App>, history: History) -> Result<Self> {
         let mut l = Self {
             g, worker, control, finder, theme, set, screens: screens.to_vec(), apps, listed: None, history, panel: None, open: false, back: 0, line: Line::default(), kind: Kind::All, hits: vec![], files: vec![],
-            waiting: false, eager: false, chosen: None, moved: false, pointer: Pointer::default(), dragging: false, asked: None, menu: None, left: Left::default(), instead: Instead::default(), out: vec![],
+            waiting: false, eager: false, chosen: None, moved: false, pointer: Pointer::default(), dragging: false, press: None, carrying: false, peeking: false, peek: None, naming: None, binning: false, note: None, asked: None, menu: None, left: Left::default(), instead: Instead::default(), out: vec![],
         };
         l.refresh_apps();
         // Built now, so the first use is as quick as the rest.
@@ -177,6 +198,7 @@ impl Launcher {
     fn close(&mut self, give_back: bool) -> Result<()> {
         if !std::mem::take(&mut self.open) { return Ok(()) }
         (self.asked, self.menu) = (None, None);
+        (self.press, self.carrying, self.peeking, self.peek, self.naming, self.note) = (None, false, false, None, None, None);
         if let Some(p) = &mut self.panel { p.hide()? }
         self.line.clear();
         (self.hits, self.files) = (vec![], vec![]);
@@ -189,7 +211,7 @@ impl Launcher {
     fn typed(&mut self) -> Result<()> {
         let look = self.look();
         let q = &look.text;
-        (self.moved, self.eager, self.asked) = (false, false, None);
+        (self.moved, self.eager, self.asked, self.note) = (false, false, None, None);
         // One letter fits nearly everything. Of one kind, the latest are of use even without any.
         self.waiting = self.set.launcher.files && match self.kind { Kind::All | Kind::Inside => q.chars().filter(|c| c.is_alphanumeric()).count() > 1, Kind::Apps => false, _ => true };
         if self.waiting { self.finder.files(&look) } else { self.files.clear() }
@@ -240,18 +262,107 @@ impl Launcher {
         if let Some(id) = chosen { self.chosen = self.hits.iter().position(|h| h.id() == id) }
     }
     fn draw(&mut self) -> Result<()> {
-        let (recent, kinds) = (self.recent(), self.kinds());
+        let (recent, kind) = (self.recent(), self.kinds());
+        let file = self.file().filter(|_| self.peeking).map(|f| f.0);
         let Some(p) = &mut self.panel else { return Ok(()) };
-        if p.draw(&self.g, &self.theme, &self.line, kinds, &self.hits, recent, self.chosen, self.moved)? { timer(self.control, TIMER_FIT, self.theme.time.open + 20) }
+        if self.peek.as_ref().map(|p| &p.path) != file.as_ref() {
+            self.peek = file.as_deref().map(Peek::new);
+            if let (Some(f), Some(room)) = (&file, p.peek_room()) { self.finder.peek(f, room) }
+        }
+        let (line, naming) = self.naming.as_ref().map_or((&self.line, false), |n| (&n.line, true));
+        let view = View { line, naming, kind, note: self.note.as_deref().or(naming.then_some(NAMING)), hits: &self.hits, recent, chosen: self.chosen, moved: self.moved, peek: self.peek.as_ref() };
+        if p.draw(&self.g, &self.theme, view)? { timer(self.control, TIMER_FIT, self.theme.time.open + 20) }
         for (app, size) in p.wanted(&self.hits) { self.finder.picture(app, size) }
         Ok(())
+    }
+
+    /// The path of the chosen result, if it is a file or folder, and whether it is a folder.
+    fn file(&self) -> Option<(String, bool)> { match &self.hits.get(self.chosen?)?.open { Open::File { path, folder } => Some((path.clone(), *folder)), _ => None } }
+    /// Says something in place of the kinds.
+    fn say(&mut self, what: impl Into<String>) -> Result<()> { self.note = Some(what.into()); self.draw() }
+    /// Shows what is in the chosen file, or no longer.
+    fn turn_peek(&mut self) -> Result<()> {
+        self.note = None;
+        if !self.peeking && self.panel.as_ref().is_none_or(|p| p.peek_room().is_none()) { return self.say("This screen is too narrow for a preview") }
+        self.peeking = !self.peeking;
+        self.draw()
+    }
+    /// Puts the file itself on the clipboard, or its path as a text.
+    fn copy(&mut self, path: String, text: bool) -> Result<()> {
+        if if text { clipboard::copy(&path) } else { files::copy(&[path]) } { return self.close(true) }
+        self.resume();
+        self.say("Windows couldn't copy it. It may no longer be there")
+    }
+    fn start_naming(&mut self, path: String, folder: bool) -> Result<()> {
+        self.resume();
+        let name = peek::name(&path);
+        let mut line = Line::new(name);
+        // The line has an end, and what doesn't fit would be lost.
+        if line.text() != name { return self.say("This name is too long to change here. Try it in Explorer") }
+        line.go_to(0, false);
+        line.go_to(stem(name, folder), true);
+        (self.naming, self.note, self.moved) = (Some(Naming { path, line, busy: false }), None, true);
+        self.draw()
+    }
+    fn stop_naming(&mut self) -> Result<()> { (self.naming, self.note) = (None, None); self.draw() }
+    fn name_key(&mut self, k: Key, with: With) -> Result<()> {
+        let Some(n) = &mut self.naming else { return Ok(()) };
+        if k == Key::Escape { return self.stop_naming() }
+        if n.busy { return Ok(()) }
+        if k == Key::Enter {
+            return match new_name(n.line.text()).map(str::to_string) {
+                Err(why) => self.say(why),
+                Ok(new) if new == peek::name(&n.path) => self.stop_naming(),
+                Ok(new) => { n.busy = true; self.finder.rename(n.path.clone(), new); Ok(()) }
+            };
+        }
+        if edit(&mut n.line, k, with) == Some(true) { self.note = None }
+        self.draw()
+    }
+    fn renamed(&mut self, path: &str, to: &std::result::Result<String, Refused>) -> Result<()> {
+        let asked = self.naming.as_ref().is_some_and(|n| n.path == path);
+        match to {
+            Err(why) => {
+                if !asked { return Ok(()) }
+                if let Some(n) = &mut self.naming { n.busy = false }
+                self.say(why.why())
+            }
+            Ok(to) => {
+                if self.history.moved(path, to) { self.out.push(Request::History(self.history.clone())) }
+                if !self.open { return Ok(()) }
+                for f in &mut self.files { if let Some(p) = peek::moved(&f.path, path, to) { (f.name, f.path) = (peek::name(&p).into(), p) } }
+                // The list stays as it is, even if the new name no longer fits what was typed.
+                for h in &mut self.hits { if let Open::File { path: at, .. } = &mut h.open && let Some(p) = peek::moved(at, path, to) { (h.name, *at) = (peek::name(&p).into(), p) } }
+                if asked { self.naming = None }
+                self.say(format!("Renamed to \u{201C}{}\u{201D}", peek::name(to)))
+            }
+        }
+    }
+    fn recycled(&mut self, path: &str, done: &std::result::Result<(), Refused>) -> Result<()> {
+        self.binning = false;
+        if done.is_ok() {
+            let gone: Vec<String> = self.history.files().into_iter().filter(|f| peek::holds(path, f)).collect();
+            if self.history.drop_files(&gone) { self.out.push(Request::History(self.history.clone())) }
+        }
+        if !self.open { return Ok(()) }
+        if done.is_ok() {
+            let stays = |p: &str| !peek::holds(path, p);
+            self.files.retain(|f| stays(&f.path));
+            self.hits.retain(|h| !matches!(&h.open, Open::File { path, .. } if !stays(path)));
+            // The next one takes its place, but only a file. Enter mustn't start a web search now.
+            self.chosen = self.chosen.filter(|_| !self.hits.is_empty()).map(|i| i.min(self.hits.len() - 1)).filter(|i| has_more(&self.hits[*i]));
+        }
+        self.say(match done { Ok(()) => format!("\u{201C}{}\u{201D} is in the Recycle Bin", peek::name(path)), Err(why) => why.why().into() })?;
+        // Windows may have asked something in a window of its own, and the user gone somewhere else since.
+        if self.panel.as_ref().is_some_and(|p| p.id() == apps::foreground()) || native().is_none() && apps::front().is_none() { self.resume(); return Ok(()) }
+        self.leave()
     }
 
     fn step(&mut self, by: isize) -> Result<()> {
         let n = self.hits.len() as isize;
         if n == 0 { return Ok(()) }
         let to = match self.chosen { None => if by > 0 { 0 } else { n - 1 }, Some(i) => (i as isize + by).rem_euclid(n) };
-        (self.chosen, self.moved) = (Some(to as usize), true);
+        (self.chosen, self.moved, self.note) = (Some(to as usize), true, None);
         self.draw()
     }
 
@@ -286,10 +397,14 @@ impl Launcher {
                 self.finder.options(a.clone(), if self.set.launcher.recent { options::RECENT } else { 0 });
                 Ok(())
             }
-            Open::File { path, .. } => {
+            Open::File { path, folder } => {
                 let mut rows = vec![Row::new("Open", Act::Open(h.clone()))];
                 if is_program(path) { rows.push(Row::new(Verb::Admin.label(), Act::Take(Offer::Do(App::new("", None, Some(path)), Verb::Admin), h.open.clone()))) }
-                rows.push(Row::new("Show in its folder", Act::Show(h.clone())));
+                rows.extend([
+                    Row::new("Show in its folder", Act::Show(h.clone())), Row::check("Preview", self.peeking, Act::Peek), Row::Line,
+                    Row::new(if *folder { "Copy folder" } else { "Copy file" }, Act::Copy(path.clone())), Row::new("Copy path", Act::CopyPath(path.clone())), Row::Line,
+                    Row::new("Rename", Act::Rename(path.clone(), *folder)), Row::new("Move to the Recycle Bin", Act::Recycle(path.clone())),
+                ]);
                 self.open_menu(&h.name, at, rows, keyboard)
             }
             _ => Ok(()),
@@ -322,6 +437,16 @@ impl Launcher {
             Act::Take(o, what) => self.take_up(o, &what),
             Act::Pin(a) => { self.out.push(Request::Pin(a)); self.resume(); Ok(()) }
             Act::Dock(a) => { self.worker.send(Job::PinToDock(a)); self.resume(); Ok(()) }
+            Act::Peek => { self.resume(); self.turn_peek() }
+            Act::Copy(p) => self.copy(p, false),
+            Act::CopyPath(p) => self.copy(p, true),
+            Act::Rename(p, folder) => self.start_naming(p, folder),
+            Act::Recycle(p) => {
+                self.resume();
+                self.binning = true;
+                self.finder.recycle(self.panel.as_ref().map_or(0, |p| p.id()), p);
+                Ok(())
+            }
             Act::Uninstall => { self.worker.send(Job::Open("ms-settings:appsfeatures".into())); self.close(false) }
         }
     }
@@ -361,6 +486,10 @@ impl Launcher {
         match e {
             Event::Options(o) if self.open => return self.offered(o),
             Event::Elevated(true) if self.open => return self.close(false),
+            Event::Renamed { path, to } => return self.renamed(path, to),
+            Event::Recycled { path, done } => return self.recycled(path, done),
+            // An answer about a file that is no longer chosen comes too late.
+            Event::Peek(p) if self.peek.as_ref().is_some_and(|x| x.path == p.path) => { self.peek = Some(p.clone()); return self.draw() }
             Event::Hotkey(HOTKEY) => return self.toggle(),
             Event::Timer(TIMER_FIT) => { if let Some(p) = &mut self.panel { p.settle() } return Ok(()) }
             Event::Foreground if !self.open => { self.look_back(); return Ok(()) }
@@ -404,26 +533,50 @@ impl Launcher {
         // The menu belongs to the chosen row, so the pointer passes over the others on its way there.
         if self.menu.is_some() && matches!(e, Event::Move { win, .. } | Event::Deactivated { win } if *win == me) { return Ok(()) }
         match *e {
+            Event::Typed { win, ref text } if win == me && self.naming.is_some() => {
+                if let Some(n) = self.naming.as_mut().filter(|n| !n.busy) { n.line.insert(text); self.note = None }
+                self.draw()
+            }
             Event::Typed { win, ref text } if win == me => { self.line.insert(text); self.typed() }
             Event::Key { win, key, with } if win == me => self.key(key, with),
             Event::Move { win, x, y } if win == me => {
                 // The pointer may rest where a row appears. Only real movement chooses it.
                 let still = !self.pointer.moved(x, y);
-                if self.dragging { let at = p.text_at(&self.g, &self.line, x); self.line.go_to(at, true); return self.draw() }
+                if self.dragging {
+                    let line = self.naming.as_mut().map_or(&mut self.line, |n| &mut n.line);
+                    let at = p.text_at(&self.g, line, x);
+                    line.go_to(at, true);
+                    return self.draw();
+                }
+                if self.naming.is_some() { return Ok(()) }
+                let far = FAR * p.monitor.scale;
+                if let Some((path, ..)) = self.press.take_if(|d| ((x - d.1) as f32).hypot((y - d.2) as f32) > far) {
+                    self.carrying = true;
+                    files::drag(me, vec![path]);
+                    return Ok(());
+                }
                 let row = p.row(x, y);
                 if still || row.is_none() || row == self.chosen { return Ok(()) }
                 (self.chosen, self.moved) = (row, true);
                 self.draw()
             }
             Event::Down { win, x, y } if win == me => {
-                if !p.in_field(x, y) { return Ok(()) }
-                let at = p.text_at(&self.g, &self.line, x);
+                if !p.in_field(x, y) {
+                    let path = p.row(x, y).filter(|_| self.naming.is_none() && !p.on_more(x, y)).and_then(|i| match &self.hits.get(i)?.open { Open::File { path, .. } => Some(path.clone()), _ => None });
+                    self.press = path.map(|path| (path, x, y));
+                    return Ok(());
+                }
                 self.dragging = true;
-                self.line.go_to(at, false);
+                let line = self.naming.as_mut().map_or(&mut self.line, |n| &mut n.line);
+                let at = p.text_at(&self.g, line, x);
+                line.go_to(at, false);
                 self.draw()
             }
             Event::Up { win, x, y } if win == me => {
+                self.press = None;
                 if std::mem::take(&mut self.dragging) { return Ok(()) }
+                // A click beside a new name only leaves it.
+                if self.naming.is_some() && !p.in_field(x, y) { return self.stop_naming() }
                 if let Some(k) = p.kind_at(x, y) { return self.turn(k) }
                 let (row, more) = (p.row(x, y), p.on_more(x, y));
                 if more { return self.more(None, false) }
@@ -431,11 +584,16 @@ impl Launcher {
             }
             Event::RightUp { win, x, y } if win == me => {
                 let (Some(row), at) = (p.row(x, y), p.on_screen(x, y)) else { return Ok(()) };
-                (self.chosen, self.moved) = (Some(row), true);
+                (self.chosen, self.moved, self.naming, self.note) = (Some(row), true, None, None);
                 self.draw()?;
                 self.more(Some(at), false)
             }
-            Event::Deactivated { win } if win == me => if self.retake() { Ok(()) } else { self.leave() },
+            // It stays until the file is somewhere else, so letting go too early does nothing.
+            // Its window goes on a little around what is seen, and would be in the way of a drop there.
+            Event::DragOver { win, x, y } if win == me => if self.carrying && p.outside(x, y) { self.close(false) } else { Ok(()) },
+            Event::DragLeave { win } if win == me => if self.carrying && p.left() { self.close(false) } else { Ok(()) },
+            Event::Dragged { win, .. } if win == me => { self.carrying = false; Ok(()) }
+            Event::Deactivated { win } if win == me => if self.binning || self.retake() { Ok(()) } else { self.leave() },
             Event::Close { win } if win == me => self.close(true),
             Event::Access { win, id: MORE_ID, focus } if win == me => if focus { Ok(()) } else { self.more(None, true) },
             Event::Access { win, id, focus } if win == me => {
@@ -444,12 +602,14 @@ impl Launcher {
                 (self.chosen, self.moved) = (Some(i), true);
                 if focus { self.draw() } else { self.enter(false) }
             }
+            Event::Set { win, value: Value::Text(ref s), .. } if win == me && self.naming.is_some() => { if let Some(n) = self.naming.as_mut().filter(|n| !n.busy) { n.line = Line::new(s) } self.draw() }
             Event::Set { win, value: Value::Text(ref s), .. } if win == me => { self.line = Line::new(s); self.typed() }
             _ => Ok(()),
         }
     }
 
     fn key(&mut self, k: Key, with: With) -> Result<()> {
+        if self.naming.is_some() { return self.name_key(k, with) }
         let changed = match k {
             Key::Down => return self.step(1),
             Key::Up => return self.step(-1),
@@ -465,10 +625,15 @@ impl Launcher {
                 return self.draw();
             }
             Key::Menu => return self.more(None, true),
+            Key::Peek => return self.turn_peek(),
+            Key::Rename => return match self.file() { Some((path, folder)) => self.start_naming(path, folder), None => Ok(()) },
+            // With nothing selected in the text, this is about the result.
+            Key::Copy if with.shift || self.line.selected().is_empty() => return match self.file() { Some((path, _)) => self.copy(path, with.shift), None => Ok(()) },
             // At the end of the text, where it has nothing else to do.
             Key::Right if with == With::default() && self.line.selection() == (self.line.text().len(), self.line.text().len()) => return self.more(None, true),
             Key::Enter if with.ctrl && with.shift => return self.as_admin(),
             Key::Enter => return self.enter(with.ctrl),
+            Key::Escape if self.peek.is_some() => return self.turn_peek(),
             Key::Escape if self.line.is_empty() && self.kind != Kind::All => return self.turn(Kind::All),
             Key::Escape if self.line.is_empty() => return self.close(true),
             Key::Escape => { self.line.clear(); true }

@@ -179,6 +179,8 @@ extern "system" fn surface(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             WM_KEYUP | WM_SYSKEYUP if VIRTUAL_KEY(w.0 as u16) == VK_MENU && GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_APPWINDOW.0 == 0 => post(Event::AltUp { win }),
             WM_CHAR if keys(h) == Keys::Typing => {
                 let c = w.0 as u16;
+                // Comes with Ctrl+Space, which is a shortcut.
+                if c == b' ' as u16 && down(VK_CONTROL) && !down(VK_MENU) { return LRESULT(0) }
                 if (0xD800..0xDC00).contains(&c) { HALF.set(c); return LRESULT(0) }
                 let text = String::from_utf16_lossy(&[HALF.take(), c][(c & 0xFC00 != 0xDC00) as usize..]);
                 if !text.chars().any(char::is_control) { post(Event::Typed { win, text }) }
@@ -186,6 +188,8 @@ extern "system" fn surface(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 let (typing, with) = (keys(h) == Keys::Typing, With { shift: down(VK_SHIFT), ctrl: down(VK_CONTROL) });
                 let key = match VIRTUAL_KEY(w.0 as u16) {
+                    VK_SPACE if typing && with.ctrl && m == WM_KEYDOWN => Key::Peek,
+                    VK_F2 if typing => Key::Rename,
                     // Typed as a character, or Alt+Space for the window's own menu.
                     VK_SPACE if typing || m == WM_SYSKEYDOWN => return DefWindowProcW(h, m, w, l),
                     VK_BACK => Key::Back,

@@ -105,6 +105,16 @@ impl History {
     /// Forgets files that are gone.
     pub fn drop_files(&mut self, gone: &[String]) -> bool { let n = self.used.len(); self.used.retain(|_, u| u.path.is_empty() || !gone.contains(&u.path)); self.used.len() != n }
 
+    /// Follows a file or folder that got another name.
+    pub fn moved(&mut self, from: &str, to: &str) -> bool {
+        let there: Vec<(String, String)> = self.used.iter().filter(|u| !u.1.path.is_empty()).filter_map(|(id, u)| Some((id.clone(), crate::peek::moved(&u.path, from, to)?))).collect();
+        for (id, path) in &there {
+            let Some(u) = self.used.remove(id) else { continue };
+            self.used.insert(Open::File { path: path.clone(), folder: false }.id(), Use { path: path.clone(), ..u });
+        }
+        !there.is_empty()
+    }
+
     /// What was opened last, the latest first, with how long ago that was.
     pub fn recent(&self, apps: &[App], now: u64, most: usize) -> Vec<Hit> {
         let mut all: Vec<(&String, &Use)> = self.used.iter().filter(|u| u.1.at > 0).collect();
@@ -323,6 +333,8 @@ mod tests {
         assert_eq!(h.recent(&apps(), 9000, 1).len(), 1);
         assert!(!toml::to_string(&h).unwrap().contains("secret"));
         assert_eq!(h.files(), ["C:\\Work\\Plan.docx"]);
+        assert!(h.moved("c:\\work", "C:\\Done") && !h.moved("C:\\Work", "C:\\Else") && h.now(&Open::File { path: "C:\\Done\\Plan.docx".into(), folder: false }.id(), 0) > 0.);
+        assert!(h.moved("C:\\Done", "C:\\Work"));
         assert!(h.drop_files(&h.files()) && !h.drop_files(&["C:\\Work\\Plan.docx".into()]) && h.remove("app:word"));
         assert_eq!(names(&h).len(), 1);
     }

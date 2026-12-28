@@ -88,7 +88,7 @@ begin
   Left := '';
   if (Code and 2) <> 0 then Left := Left + #13#10#13#10 + 'The taskbar: open Windows Settings, Personalisation, Taskbar, Taskbar behaviours, and clear "Automatically hide the taskbar".';
   if (Code and 4) <> 0 then Left := Left + #13#10#13#10 + 'The wallpaper: choose yours again in Windows Settings, Personalisation, Background.';
-  if (Code and 8) <> 0 then Left := Left + #13#10#13#10 + 'Claude Code: delete the entries with --agent-hook from .claude\settings.json in your user folder.';
+  if (Code and 8) <> 0 then Left := Left + #13#10#13#10 + 'Claude Code and Codex: delete the entries with --agent-hook from .claude\settings.json and .codex\hooks.json in your user folder.';
   if (Code and 16) <> 0 then Left := Left + #13#10#13#10 + 'Some files are in use. You can delete the folder ShellLayer in %LOCALAPPDATA% later.';
   if Left <> '' then SuppressibleMsgBox('{#Name} is being removed, but this couldn''t be put back by itself:' + Left, mbInformation, MB_OK, IDOK);
 end;

@@ -21,12 +21,13 @@ function Click($like) { $c = Find $like; if ($c) { Go $c.X $c.Y; [Desk]::Click($
 function Shot($name) { Start-Sleep -Milliseconds 500; [Desk]::Shot(560, 0, 800, 540, "$Root\scratch\notch-$name.png") }
 $mid = [int]([Desk]::GetSystemMetrics(0) / 2); $low = @($mid, 760); <# Well below the open notch, at any scaling. #> $mine = @(); $kept = $null
 $env:CLAUDE_CONFIG_DIR = "$data\claude"; New-Item -ItemType Directory $env:CLAUDE_CONFIG_DIR | Out-Null
+$env:CODEX_HOME = "$data\codex"; New-Item -ItemType Directory $env:CODEX_HOME | Out-Null
 $theirs = "$env:CLAUDE_CONFIG_DIR\settings.json"; [IO.File]::WriteAllText($theirs, '{ "model": "opus" }')
-# What Claude Code does when it asks for something. Its answer goes to a file.
-function Ask($n, $folder, $command) {
+# What an agent does when it asks for something. Its answer goes to a file.
+function Ask($n, $folder, $command, $who = '--agent-hook') {
   $say = @{ session_id = $folder; cwd = "C:\work\$folder"; hook_event_name = 'PermissionRequest'; tool_name = 'Bash'; tool_input = @{ command = $command } } | ConvertTo-Json -Compress
   [IO.File]::WriteAllText("$data\ask$n.txt", $say)
-  $script:mine += Start-Process $Exe '--agent-hook' -RedirectStandardInput "$data\ask$n.txt" -RedirectStandardOutput "$data\answer$n.txt" -PassThru
+  $script:mine += Start-Process $Exe $who -RedirectStandardInput "$data\ask$n.txt" -RedirectStandardOutput "$data\answer$n.txt" -PassThru
 }
 function Answer($n) { Get-Content "$data\answer$n.txt" -Raw -ErrorAction SilentlyContinue }
 Start-Shell $data
@@ -114,11 +115,13 @@ try {
   }
   Click 'Music'; Go @low; [void](Wait-For { -not (Is-Open) } 1500)
 
-  # Claude Code.
-  Go $mid 4; Click 'Claude Code'; Check 'has a page for Claude Code' (Wait-For { Find 'Connect' }) (Notch); Shot 'connect'
-  Click 'Connect'; Check 'connects it' (Wait-For { Find 'Nothing is running*' }) (Notch)
+  # Claude Code and Codex.
+  Go $mid 4; Click 'Coding agents'; Check 'has a page for both agents' (Wait-For { (Find 'Connect Claude Code') -and (Find 'Connect Codex') }) (Notch); Shot 'connect'
+  Click 'Connect Claude Code'; Check 'connects Claude Code' (Wait-For { Find 'Nothing is running*' }) (Notch)
   $s = Get-Content $theirs -Raw | ConvertFrom-Json
   Check 'and keeps what was in its settings' ($s.model -eq 'opus' -and $s.hooks.PermissionRequest[0].hooks[0].command -eq (Get-Item $Exe).FullName) (Get-Content $theirs -Raw)
+  Click 'Connect Codex'; Check 'connects Codex and says what is left to do' (Wait-For { Find '*type /hooks in Codex*' }) (Notch); Shot 'codex'
+  $c = "$env:CODEX_HOME\hooks.json"; Check 'its hooks are there' ((Test-Path $c) -and (Get-Content $c -Raw) -like '*--agent-hook codex | Write-Output*')
   Go @low; [void](Wait-For { -not (Is-Open)  } 1500)
   Ask 1 'garden' 'git status'; Check 'the closed notch says that it waits' (Wait-For { Find '*Claude Code waits for you*' }) (Notch); Shot 'waits'
   Ask 2 'website' 'git push'; Start-Sleep -Milliseconds 500
@@ -131,6 +134,10 @@ try {
   Ask 3 'garden' ('echo one; ' * 90); [void](Wait-For { Find '*Claude Code waits for you*' }); Go $mid 4
   Check 'what is too long can only be denied' ((Wait-For { Find 'Deny' }) -and -not (Find 'Allow')) (Notch); Start-Sleep -Milliseconds 900; Shot 'long'
   Stop-Process -Id $mine[-1].Id; Check 'a request goes away with the one who asked' (Wait-For { -not (Find 'Deny') }) (Notch)
+  Go @low; [void](Wait-For { -not (Is-Open) } 1500)
+  Ask 4 'garden' 'npm test' '--agent-hook codex'; Check 'says when Codex waits' (Wait-For { Find '*Codex waits for you*' }) (Notch)
+  Go $mid 4; [void](Wait-For { Find 'Deny' } 2500); Start-Sleep -Milliseconds 900; Click 'Deny'; Check 'Codex gets its answer' (Wait-For { (Answer 4) -like '*"behavior":"deny"*' }) (Answer 4)
+  Go $mid 4; [void](Wait-For { Is-Open } 1500); Click 'Coding agents'; Check 'lists the sessions of both' (Wait-For { (Find 'Claude Code in *') -and (Find 'Codex in *') }) (Notch); Shot 'agents'
   Click 'Music'; Go @low; [void](Wait-For { -not (Is-Open) } 1500)
 
   $front = [Desk]::GetForegroundWindow()
@@ -150,7 +157,7 @@ try {
   Check 'hides for a fullscreen app' (Wait-For { [Desk]::Front() -eq 'Full' -and -not (Find '*') } 6000) (Notch)
   Stop-Process -Id $f.Id; Check 'comes back afterwards' (Wait-For { Find '*' })
 } finally {
-  Stop-Shell; $env:CLAUDE_CONFIG_DIR = $null
+  Stop-Shell; $env:CLAUDE_CONFIG_DIR = $null; $env:CODEX_HOME = $null
   if ($kept) { try { if ($kept.Count) { $d = New-Object Windows.Forms.DataObject; foreach ($k in $kept.Keys) { $d.SetText($kept[$k], $k) }; [Windows.Forms.Clipboard]::SetDataObject($d, $true, 10, 100) } else { [Windows.Forms.Clipboard]::Clear() } } catch { 'NOTE: the text on the clipboard could not be put back' } }
   if ($made) { Remove-Item $made -ErrorAction SilentlyContinue }
   foreach ($p in $mine) { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue } }

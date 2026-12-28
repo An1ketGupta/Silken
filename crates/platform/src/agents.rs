@@ -1,7 +1,7 @@
-//! What Claude Code's hooks tell us. Claude Code starts our program for each, which passes it on to the running copy
+//! What the hooks of Claude Code and Codex tell us. They start our program for each, which passes it on to the running copy
 //! through a pipe that only this user can open. For a request it then waits for the answer.
 use crate::{apps, events::{Event, post}, window::ours};
-use shell_core::agents::{Said, What, answer, read};
+use shell_core::agents::{Agent, Said, What, answer, read};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -63,6 +63,9 @@ impl User {
         }
     }
 }
+
+/// The number by which Windows knows this user.
+pub(crate) fn user() -> Result<String> { User::new()?.text() }
 
 /// Only this user may use the pipe, and it belongs to them.
 struct Rules(PSECURITY_DESCRIPTOR);
@@ -212,17 +215,18 @@ fn tell(name: &HSTRING, said: &Said) -> Option<bool> {
     match yes[0] { 1 => Some(true), 0 => Some(false), _ => None }
 }
 
-/// What our program does as a hook. Whatever goes wrong, it says nothing, and Claude Code goes on as if we weren't there.
-pub fn hook() {
+/// What our program does as a hook. Whatever goes wrong, it says nothing, and the agent goes on as if we weren't there.
+pub fn hook(agent: Agent) {
     let mut text = String::new();
     if std::io::stdin().lock().take(INPUT).read_to_string(&mut text).is_err() { return }
-    let Some(mut said) = read(&text) else { return };
+    let Some(mut said) = read(agent, &text) else { return };
     drop(text);
     let above = above();
     if !matches!(said.what, What::Did(_) | What::Ended) { said.window = window(&above) }
-    if matches!(said.what, What::Ask(_)) && let Some(p) = above.first() && let Ok(p) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, *p) }.map(own) {
+    // Codex has PowerShell between itself and us, which may stay a little longer.
+    for p in above.iter().take(if agent == Agent::Codex { 2 } else { 1 }).filter(|_| matches!(said.what, What::Ask(_))) {
         // Nobody is left to hear the answer.
-        std::thread::spawn(move || { unsafe { WaitForSingleObject(raw(&p), INFINITE); } std::process::exit(0) });
+        if let Ok(p) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, *p) }.map(own) { std::thread::spawn(move || { unsafe { WaitForSingleObject(raw(&p), INFINITE); } std::process::exit(0) }); }
     }
     if let Some(allow) = tell(&pipe(), &said) { let _ = std::io::stdout().write_all(answer(allow).as_bytes()); }
 }
@@ -257,13 +261,13 @@ fn window(above: &[u32]) -> isize {
     unsafe { let _ = EnumWindows(Some(each), LPARAM(&raw mut all as _)); }
     if let Some(w) = above.iter().find_map(|p| all.iter().find(|(q, _)| q == p)) { return w.1 }
     // Windows Terminal isn't above a program that it only took over. The console it gave that program belongs to its window.
-    unsafe {
-        let Some(p) = above.first() else { return 0 };
-        if AttachConsole(*p).is_err() { return 0 }
+    // The nearest may have one that nobody sees.
+    above.iter().take(6).find_map(|p| unsafe {
+        AttachConsole(*p).ok()?;
         let h = GetAncestor(GetConsoleWindow(), GA_ROOTOWNER);
         let _ = FreeConsole();
-        if IsWindowVisible(h).as_bool() { h.0 as _ } else { 0 }
-    }
+        IsWindowVisible(h).as_bool().then_some(h.0 as isize)
+    }).unwrap_or(0)
 }
 /// Whether the window is still there.
 pub fn there(window: isize) -> bool { window != 0 && unsafe { IsWindow(Some(HWND(window as _))).as_bool() } }
@@ -275,8 +279,8 @@ mod tests {
     use std::sync::mpsc::{Receiver, channel};
     use std::time::Duration;
 
-    fn said(what: What) -> Said { Said { session: "s".into(), project: "p".into(), window: 0, what } }
-    fn ask() -> What { What::Ask(Ask { title: "Run a command?".into(), text: "ls".into(), yes_or_no: true, whole: true }) }
+    fn said(what: What) -> Said { Said { agent: Agent::Claude, session: "s".into(), project: "p".into(), window: 0, what } }
+    fn ask() -> What { What::Ask(Ask { title: "Run a command?".into(), text: "ls".into(), yes_or_no: true, whole: true, did: String::new() }) }
     fn start(name: &str) -> (HSTRING, Agents, Receiver<Event>) {
         let (name, (tx, rx)) = (HSTRING::from(format!(r"\\.\pipe\ShellLayer.Test.{name}.{}", std::process::id())), channel());
         let tx = Mutex::new(tx);
