@@ -37,7 +37,7 @@ dependencies = [
 
 [[package]]
 name = "app"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bar",
  "control-center",
@@ -57,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "bar"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "platform",
  "shell-core",
@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "control-center"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "platform",
  "shell-core",
@@ -75,7 +75,7 @@ dependencies = [
 
 [[package]]
 name = "dock"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "platform",
  "shell-core",
@@ -121,7 +121,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "launcher"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "platform",
  "shell-core",
@@ -136,7 +136,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "notch"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "platform",
  "shell-core",
@@ -145,7 +145,7 @@ dependencies = [
 
 [[package]]
 name = "overview"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "platform",
  "shell-core",
@@ -154,7 +154,7 @@ dependencies = [
 
 [[package]]
 name = "platform"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -239,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "settings"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "platform",
  "shell-core",
@@ -248,7 +248,7 @@ dependencies = [
 
 [[package]]
 name = "shell-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -257,7 +257,7 @@ dependencies = [
 
 [[package]]
 name = "start"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "platform",
  "shell-core",
@@ -333,7 +333,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "ui"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "platform",
  "shell-core",
