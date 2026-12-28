@@ -132,6 +132,16 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 - **Left out** is what is in folders such as `node_modules`, `.git`, caches and temporary folders, and in any folder with a `CACHEDIR.TAG`. The folders themselves are found. Files that belong to Windows or to programs come after the user's own.
 - **Links** to other folders aren't followed, and folders that are only in the cloud aren't opened, because that would make their program ask the internet.
 
+### Changing files
+
+`platform::changes` is the only place that changes the user's files, and only when they chose it in the launcher.
+
+- **Renaming** uses `MoveFileExW` without the flag that lets it replace a file, so Windows itself refuses, even if the other file came a moment ago.
+- **The Recycle Bin** uses `IFileOperation`. Before each file, Windows says whether it would go to the bin. If not, we stop it. If it is too large for the bin, Windows asks the user.
+- **Main folders** such as the user's profile, Documents and Windows, and every folder around them, are refused before anything is touched.
+- **The list of names** is told at once which folder to read again, because some drives have no journal.
+- **Previews** are read on a thread of their own: 16 KB of a text, the names in a folder, or the picture that Windows has for Explorer. Files that are only in the cloud or on another computer aren't opened.
+
 ### Starting with Windows
 
 - **The `Run` key** is the switch that the user sees in Windows and can turn off there. Windows goes through it late: on the development PC it began 17 seconds after signing in and reached us after 20. Until then the Windows desktop is there.

@@ -1,7 +1,7 @@
 //! Installed apps, files and result pictures, for the launcher.
 //! Two threads, so a slow search never holds up pictures. Both end when the last `Finder` goes.
 use crate::events::{Event, post};
-use crate::{apps, drives::{self, Drives}, wide};
+use crate::{apps, changes, drives::{self, Drives}, wide};
 use shell_core::{apps::App, options::{Offer, Options}, search::{Found, Kind, Look}, start::File};
 use std::path::{Path, PathBuf};
 use std::mem::{ManuallyDrop, offset_of};
@@ -12,14 +12,14 @@ use windows::core::*;
 
 enum Ask { Picture(App, u32), Thumb(String, u32), Show(String) }
 
-enum Want { Look(Look), Wake, Rest, /** Knows every file on this PC and keeps their names in this folder, or forgets them. */ Everywhere(PathBuf, bool) }
+enum Want { Look(Look), Wake, Rest, /** Knows every file on this PC and keeps their names in this folder, or forgets them. */ Everywhere(PathBuf, bool), /** We changed something in this folder. */ Again(String) }
 
 #[derive(Clone)]
-pub struct Finder { quick: Sender<Ask>, files: Sender<Want> }
+pub struct Finder { quick: Sender<Ask>, files: Sender<Want>, peeks: Sender<(String, (u32, u32))> }
 
 impl Finder {
     pub fn start() -> Self {
-        let ((quick, asks), (files, wants)) = (channel(), channel::<Want>());
+        let ((quick, asks), (files, wants), (peeks, looks)) = (channel(), channel::<Want>(), channel::<(String, (u32, u32))>());
         std::thread::Builder::new().name("finder".into()).spawn(move || {
             unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); }
             for a in asks {
@@ -43,6 +43,7 @@ impl Finder {
                         Want::Rest => { look = None; if let Some(d) = &mut all { d.rest() } }
                         // Looks at once, so that the first search is as quick as the rest.
                         Want::Everywhere(dir, true) => if all.is_none() { let mut d = Drives::new(&dir); d.wake(); d.rest(); all = Some(d) },
+                        Want::Again(folder) => if let Some(d) = &mut all { d.again(&folder) },
                         Want::Everywhere(dir, false) => match all.take() { Some(d) => d.forget(), None => drives::forget(&dir) },
                     }
                 }
@@ -58,7 +59,16 @@ impl Finder {
                 post(Event::Found { look, files });
             }
         }).expect("start files thread");
-        Self { quick, files }
+        // Of its own, because Windows can take a second for the picture of a large file.
+        std::thread::Builder::new().name("peek".into()).spawn(move || {
+            unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); }
+            while let Ok(first) = looks.recv() {
+                // Someone going down the list only needs the last one.
+                let (path, most) = looks.try_iter().last().unwrap_or(first);
+                post(Event::Peek(changes::peek(&path, most)));
+            }
+        }).expect("start peek thread");
+        Self { quick, files, peeks }
     }
     /// Answers with [`Event::Apps`]. Windows takes 1 to 11 seconds, so this gets a thread to itself,
     /// and callers should keep the last answer.
@@ -108,6 +118,21 @@ impl Finder {
     pub fn thumb(&self, path: &str, size: u32) { let _ = self.quick.send(Ask::Thumb(path.into(), size)); }
     /// Opens the folder a file is in, with the file selected.
     pub fn show(&self, path: &str) { let _ = self.quick.send(Ask::Show(path.into())); }
+    /// Answers with [`Event::Peek`], unless something else is asked for before that. Pictures are at most `most` pixels wide and high.
+    pub fn peek(&self, path: &str, most: (u32, u32)) { let _ = self.peeks.send((path.into(), most)); }
+    /// Gives a file or folder another name, and answers with [`Event::Renamed`].
+    pub fn rename(&self, path: String, name: String) {
+        let me = self.clone();
+        alone("rename", move || { let to = changes::rename(&path, &name); me.again(&path); post(Event::Renamed { path, to }) });
+    }
+    /// Moves a file or folder to the Recycle Bin, and answers with [`Event::Recycled`]. If Windows has to ask something, it
+    /// does so in front of `win`, which should stay open until then.
+    pub fn recycle(&self, win: crate::WinId, path: String) {
+        let me = self.clone();
+        alone("recycle", move || { let done = changes::recycle(win, &path); me.again(&path); post(Event::Recycled { path, done }) });
+    }
+    /// Has the folder of this file read again.
+    fn again(&self, path: &str) { if let Some(f) = shell_core::peek::parent(path) { let _ = self.files.send(Want::Again(f.into())); } }
     /// Answers with [`Event::Found`], unless something else is asked for before that.
     pub fn files(&self, look: &Look) { let _ = self.files.send(Want::Look(look.clone())); }
     /// Finds out what changed on the drives. Call when searching may begin.

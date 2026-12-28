@@ -44,6 +44,24 @@ The first time, listing your files takes from a few seconds to a few minutes. Wh
 
 Type an address such as `github.com` to open it in your browser.
 
+## Doing something with a file
+
+Choose a file or folder in the launcher, then:
+
+| | |
+|---|---|
+| `Enter` | Open it. `Ctrl+Enter` shows it in its folder |
+| `Ctrl+Space` | Show what is in it, or close that again. The preview follows the file you choose |
+| `Ctrl+C` | Copy the file, to paste it in a folder or an email |
+| `Ctrl+Shift+C` | Copy its path |
+| `F2` | Rename it. Type the new name and press `Enter`, or `Esc` to leave it as it is |
+
+The menu with the three dots has all of these, and **Move to the Recycle Bin**. To put the file into another app or folder, drag it out of the launcher. That makes a copy or a link, and the file stays where it is.
+
+Silken never replaces another file when you rename one, and never deletes anything for good by itself. If a file doesn't fit into the Recycle Bin, Windows asks you first. Main folders such as Documents, and those that belong to Windows, can't be renamed or moved from here.
+
+With some Chinese keyboards, Windows uses `Ctrl+Space` itself. Use the menu there.
+
 ## More than opening an app
 
 When you search, the chosen app or file has a button with three dots. Click it, right-click the result, or press the right arrow at the end of what you typed. In Start, right-click an app. The menu has what Windows offers for that app:

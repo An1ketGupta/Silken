@@ -28,6 +28,8 @@ Start and the notch show your name, and Start also the files you opened lately. 
 
 When you choose “Inside files” in the launcher, Silken asks Windows which documents have your words in them. Windows keeps that index itself, on your PC. Silken doesn't open the documents and stores nothing of this.
 
+A preview in the launcher reads the file you chose, or the names in a folder, to show you. Silken stores nothing of it. For pictures and documents it asks Windows, which keeps small pictures of files itself, as it does for Explorer. A file that is only in the cloud isn't downloaded for this.
+
 The menu of an app, in the launcher and in Start, also lists the files and folders you opened in that app lately. Silken asks Windows for them when you open the menu and doesn't store them. The launcher leaves them out if you turn off “Show what you opened lately”, and Start if you turn off “Recent files in Start”.
 
 The notch remembers which files you dropped on it, and shows new pictures from your Screenshots folder. It keeps only where they are, in memory, until you exit Silken. It never copies, stores or sends them. You can turn the screenshots off in Settings, under Notch.

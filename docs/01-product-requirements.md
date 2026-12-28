@@ -100,6 +100,8 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | L10 | Show only one kind: apps, folders, documents, pictures, videos, music or code | Should |
 | L11 | Find documents by the words in them, through the existing Windows Search index | Should |
 | L12 | Open a web address that was typed | Should |
+| L13 | Show what is in the chosen file or folder | Should |
+| L14 | Copy, rename, drag out and recycle a file that was found, without ever replacing or losing one | Should |
 
 ### Settings
 
