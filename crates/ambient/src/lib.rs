@@ -31,7 +31,7 @@ const TIMER_GONE: usize = 112;
 const TIMER_ASK: usize = 113;
 /// Milliseconds it takes to come. It goes much faster.
 const COMING: u32 = 900;
-/// The wallpaper of the dark layout, which belongs to no theme.
+/// The wallpaper of the dark layout. It has only a ring in the theme's own colour.
 const NIGHT: &str = "night";
 
 struct Screen { access: Access, scene: Scene, surface: Surface, monitor: Monitor, on: SpriteVisual }
@@ -60,13 +60,14 @@ pub struct Ambient {
     glance: Glance,
     /// The layout to show as soon as its wallpapers are there.
     coming: Option<Layout>,
-    /// The user asked for it, so it comes whether anybody is there or not.
+    /// The user asked for it, so it comes whether anybody is there or not, and in the layout they chose at any hour.
     asked: bool,
     shown: Option<Shown>,
     closing: Vec<Screen>,
 }
 
-fn accent(t: &Theme) -> u32 { let [r, g, b, _] = t.accent.map(|v| (v * 255.).round() as u32); r << 16 | g << 8 | b }
+/// The theme's own and not one the user chose, or every theme would look the same at night.
+fn light(l: &Look) -> u32 { let [r, g, b] = l.dark.accent.map(u32::from); r << 16 | g << 8 | b }
 
 impl Ambient {
     #[allow(clippy::too_many_arguments)]
@@ -98,14 +99,14 @@ impl Ambient {
     }
 
     /// Shows it now, whether the time is up or not.
-    pub fn show_now(&mut self) -> Result<()> { if self.shown.is_some() || self.coming.is_some() { return Ok(()) } self.asked = true; self.prepare(None) }
+    pub fn show_now(&mut self) -> Result<()> { if self.shown.is_some() || self.coming.is_some() { return Ok(()) } self.asked = true; self.prepare(Some(self.set.layout)) }
     /// Asks for the wallpapers, which take a moment.
     fn prepare(&mut self, how: Option<Layout>) -> Result<()> {
         let how = how.unwrap_or_else(|| rules::layout(&self.set, idle::hour().0));
         self.coming = Some(how);
         // High contrast has no pictures behind text.
         if self.theme.contrast { return self.open(how, &[]) }
-        let wall = if how == Layout::Night { (NIGHT, Picture::Night(accent(&self.theme))) } else { (self.look.id, self.look.wall) };
+        let wall = if how == Layout::Night { (NIGHT, Picture::Night(light(self.look))) } else { (self.look.id, self.look.wall) };
         let mut all: Vec<(worker::Scene, Picture)> = vec![];
         for (n, m) in self.monitors.iter().enumerate() {
             let k = (wall.0, true, (m.rect.width() as u32, m.rect.height() as u32));
@@ -204,7 +205,7 @@ impl Ambient {
             Event::Timer(TIMER_MINUTE) if self.shown.is_some() => {
                 timer(self.control, TIMER_MINUTE, system::clock().1);
                 // Late in the evening it may turn into the dark one.
-                let how = rules::layout(&self.set, idle::hour().0);
+                let how = if self.asked { self.set.layout } else { rules::layout(&self.set, idle::hour().0) };
                 if self.shown.as_ref().is_some_and(|o| o.how != how) && self.coming.is_none() && !self.theme.contrast { self.prepare(Some(how))?; }
                 return self.fill();
             }

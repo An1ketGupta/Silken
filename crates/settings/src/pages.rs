@@ -244,7 +244,7 @@ impl Facts<'_> {
                         v.push(Item::Buttons(vec![("Screen times in Windows", Act::ScreenTimes)]));
                     }
                     v.push(switch("Keep the screen on meanwhile", "While the PC is plugged in. Otherwise Windows turns it off as always", a.awake, Act::AmbientAwake));
-                    v.push(switch("Night look late in the evening", "From 22:00 to 7:00, nearly black", a.night, Act::AmbientNight));
+                    v.push(switch("Night look late in the evening", "From 22:00 to 7:00, nearly black, in place of your theme's wallpaper", a.night, Act::AmbientNight));
                     v.push(switch("Only while plugged in", "On battery the PC then goes dark as always", a.plugged, Act::AmbientPlugged));
                     let on = a.clone();
                     v.extend(WIDGETS.iter().enumerate().map(|(i, (name, help))| switch(name, help, *widget(&mut on.clone(), i), Act::Widget(i))));

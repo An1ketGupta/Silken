@@ -54,6 +54,15 @@ fn draws_on_every_kind_of_screen() {
     me.handle(&Event::Timer(TIMER_IDLE)).unwrap();
     me.tell(&busy().glance).unwrap();
     assert!(!me.is_open());
+    // Whoever asks for it sees the layout they chose, also late in the evening.
+    me.set.night = true;
+    me.show_now().unwrap();
+    assert!(me.coming == Some(Layout::Scene) && me.asked);
+}
+#[test]
+fn every_theme_has_a_night_of_its_own() {
+    let all: std::collections::HashSet<u32> = LOOKS.iter().map(light).collect();
+    assert_eq!(all.len(), LOOKS.len());
 }
 #[test]
 fn shows_only_what_is_wanted() {
@@ -103,7 +112,7 @@ fn pictures() {
     std::fs::create_dir_all(&dir).unwrap();
     let paint = |c: &Canvas, look: &Look, how: Layout, (w, h): (u32, u32), v: &View| {
         let t = theme(look);
-        let wall = platform::picture::of_theme(&if how == Layout::Night { Picture::Night(accent(&t)) } else { look.wall }, true, (w, h)).unwrap();
+        let wall = platform::picture::of_theme(&if how == Layout::Night { Picture::Night(light(look)) } else { look.wall }, true, (w, h)).unwrap();
         c.photo(&wall, (w, h), [0., 0.], 0.)?;
         c.fade_path(&c.path(&format!("M0 0 L{w} 0 L{w} {h} L0 {h}Z"))?, (0., h as f32), &paint::shade(how).map(|a| [0.02, 0.03, 0.05, a]))?;
         paint::draw(c, &g, &t, how, (w as f32, h as f32), v)

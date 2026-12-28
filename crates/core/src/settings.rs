@@ -138,7 +138,7 @@ impl Default for ControlCenter { fn default() -> Self { Self { enabled: true, no
 impl ControlCenter { pub fn listens(&self) -> bool { self.enabled && self.notifications } }
 impl Default for Start { fn default() -> Self { Self { enabled: true, files: true } } }
 impl Default for Notch { fn default() -> Self { Self { enabled: true, agents: false, codex: false, clips: false, sound: true, shots: true, downloads: true, limits: false, floating: false, hover: true, news: true, private: false, at: None } } }
-impl Default for Ambient { fn default() -> Self { Self { enabled: false, after: 3, layout: Layout::Scene, night: true, plugged: false, awake: false, battery: true, music: true, tasks: true, calendar: true, timer: true, agents: true } } }
+impl Default for Ambient { fn default() -> Self { Self { enabled: false, after: 3, layout: Layout::Scene, night: false, plugged: false, awake: false, battery: true, music: true, tasks: true, calendar: true, timer: true, agents: true } } }
 impl Default for Companion { fn default() -> Self { Self { enabled: false, who: Friend::Drop, at: None, speaks: true } } }
 impl Default for Overview { fn default() -> Self { Self { enabled: true } } }
 impl Default for Launcher { fn default() -> Self { Self { enabled: true, shortcut: shortcut::DEFAULT.into(), files: true, everywhere: true, recent: true, engine: Engine::Google } } }
