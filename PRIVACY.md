@@ -1,6 +1,6 @@
 # Privacy policy of Silken
 
-*Last changed on 27 December 2026*
+*Last changed on 28 December 2026*
 
 Silken doesn't record how you use it, shows no advertising and needs no account. What it knows about you stays on your PC. It sends nothing by itself.
 
@@ -14,6 +14,7 @@ This policy covers the Silken app. An1ket Gupta publishes it. Questions go to th
 | Your wallpaper | Only if you use ours: where your own is, and a copy of it if needed, to put it back. |
 | One colour | The main colour of your wallpaper, only if you take the accent colour from it. Silken reads the picture for this and doesn't copy it. |
 | Launcher history | The apps, settings pages and paths of the files you opened from the launcher and from Start, and when, so the launcher can list them and put favourites first. Never what you typed. You can clear it in Settings, under Launcher. |
+| A list of your files | The names of the files and folders on the drives in your PC, where they are and when they changed, so the launcher can find them. Never what is in them. Turn off “Search the whole PC” in Settings, under Launcher, and the list is deleted. |
 | Apps you pinned | To the dock and to Start. |
 | A list of your apps | So the launcher opens quickly. |
 | A log | Technical notes for solving problems, without file names, window titles or searches. |
@@ -24,6 +25,8 @@ To do its work, Silken reads the names and pictures of your open windows, which 
 If you let Silken hide the Windows taskbar, the Windows key opens our Start. While you hold that key, Silken checks whether you press another one with it, so that Windows' own shortcuts keep working. It doesn't note which one.
 
 Start and the notch show your name, and Start also the files you opened lately. Silken reads both from Windows when it needs them and doesn't store them. You can turn the files off in Settings, under Launcher.
+
+When you choose “Inside files” in the launcher, Silken asks Windows which documents have your words in them. Windows keeps that index itself, on your PC. Silken doesn't open the documents and stores nothing of this.
 
 The menu of an app, in the launcher and in Start, also lists the files and folders you opened in that app lately. Silken asks Windows for them when you open the menu and doesn't store them. The launcher leaves them out if you turn off “Show what you opened lately”, and Start if you turn off “Recent files in Start”.
 
@@ -43,7 +46,7 @@ Only what you choose to send, in these two cases.
 
 ### When you search the web
 
-If you choose a web search in the launcher, your browser opens the search engine you picked, with the words you typed. Until you choose it, nothing you type is sent.
+If you choose a web search in the launcher, your browser opens the search engine you picked, with the words you typed. If you type a web address and choose to open it, your browser opens that page. Until you choose one of these, nothing you type is sent.
 
 ### When you send a crash report
 

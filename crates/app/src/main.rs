@@ -276,6 +276,8 @@ impl Shell<'_> {
     fn finish(&mut self) -> Result<()> {
         if self.safe { return Ok(()) }
         self.reserve();
+        let l = &self.set.launcher;
+        self.finder.everywhere(&self.dir.join("index"), l.enabled && l.files && l.everywhere);
         if self.set.control_center.enabled && self.panel.is_none() {
             self.panel = Some(ControlCenter::new(self.g.clone(), self.worker.clone(), self.watch.clone(), self.listener.clone(), self.control, Theme::new(&self.system, &self.set), self.notes.clone()));
         }

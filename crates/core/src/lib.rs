@@ -10,6 +10,7 @@ pub mod code;
 pub mod crash;
 pub mod edit;
 pub mod fullscreen;
+pub mod index;
 pub mod layout;
 pub mod nearby;
 pub mod notch;

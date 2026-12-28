@@ -76,6 +76,15 @@ try {
   # Real file names on this PC aren't printed or photographed.
   Type-It 'READ'; Check 'finds files in the index' (Wait-For { @(Results | Where-Object { $_.Name -notlike '*, App' -and $_.Name -notlike '*, Windows settings' -and $_.Name -notlike 'Search the web*' }).Count -gt 0 } 4000)
   Check 'fits on the screen' ((Results | ForEach-Object Y | Measure-Object -Maximum).Maximum -lt [Desk]::GetSystemMetrics(1) - 10)
+  # Which kind is shown, as a screen reader hears it.
+  function Kind { $w = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Launcher')))
+    foreach ($x in $w.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::RadioButton)))) { $p = $null; if ($x.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p) -and $p.Current.IsSelected) { return $x.Current.Name } } }
+  Check 'shows everything at first' ((Kind) -eq 'All') (Kind)
+  [Desk]::Keys(0x09); Check 'Tab shows only apps' (Wait-For { (Kind) -eq 'Apps' -and -not (Results | Where-Object Name -like '*, Windows settings') }) (Kind)
+  [Desk]::Keys(0x09); Check 'and then folders' (Wait-For { (Kind) -eq 'Folders' }) (Kind)
+  [Desk]::Keys(0x1B); [Desk]::Keys(0x1B); Check 'Escape goes back to everything' ((Wait-For { -not (Kind) }) -and (Is-Open)) (Kind)
+  # Never opened, only looked at.
+  Type-It 'EXAMPLE.COM'; Check 'offers to open a web address' (Wait-For { (Results)[0].Name -eq 'Open example.com, Default browser' }) ((Results)[0].Name)
   [Desk]::Keys(0x1B); Type-It 'BLUETOOTH'; Check 'finds a settings page' (Wait-For { (Results).Name -contains 'Bluetooth and devices, Windows settings' })
   [Desk]::Keys(0x1B); [Desk]::Keys(0x1B)
   Check 'Escape again closes it' (Wait-For { -not (Is-Open) })
@@ -85,6 +94,7 @@ try {
   [void](Wait-For { Get-Controls | Where-Object Name -eq 'Search' }); $n = Get-Controls | Where-Object { $_.Name -eq 'Search' -and $_.Type -eq 'MenuItem' }; [Desk]::Glide(40, 40, $n.X, $n.Y, 8); [Desk]::Click($false)
   Check 'opens from the bar menu' (Wait-For { Is-Open }); [Desk]::Keys(0x1B)
   Check 'a real list of apps arrives' (Wait-For { @(Select-String -Path "$data\apps.toml" -Pattern '^\[\[apps\]\]').Count -gt 20 } 15000)
+  Check 'lists the files of the PC' (Wait-For { Test-Path "$data\index\C.names" } 60000)
   Start-Sleep 2; $m = (Get-Usage).PrivateMB; Check 'dock, bar and launcher stay under 60 MB' ($m -lt 60) "$m MB"; "     memory $m MB"
 } finally {
   Stop-Shell; Get-Process charmap -ErrorAction SilentlyContinue | Where-Object Id -notin $mine | Stop-Process

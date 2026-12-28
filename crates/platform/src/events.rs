@@ -1,4 +1,4 @@
-use shell_core::{apps::{App, Background, Handle, Window}, pixels::Dress, search::Found, shortcut::Shortcut};
+use shell_core::{apps::{App, Background, Handle, Window}, pixels::Dress, search::{Found, Look}, shortcut::Shortcut};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::sync::{Mutex, atomic::{AtomicIsize, AtomicU32, Ordering}};
@@ -115,7 +115,9 @@ pub enum Event {
     Person(String),
     /// An app to pin to the dock, with everything the dock needs to recognise its windows.
     PinToDock(App),
-    Found { query: String, files: Vec<Found> },
+    Found { look: Look, files: Vec<Found> },
+    /// The names of the files on a drive are known now, so searching again finds more.
+    Listed,
     /// What an app offers besides being opened.
     Options(shell_core::options::Options),
     /// Whether an app was started as administrator. If not, the user probably said no.

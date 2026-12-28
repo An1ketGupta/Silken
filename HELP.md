@@ -34,6 +34,16 @@ Settings is in the menu at the left of the top bar, and in the menu you get by r
 
 On some keyboards, the right Alt key with one of these letters types a character, such as ć on a Polish keyboard. You can't type that character this way while Silken is running. Only the launcher's shortcut can be changed so far.
 
+## Finding files
+
+The launcher finds any file on the drives in your PC by any part of its name. Several words narrow it down, in any order: `invoice 2024`. Press `Tab` to see only apps, folders, documents, pictures, videos, music or code, and `Shift+Tab` to go back. With nothing typed, these list the latest files.
+
+**Inside files** finds documents by the words in them. Windows does this part, and only for the folders it has indexed. To add some, open Windows Settings, Privacy and security, Searching Windows.
+
+The first time, listing your files takes from a few seconds to a few minutes. What is in caches, temporary folders and folders such as `node_modules` is left out, and so are drives in other computers and USB sticks.
+
+Type an address such as `github.com` to open it in your browser.
+
 ## More than opening an app
 
 When you search, the chosen app or file has a button with three dots. Click it, right-click the result, or press the right arrow at the end of what you typed. In Start, right-click an app. The menu has what Windows offers for that app:

@@ -174,7 +174,9 @@ Separate groups, 8 px apart:
 
 - **Default shortcut:** `Alt+Space`. If another app already uses it, first-run setup asks for a different one.
 - **Keys:** Up and Down to move, Enter to open, Ctrl+Enter to open the file's folder, Esc to clear and then close.
-- **Order:** calculator answer, apps, settings pages, files, web search.
+- **Order:** calculator answer, web address, apps, settings pages, files, web search.
+- **Kinds:** once something is typed, a row below the search line offers All, Apps, Folders, Documents, Pictures, Videos, Music, Code and Inside files. Tab goes to the next one and Shift+Tab back, or click one. It always opens with All, and Esc goes back to it. With nothing typed, a kind of file lists the latest.
+- **One kind** shows up to eight results. Without any, it offers a web search, and for Inside files also the page where Windows' index is set up. Neither is chosen by itself.
 - **No results:** offer web search. Never show a blank panel.
 - **Slow file results** appear below the apps and never move the item already selected. If only a web search is left while files may still turn up, nothing is selected yet, so Enter can't send a search by accident.
 - **Room:** at most four apps, two settings pages and four files, and fewer files on a low screen. The list never scrolls.

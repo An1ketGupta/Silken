@@ -16,7 +16,7 @@ pub const FILES: i32 = 16;
 const FILES_OF_OURS: [&str; 13] = ["settings.toml", "pins.toml", "start.toml", "apps.toml", "history.toml", "runs.toml", "restore.toml", "wallpaper.toml", WALL_COLOUR, CRASHED, LAST_CRASH, "licences.txt", "licence.bin"];
 /// Those of every theme, and our copy of the user's own.
 fn pictures() -> Vec<String> { themes::all_files().into_iter().chain([wallpaper::YOURS.to_string()]).collect() }
-const FOLDERS: [&str; 2] = ["logs", "icons"];
+const FOLDERS: [&str; 3] = ["logs", "icons", "index"];
 
 pub fn undo(dir: &Path) -> i32 {
     // A copy that still runs would write its files again, and hide the taskbar again.

@@ -89,13 +89,16 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 |---|---|---|
 | L1 | Open with a shortcut the user can change | Must |
 | L2 | Find and open installed apps, tolerating small typos | Must |
-| L3 | Find files through the existing Windows Search index | Must |
+| L3 | Find any file on the drives of this PC by any part of its name, without administrator rights | Must |
 | L4 | Do calculations and unit conversions offline | Must |
 | L5 | Offer web search in the default browser, only when the user picks it | Must |
 | L6 | Rank frequently used results higher, storing history only on the PC | Must |
 | L7 | Work fully from the keyboard | Must |
 | L8 | Find Windows settings pages | Should |
 | L9 | Offer what else Windows can do with an app: run it as administrator, open a new window, show where it is, open what was used in it lately, pin and uninstall. Start offers the same | Should |
+| L10 | Show only one kind: apps, folders, documents, pictures, videos, music or code | Should |
+| L11 | Find documents by the words in them, through the existing Windows Search index | Should |
+| L12 | Open a web address that was typed | Should |
 
 ### Settings
 

@@ -19,7 +19,7 @@ pub const STEPS: usize = 7;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
     Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchAgents, NotchSound, NotchShots, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, BackgroundButton, Wallpaper, AllMonitors, BarHides, Playing, /** By its `id`. */ Theme(&'static str), Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
-    Files, Engine(Engine), Record, Forget, Startup, StartupApps, TaskbarPage, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
+    Files, Everywhere, Engine(Engine), Record, Forget, Startup, StartupApps, TaskbarPage, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
     CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens the source code. */ Source, /** Opens a form on GitHub. */ Form(&'static str), /** Opens a page about the app. */ Read(&'static str), /** Opens the page with new versions. */ Releases,
 }
 
@@ -188,7 +188,8 @@ impl Facts<'_> {
             Page::Launcher => {
                 v.push(Item::Title("Launcher"));
                 v.extend(self.shortcut());
-                v.push(switch("Find files", "Uses the Windows search index on this PC", s.launcher.files, Act::Files));
+                v.push(switch("Find files", "By name and by kind, and by the words in documents that Windows has indexed", s.launcher.files, Act::Files));
+                if s.launcher.files { v.push(switch("Search the whole PC", "Keeps a list of file names, only on this PC. Otherwise it finds only what Windows has indexed, which leaves out most folders", s.launcher.everywhere, Act::Everywhere)) }
                 v.push(switch("Show what you opened lately", "Before you type anything. Press Delete to take something off the list", s.launcher.recent, Act::Recent));
                 if s.start.enabled { v.push(switch("Recent files in Start", "The ones Windows remembers. They stay on this PC", s.start.files, Act::StartFiles)) }
                 v.push(choice("Search the web with", s.launcher.engine, vec![("Google", Engine::Google, Act::Engine(Engine::Google)), ("Bing", Engine::Bing, Act::Engine(Engine::Bing)), ("DuckDuckGo", Engine::DuckDuckGo, Act::Engine(Engine::DuckDuckGo))]));
@@ -287,6 +288,7 @@ pub fn apply(s: &mut Settings, a: Act) -> bool {
         Act::Taskbar(on) => s.hide_taskbar = on,
         Act::CrashReports => s.crash_reports ^= true,
         Act::Files => s.launcher.files ^= true,
+        Act::Everywhere => s.launcher.everywhere ^= true,
         Act::Engine(e) => s.launcher.engine = e,
         _ => return false,
     }

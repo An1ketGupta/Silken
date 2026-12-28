@@ -10,6 +10,7 @@ mod bluetooth;
 mod brightness;
 pub mod clipboard;
 pub mod crash;
+mod drives;
 mod effect;
 pub mod events;
 pub mod files;

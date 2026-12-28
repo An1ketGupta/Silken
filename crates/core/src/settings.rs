@@ -75,7 +75,7 @@ pub struct Bar { pub enabled: bool, pub all_monitors: bool, pub now_playing: boo
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Launcher { pub enabled: bool, pub shortcut: String, pub files: bool, /** Before anything is typed, list what was opened last. */ pub recent: bool, pub engine: Engine }
+pub struct Launcher { pub enabled: bool, pub shortcut: String, pub files: bool, /** On all drives, from a list of our own. Otherwise only what Windows has in its index. */ pub everywhere: bool, /** Before anything is typed, list what was opened last. */ pub recent: bool, pub engine: Engine }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -110,7 +110,7 @@ impl ControlCenter { pub fn listens(&self) -> bool { self.enabled && self.notifi
 impl Default for Start { fn default() -> Self { Self { enabled: true, files: true } } }
 impl Default for Notch { fn default() -> Self { Self { enabled: true, agents: false, clips: false, sound: true, shots: true, floating: false, hover: true, news: true, private: false } } }
 impl Default for Overview { fn default() -> Self { Self { enabled: true } } }
-impl Default for Launcher { fn default() -> Self { Self { enabled: true, shortcut: shortcut::DEFAULT.into(), files: true, recent: true, engine: Engine::Google } } }
+impl Default for Launcher { fn default() -> Self { Self { enabled: true, shortcut: shortcut::DEFAULT.into(), files: true, everywhere: true, recent: true, engine: Engine::Google } } }
 
 impl Settings {
     /// Brings hand-edited or damaged values back into their allowed range.
@@ -139,7 +139,7 @@ mod tests {
     fn missing_fields_use_defaults() {
         let s: Settings = toml::from_str("[dock]\nedge = \"left\"").unwrap();
         assert_eq!(s.dock.edge, Edge::Left);
-        assert!(s.dock.magnify && s.bar.enabled && s.bar.hide && s.control_center.enabled && !s.control_center.notifications && s.overview.enabled && s.start.enabled && s.start.files && s.launcher.recent && s.dock.background && s.notch.enabled && s.notch.hover && !s.notch.private && !s.hide_taskbar && !s.crash_reports);
+        assert!(s.dock.magnify && s.bar.enabled && s.bar.hide && s.control_center.enabled && !s.control_center.notifications && s.overview.enabled && s.start.enabled && s.start.files && s.launcher.recent && s.launcher.everywhere && s.dock.background && s.notch.enabled && s.notch.hover && !s.notch.private && !s.hide_taskbar && !s.crash_reports);
     }
     #[test]
     fn hiding_reads_old_and_new_words() {

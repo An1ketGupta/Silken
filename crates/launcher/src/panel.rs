@@ -3,9 +3,9 @@ use platform::access::{Access, Control, Role, State};
 use platform::comp::*;
 use platform::gfx::{Align, Canvas, Font, Gfx, Scene};
 use platform::shell::Monitor;
-use platform::window::{Keys, Kind, Surface};
+use platform::window::{self, Keys, Surface};
 use platform::{Interface, Rect, Result, WinId};
-use shell_core::{apps::App, edit::Line, search::{Hit, Open}};
+use shell_core::{apps::App, edit::Line, search::{Hit, Kind, Open}};
 use std::collections::HashMap;
 use ui::glass::{ROOM as EDGE, rounded};
 use ui::motion::{appear, blink, resize, v2, v3};
@@ -18,6 +18,9 @@ const LEFT: f32 = 57.;
 const ROW: f32 = 46.;
 const SUM: f32 = 60.;
 const HEAD: f32 = 28.;
+/// How high the row of kinds is, and each of them.
+pub const KINDS: f32 = 36.;
+const CHIP: f32 = 28.;
 const PAD: f32 = 8.;
 /// How high the marks at the right of the chosen row are, and how wide the button among them is.
 const KEY: f32 = 20.;
@@ -33,10 +36,12 @@ const FIELD_ID: u64 = 1;
 const LIST_ID: u64 = 2;
 const NEWS_ID: u64 = 3;
 pub const MORE_ID: u64 = 4;
+const KINDS_ID: u64 = 5;
 const ROWS: u64 = 10;
+const CHIPS: u64 = 100;
 
 fn heading(h: &Hit) -> &'static str {
-    match h.open { Open::Copy(_) => "Calculator", Open::App(_) => "Apps", Open::Page(_) => "Settings", Open::File { .. } => "Files", Open::Web(_) => "Web" }
+    match h.open { Open::Copy(_) => "Calculator", Open::App(_) => "Apps", Open::Page(_) => "Settings", Open::File { .. } => "Files", Open::Site(_) => "Web address", Open::Web(_) => "Web" }
 }
 
 /// Whether there is more to do with it than opening it.
@@ -47,9 +52,11 @@ fn more_in((y, high, _): (f32, f32, bool)) -> [f32; 4] { [WIDTH - SIDE + 3. - MO
 /// The name of the group while nothing is typed yet.
 const RECENT: &str = "Recently opened";
 
+/// Where the results start.
+fn top(kinds: bool) -> f32 { if kinds { FIELD + KINDS } else { FIELD } }
 /// The top and height of each row, whether it starts a group, and the height of it all. At 100% scaling.
-fn layout(hits: &[Hit], recent: bool) -> (Vec<(f32, f32, bool)>, f32) {
-    let (mut at, mut last, mut rows) = (FIELD, "", vec![]);
+fn layout(hits: &[Hit], recent: bool, kinds: bool) -> (Vec<(f32, f32, bool)>, f32) {
+    let (mut at, mut last, mut rows) = (top(kinds), "", vec![]);
     for h in hits {
         let (group, high) = (if recent { RECENT } else { heading(h) }, if matches!(h.open, Open::Copy(_)) { SUM } else { ROW });
         let new = group != last;
@@ -57,7 +64,24 @@ fn layout(hits: &[Hit], recent: bool) -> (Vec<(f32, f32, bool)>, f32) {
         rows.push((at, high, new));
         (at, last) = (at + high, group);
     }
-    (rows, if hits.is_empty() { at } else { at + PAD })
+    (rows, if hits.is_empty() && !kinds { at } else { at + PAD })
+}
+
+/// Where each kind starts and how wide it is, in physical pixels.
+fn chips(g: &Gfx, size: f32, s: f32) -> Vec<(f32, f32)> {
+    let text: Vec<f32> = Kind::EVERY.iter().map(|k| g.text_width(k.1, Font::Bold, size * s)).collect();
+    // Closer together if Windows' text is large.
+    let pad = (((WIDTH - 2. * (SIDE - 9.)) * s - text.iter().sum::<f32>()) / text.len() as f32).min(24. * s);
+    let mut at = (SIDE - 9.) * s;
+    text.into_iter().map(|w| { let x = at; at += w + pad; (x, w + pad) }).collect()
+}
+fn paint_kinds(c: &Canvas, t: &Theme, chips: &[(f32, f32)], now: Kind, s: f32) -> Result<()> {
+    for ((x, w), (k, name)) in chips.iter().zip(Kind::EVERY) {
+        let area = [*x, (2. * s).round(), *w, CHIP * s];
+        if k == now { c.fill(area, CHIP / 2. * s, t.pick)? }
+        c.text(name, if k == now { Font::Bold } else { Font::Text }, t.size.body * s, area, Align::Center, if k == now { t.on_pick } else { t.text2 })?;
+    }
+    Ok(())
 }
 
 /// What to ask Windows for a picture of.
@@ -67,14 +91,14 @@ fn subject(h: &Hit) -> Option<App> {
 
 /// Draws the rows, with the end of the search line at the top.
 #[allow(clippy::too_many_arguments)]
-fn paint_rows(g: &Gfx, c: &Canvas, t: &Theme, hits: &[Hit], rows: &[(f32, f32, bool)], recent: bool, chosen: Option<usize>, w: f32, s: f32) -> Result<()> {
-    let top = FIELD * s;
+fn paint_rows(g: &Gfx, c: &Canvas, t: &Theme, hits: &[Hit], rows: &[(f32, f32, bool)], recent: bool, chosen: Option<usize>, top: f32, w: f32, s: f32) -> Result<()> {
+    let top = top * s;
     for (i, (hit, (y, high, new))) in hits.iter().zip(rows).enumerate() {
         let (y, high) = (y * s - top, high * s);
         if *new { c.text(if recent { RECENT } else { heading(hit) }, Font::Bold, t.size.small * s, [SIDE * s, y - HEAD * s, w - 40. * s, HEAD * s], Align::Left, t.text2)? }
         let (main, side) = if chosen == Some(i) { (t.on_pick, t.on_pick2) } else { (t.text, t.text2) };
         let sum = matches!(hit.open, Open::Copy(_));
-        let icon = match hit.open { Open::Page(_) => "\u{E713}", Open::Web(_) => "\u{E774}", _ => "" };
+        let icon = match hit.open { Open::Page(_) => "\u{E713}", Open::Site(_) | Open::Web(_) => "\u{E774}", _ => "" };
         if !icon.is_empty() { c.text(icon, Font::Icon, 19. * s, [SIDE * s, y, ICON * s, high], Align::Center, main)? }
         let from = if sum { SIDE } else { SIDE + ICON + 14. } * s;
         let aside = g.text_width(&hit.detail, Font::Text, t.size.small * s).min(200. * s);
@@ -110,6 +134,10 @@ pub struct Panel {
     glass: Glass,
     field: SpriteVisual,
     caret: SpriteVisual,
+    /// The kinds to choose from, while they are shown.
+    kinds: SpriteVisual,
+    kind: Option<Kind>,
+    chips: Vec<(f32, f32)>,
     /// Everything on the glass. Cut off where the glass ends, as that grows and shrinks.
     list: SpriteVisual,
     glow: SpriteVisual,
@@ -135,13 +163,15 @@ pub struct Panel {
 impl Panel {
     pub fn new(g: &Gfx, t: &Theme, monitor: Monitor) -> Result<Self> {
         let s = monitor.scale;
-        let surface = Surface::new(Kind::Popup, "Launcher")?;
+        let surface = Surface::new(window::Kind::Popup, "Launcher")?;
         surface.keys(Keys::Typing);
         let access = Access::new(&surface);
         let scene = g.scene(&surface)?;
         let glass = Glass::new(g, t, t.radius.large * s, s)?;
         scene.root.Children()?.InsertAtTop(&glass.root)?;
         let sprite = || g.comp.CreateSpriteVisual();
+        let kinds = sprite()?;
+        kinds.SetIsVisible(false)?;
         let (field, caret, list, glow, icons) = (sprite()?, sprite()?, sprite()?, sprite()?, g.comp.CreateContainerVisual()?);
         caret.SetSize(v2((2. * s).max(1.).round(), 26. * s))?;
         caret.SetBrush(&g.solid(t.accent)?)?;
@@ -150,10 +180,10 @@ impl Panel {
         on.SetClip(&rounded(&g.comp, &glass.root.cast()?, t.radius.large * s)?)?;
         glass.root.Children()?.InsertAtTop(&on)?;
         let top = on.Children()?;
-        for v in [&glow, &list, &field, &caret] { top.InsertAtTop(v)? }
+        for v in [&glow, &list, &kinds, &field, &caret] { top.InsertAtTop(v)? }
         top.InsertAtTop(&icons)?;
-        let mut p = Self { access, scene, surface, monitor, glass, field, caret, list, glow, icons, pictures: HashMap::new(), clock: 0, shift: 0., height: FIELD, window: 0, text: t.size.input, shown: false, rows: vec![], more: None, corner: (0, 0), blinks: t.animate };
-        p.draw(g, t, &Line::default(), &[], false, None, false)?;
+        let mut p = Self { access, scene, surface, monitor, glass, field, caret, kinds, kind: None, chips: chips(g, t.size.body, s), list, glow, icons, pictures: HashMap::new(), clock: 0, shift: 0., height: FIELD, window: 0, text: t.size.input, shown: false, rows: vec![], more: None, corner: (0, 0), blinks: t.animate };
+        p.draw(g, t, &Line::default(), None, &[], false, None, false)?;
         Ok(p)
     }
     pub fn id(&self) -> WinId { self.surface.id() }
@@ -191,13 +221,13 @@ impl Panel {
 
     /// Space below the search line's usual place.
     fn room(&self) -> f32 { self.monitor.rect.height() as f32 / self.monitor.scale * 0.8 - 2. * PAD }
-    pub fn fits(&self, hits: &[Hit], recent: bool) -> bool { layout(hits, recent).1 <= self.room() }
+    pub fn fits(&self, hits: &[Hit], recent: bool, kinds: bool) -> bool { layout(hits, recent, kinds).1 <= self.room() }
 
     #[allow(clippy::too_many_arguments)]
     /// Draws it all. True if the window should get smaller, with [`Panel::settle`], once the glass has.
-    pub fn draw(&mut self, g: &Gfx, t: &Theme, line: &Line, hits: &[Hit], recent: bool, chosen: Option<usize>, moved: bool) -> Result<bool> {
+    pub fn draw(&mut self, g: &Gfx, t: &Theme, line: &Line, kind: Option<Kind>, hits: &[Hit], recent: bool, chosen: Option<usize>, moved: bool) -> Result<bool> {
         let s = self.monitor.scale;
-        let (rows, height) = layout(hits, recent);
+        let (rows, height) = layout(hits, recent, kind.is_some());
         (self.rows, self.height) = (rows, height);
         self.more = chosen.filter(|i| hits.get(*i).is_some_and(has_more));
         let (w, h) = ((WIDTH * s).round(), (height * s).round());
@@ -213,6 +243,7 @@ impl Panel {
         self.glass.root.SetOffset(v3(e, e))?;
         resize(&g.comp, &self.glass.root.cast()?, w, h, t.time.open, smooth)?;
         self.draw_field(g, t, line, w)?;
+        self.draw_kinds(g, t, kind, w)?;
         self.draw_list(g, t, hits, recent, chosen, w, h)?;
         self.draw_icons(g, hits)?;
         self.tell(line, hits, recent, chosen, moved);
@@ -259,17 +290,28 @@ impl Panel {
         Ok(())
     }
 
+    fn draw_kinds(&mut self, g: &Gfx, t: &Theme, kind: Option<Kind>, w: f32) -> Result<()> {
+        if kind == self.kind { return Ok(()) }
+        self.kind = kind;
+        self.kinds.SetIsVisible(kind.is_some())?;
+        let (Some(kind), s) = (kind, self.monitor.scale) else { return Ok(()) };
+        self.kinds.SetOffset(v3(0., (FIELD * s).round()))?;
+        self.kinds.SetSize(v2(w, (KINDS * s).round()))?;
+        self.kinds.SetBrush(&g.draw(w, (KINDS * s).round(), |c| paint_kinds(c, t, &self.chips, kind, s))?)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn draw_list(&mut self, g: &Gfx, t: &Theme, hits: &[Hit], recent: bool, chosen: Option<usize>, w: f32, h: f32) -> Result<()> {
         let s = self.monitor.scale;
         self.list.SetIsVisible(!hits.is_empty())?;
         self.glow.SetIsVisible(chosen.is_some())?;
         if hits.is_empty() { return Ok(()) }
-        let top = FIELD * s;
+        let from = top(self.kind.is_some());
+        let top = from * s;
         self.list.SetOffset(v3(0., top))?;
         self.list.SetSize(v2(w, h - top))?;
         let rows = &self.rows;
-        self.list.SetBrush(&g.draw(w, h - top, |c| paint_rows(g, c, t, hits, rows, recent, chosen, w, s))?)?;
+        self.list.SetBrush(&g.draw(w, h - top, |c| paint_rows(g, c, t, hits, rows, recent, chosen, from, w, s))?)?;
         if let Some((y, high, _)) = chosen.and_then(|i| rows.get(i)) {
             let (gw, gh) = (w - 2. * PAD * s, high * s);
             self.glow.SetOffset(v3(PAD * s, y * s))?;
@@ -322,6 +364,13 @@ impl Panel {
         let (x, y) = self.inside(x, y);
         (PAD..WIDTH - PAD).contains(&x).then(|| self.rows.iter().position(|r| y >= r.0 && y < r.0 + r.1)).flatten()
     }
+    pub fn kind_at(&self, x: i32, y: i32) -> Option<Kind> {
+        let (x, y) = self.inside(x, y);
+        if self.kind.is_none() || !(FIELD..FIELD + KINDS).contains(&y) { return None }
+        let x = x * self.monitor.scale;
+        self.chips.iter().zip(Kind::EVERY).find(|((from, w), _)| (*from..from + w).contains(&x)).map(|(_, k)| k.0)
+    }
+    pub fn kind_of(id: u64) -> Option<Kind> { Kind::EVERY.get(id.checked_sub(CHIPS)? as usize).map(|k| k.0) }
     pub fn in_field(&self, x: i32, y: i32) -> bool { let (x, y) = self.inside(x, y); (0. ..WIDTH).contains(&x) && (0. ..FIELD).contains(&y) }
     pub fn outside(&self, x: i32, y: i32) -> bool { let (x, y) = self.inside(x, y); !(0. ..WIDTH).contains(&x) || !(0. ..self.height).contains(&y) }
     pub fn text_at(&self, g: &Gfx, line: &Line, x: i32) -> usize {
@@ -335,12 +384,23 @@ impl Panel {
         let area = |y: f32, h: f32| Rect::new((EDGE * s) as i32, ((EDGE + y) * s) as i32, ((EDGE + WIDTH) * s) as i32, ((EDGE + y + h) * s) as i32);
         let hint = State::Text { line: line.clone(), hint: HINT.into() };
         let mut c = vec![Control::new(FIELD_ID, "Search", Role::TextInput, area(0., FIELD)).state(hint)];
+        if let Some(now) = self.kind {
+            c.push(Control::new(KINDS_ID, "Show", Role::RadioGroup, area(FIELD, KINDS)));
+            for (i, ((x, w), (k, name))) in self.chips.iter().zip(Kind::EVERY).enumerate() {
+                let mut r = area(FIELD + 2., CHIP);
+                (r.left, r.right) = ((EDGE * s + x) as i32, (EDGE * s + x + w) as i32);
+                c.push(Control::new(CHIPS + i as u64, name, Role::RadioButton, r).state(State::Chosen(k == now)).inside(KINDS_ID));
+            }
+        }
+        // Tab changes the kind while the keyboard stays in the search field, so it has to be read out.
+        let only = self.kind.filter(|k| *k != Kind::All).map_or(String::new(), |k| format!("{}: ", Kind::EVERY[k as usize].1));
+        if hits.is_empty() && !only.is_empty() { c.push(Control::new(NEWS_ID, format!("{only}no results"), Role::Label, area(FIELD, 1.)).state(State::Live)) }
         if !hits.is_empty() {
             // While typing, the first result is read out without moving the reader's focus.
             let first = &hits[0];
             let n = hits.len();
-            c.push(Control::new(NEWS_ID, if recent { format!("{n} opened lately") } else { format!("{}, {}. {n} result{}", first.name, first.detail, if n == 1 { "" } else { "s" }) }, Role::Label, area(FIELD, 1.)).state(State::Live));
-            c.push(Control::new(LIST_ID, if recent { RECENT } else { "Results" }, Role::ListBox, area(FIELD, self.height - FIELD)));
+            c.push(Control::new(NEWS_ID, if recent { format!("{n} opened lately") } else { format!("{only}{}, {}. {n} result{}", first.name, first.detail, if n == 1 { "" } else { "s" }) }, Role::Label, area(FIELD, 1.)).state(State::Live));
+            c.push(Control::new(LIST_ID, if recent { RECENT } else { "Results" }, Role::ListBox, area(top(self.kind.is_some()), self.height - top(self.kind.is_some()))));
             for (i, (h, r)) in hits.iter().zip(&self.rows).enumerate() {
                 c.push(Control::new(ROWS + i as u64, format!("{}, {}", h.name, h.detail), Role::ListBoxOption, area(r.0, r.1)).state(State::Chosen(chosen == Some(i))).inside(LIST_ID));
             }
@@ -360,10 +420,11 @@ mod tests {
     fn groups_get_one_heading_each() {
         let hit = |open| Hit { open, name: String::new(), detail: String::new() };
         let app = || hit(Open::App(App::new("a", None, None)));
-        assert_eq!(layout(&[], true), (vec![], FIELD));
-        let (rows, all) = layout(&[hit(Open::Copy(String::new())), app(), app(), hit(Open::Web(String::new()))], false);
+        assert_eq!(layout(&[], true, false), (vec![], FIELD));
+        assert_eq!(layout(&[], false, true), (vec![], FIELD + KINDS + PAD), "a kind without results");
+        let (rows, all) = layout(&[hit(Open::Copy(String::new())), app(), app(), hit(Open::Web(String::new()))], false, false);
         assert_eq!(rows.iter().map(|r| r.2).collect::<Vec<_>>(), [true, true, false, true]);
-        assert_eq!(layout(&[app(), hit(Open::Page("")), app()], true).0.iter().map(|r| r.2).collect::<Vec<_>>(), [true, false, false], "what was opened lately is one group");
+        assert_eq!(layout(&[app(), hit(Open::Page("")), app()], true, false).0.iter().map(|r| r.2).collect::<Vec<_>>(), [true, false, false], "what was opened lately is one group");
         assert_eq!(all, FIELD + 3. * HEAD + SUM + 3. * ROW + PAD);
     }
     /// Draws the results into `target/pictures`, without a window: cargo test -p launcher pictures -- --ignored
@@ -377,16 +438,17 @@ mod tests {
             Hit { open: Open::File { path: String::new(), folder: false }, name: "Notes about code.docx".into(), detail: "Documents".into() },
             Hit { open: Open::Web("code".into()), name: "Search the web for \u{201C}code\u{201D}".into(), detail: "Default browser".into() },
         ];
-        let (rows, height) = layout(&hits, false);
+        let (rows, height) = layout(&hits, false, true);
         let s = 1.5;
         let (w, h) = ((WIDTH * s) as u32, ((height - FIELD) * s) as u32);
         let mut all = vec![];
-        for (dark, chosen) in [(true, 0), (false, 1), (true, 2)] {
+        for (dark, chosen, kind) in [(true, 0, Kind::All), (false, 1, Kind::Documents), (true, 2, Kind::Inside)] {
             let t = Theme::new(&platform::theme::System { dark, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None }, &Default::default());
             all.extend(g.pixels(w, h, |c| {
                 c.fill([0., 0., w as f32, h as f32], 0., t.solid)?;
                 paint::picked(c, &t, [PAD * s, (rows[chosen].0 - FIELD) * s, w as f32 - 2. * PAD * s, ROW * s], false, s)?;
-                paint_rows(&g, c, &t, &hits, &rows, false, Some(chosen), w as f32, s)
+                paint_kinds(c, &t, &chips(&g, t.size.body, s), kind, s)?;
+                paint_rows(&g, c, &t, &hits, &rows, false, Some(chosen), FIELD, w as f32, s)
             }).unwrap());
         }
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");

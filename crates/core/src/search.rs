@@ -9,8 +9,36 @@ pub enum Open {
     App(App),
     Page(&'static str),
     File { path: String, folder: bool },
+    /// A web address that was typed.
+    Site(String),
     Web(String),
 }
+
+/// What to look for. All but `Apps` and `Inside` are found by the ending of the name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind { #[default] All, Apps, Folders, Documents, Pictures, Videos, Music, Code, /** Words in documents. */ Inside }
+impl Kind {
+    pub const EVERY: [(Kind, &str); 9] = [
+        (Kind::All, "All"), (Kind::Apps, "Apps"), (Kind::Folders, "Folders"), (Kind::Documents, "Documents"), (Kind::Pictures, "Pictures"), (Kind::Videos, "Videos"), (Kind::Music, "Music"), (Kind::Code, "Code"), (Kind::Inside, "Inside files"),
+    ];
+    pub fn step(self, by: isize) -> Self { let n = Self::EVERY.len() as isize; Self::EVERY[(self as isize + by).rem_euclid(n) as usize].0 }
+    /// Whether files with this ending belong to it.
+    pub fn has(self, end: &[u8]) -> bool {
+        let all: &[&str] = match self {
+            Kind::Documents => &["pdf", "doc", "docx", "docm", "odt", "rtf", "txt", "md", "xls", "xlsx", "xlsm", "ods", "csv", "ppt", "pptx", "odp", "epub", "tex", "one", "pages", "key", "numbers"],
+            Kind::Pictures => &["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff", "svg", "ico", "psd", "raw", "dng", "cr2", "nef", "arw", "ai", "xcf"],
+            Kind::Videos => &["mp4", "mkv", "mov", "avi", "webm", "wmv", "m4v", "mpg", "mpeg", "flv", "3gp", "m2ts"],
+            Kind::Music => &["mp3", "flac", "wav", "m4a", "ogg", "opus", "aac", "wma", "aiff", "mid"],
+            Kind::Code => &["rs", "py", "js", "ts", "jsx", "tsx", "c", "h", "cpp", "hpp", "cc", "cs", "java", "kt", "go", "rb", "php", "swift", "html", "css", "scss", "json", "toml", "yaml", "yml", "xml", "sql", "sh", "ps1", "bat", "lua", "dart", "vue", "svelte", "ipynb", "r", "zig"],
+            _ => return false,
+        };
+        all.iter().any(|x| x.as_bytes().eq_ignore_ascii_case(end))
+    }
+}
+
+/// A search for files.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Look { pub text: String, pub kind: Kind }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit { pub open: Open, pub name: String, pub detail: String }
@@ -27,14 +55,15 @@ impl Open {
             Open::App(a) => format!("app:{}", a.key),
             Open::Page(p) => (*p).into(),
             Open::File { path, .. } => format!("file:{}", path.to_lowercase()),
+            Open::Site(_) => "site".into(),
             Open::Web(_) => "web".into(),
         }
     }
 }
 
-/// A file or folder from the Windows index. `age` is in days since it last changed.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Found { pub path: String, pub name: String, pub folder: bool, pub age: f32 }
+/// A file or folder that was found. `age` is in days since it last changed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found { pub path: String, pub name: String, pub folder: bool, pub age: f32, /** In a folder of Windows or of a program, where people rarely look. */ pub far: bool }
 
 /// How often each result was opened. Kept only on this PC.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -62,7 +91,7 @@ impl History {
     }
     /// Notes that something was opened, at a time in seconds since 1970. Searches and answers aren't kept.
     pub fn note(&mut self, open: &Open, at: u64) {
-        let path = match open { Open::App(_) | Open::Page(_) => String::new(), Open::File { path, .. } => path.clone(), Open::Copy(_) | Open::Web(_) => return };
+        let path = match open { Open::App(_) | Open::Page(_) => String::new(), Open::File { path, .. } => path.clone(), Open::Copy(_) | Open::Site(_) | Open::Web(_) => return };
         let (id, day) = (open.id(), day(at));
         let score = self.now(&id, day) + 1.;
         self.used.insert(id, Use { score, day, at, path });
@@ -163,6 +192,8 @@ impl Query {
         let initials: String = names.iter().filter_map(|w| w.chars().next()).collect();
         if q.chars().count() > 1 && initials.starts_with(q) { return Some(70. - short) }
         if q.chars().count() > 1 && full.contains(q) { return Some(55. - short) }
+        // Any part of the name will do, if every word is somewhere in it.
+        if self.words.len() > 1 && self.words.iter().all(|w| full.contains(w.as_str())) { return Some(45. - short) }
         let joined: Vec<char> = names.concat().chars().collect();
         let near = |w: &str, n: &str| n.starts_with(w) || nearly_starts(&w.chars().collect::<Vec<_>>(), &n.chars().collect::<Vec<_>>());
         if all(&near) || nearly_starts(&q.chars().filter(|c| c.is_alphanumeric()).collect::<Vec<_>>(), &joined) { return Some(40. - short) }
@@ -180,6 +211,48 @@ fn best<T>(all: impl Iterator<Item = (f32, T)>, most: usize) -> Vec<T> {
     v.into_iter().take(most).map(|x| x.1).collect()
 }
 
+/// Endings of addresses that people type without `www.` or `https://`. None of them is also the ending of a common file.
+const ENDS: [&str; 44] = ["com", "org", "net", "io", "dev", "app", "ai", "co", "edu", "gov", "info", "me", "tv", "gg", "xyz", "site", "online", "tech", "cloud", "eu", "uk", "de", "fr", "es", "it", "nl", "be", "ch", "at", "se", "no", "dk", "fi", "pt", "ie", "in", "jp", "kr", "cn", "au", "nz", "ca", "us", "br"];
+
+/// The address to open if this is one, such as `github.com/rust-lang`. Only ever one that a browser opens.
+pub fn address(q: &str) -> Option<String> {
+    let q = q.trim();
+    if q.len() > 2000 || q.contains(|c: char| c.is_whitespace() || c.is_control() || "\"<>\\^`{|}".contains(c)) { return None }
+    let (scheme, rest) = match q.split_once("://") { Some((s, r)) => { if !["http", "https"].iter().any(|x| s.eq_ignore_ascii_case(x)) { return None } (Some(s.to_lowercase()), r) } None => (None, q) };
+    let whole = rest.split(['/', '?', '#']).next()?;
+    let (host, port) = match whole.split_once(':') { Some((h, p)) => (h, Some(p)), None => (whole, None) };
+    if port.is_some_and(|p| p.parse::<u16>().is_err()) { return None }
+    let parts: Vec<&str> = host.split('.').collect();
+    // An @ would be an email address, or a name before the real address.
+    if parts.iter().any(|p| p.is_empty() || p.starts_with('-') || p.ends_with('-') || !p.chars().all(|c| c.is_alphanumeric() || c == '-')) { return None }
+    let number = parts.len() == 4 && parts.iter().all(|p| p.parse::<u8>().is_ok());
+    let near = host.eq_ignore_ascii_case("localhost") || number;
+    let end = parts.last()?.to_lowercase();
+    let known = parts.len() > 1 && (ENDS.contains(&end.as_str()) || parts[0].eq_ignore_ascii_case("www") && parts.len() > 2);
+    // 1.2.3.4 alone may be a version, and localhost alone a word.
+    if scheme.is_none() && !(known || near && (port.is_some() || rest.len() > whole.len())) || !near && parts.len() < 2 { return None }
+    Some(format!("{}://{rest}", scheme.unwrap_or_else(|| if near { "http" } else { "https" }.into())))
+}
+
+/// The apps that fit, the best first.
+fn apps_for(query: &Query, apps: &[App], history: &History, day: u32, most: usize) -> Vec<Hit> {
+    best(apps.iter().filter_map(|a| Some((query.score(&a.name)?, a))).map(|(s, a)| {
+        let h = Hit { name: a.name.clone(), detail: "App".into(), open: Open::App(a.clone()) };
+        (s + history.bonus(&h.id(), day), h)
+    }), most)
+}
+/// Only apps.
+pub fn only_apps(q: &str, apps: &[App], history: &History, day: u32, most: usize) -> Vec<Hit> { apps_for(&Query::new(q), apps, history, day, most) }
+
+fn web(text: &str) -> Hit { Hit { name: format!("Search the web for \u{201C}{text}\u{201D}"), detail: "Default browser".into(), open: Open::Web(text.into()) } }
+/// What to offer when nothing of a kind was found.
+pub fn nothing(look: &Look) -> Vec<Hit> {
+    let text = look.text.trim();
+    if text.is_empty() { return vec![] }
+    let page = PAGES.iter().find(|p| p.name == "Searching Windows").filter(|_| look.kind == Kind::Inside);
+    page.map(|p| Hit { name: "Choose the folders that Windows reads".into(), detail: "Windows settings".into(), open: Open::Page(p.address) }).into_iter().chain([web(text)]).collect()
+}
+
 /// Everything that is known at once, before the file index answers.
 pub fn instant(q: &str, apps: &[App], history: &History, day: u32) -> Vec<Hit> {
     let text = q.trim();
@@ -187,19 +260,23 @@ pub fn instant(q: &str, apps: &[App], history: &History, day: u32) -> Vec<Hit> {
     let query = Query::new(text);
     let mut out = vec![];
     if let Some(a) = calc::answer(text) { out.push(Hit { open: Open::Copy(a.copy), name: format!("= {}", a.shown), detail: "Enter to copy".into() }) }
-    out.extend(best(apps.iter().filter_map(|a| Some((query.score(&a.name)?, a))).map(|(s, a)| {
-        let h = Hit { name: a.name.clone(), detail: "App".into(), open: Open::App(a.clone()) };
-        (s + history.bonus(&h.id(), day), h)
-    }), APPS));
+    if let Some(a) = address(text) { out.push(Hit { name: format!("Open {text}"), detail: "Default browser".into(), open: Open::Site(a) }) }
+    out.extend(apps_for(&query, apps, history, day, APPS));
     out.extend(best(PAGES.iter().filter_map(|p| {
         // Extra words count for less than the page's own name, and need three letters.
         let extra = || (query.whole.len() > 2 && query.words.iter().all(|w| p.words.split(' ').chain(p.name.split(' ')).any(|x| fold(x).starts_with(w)))).then_some(35.);
         let s = query.score(p.name).filter(|s| *s > 50. || query.whole.len() > 3).or_else(extra)?;
         Some((s + history.bonus(p.address, day), Hit { name: p.name.into(), detail: "Windows settings".into(), open: Open::Page(p.address) }))
     }), SETTINGS));
-    out.push(Hit { name: format!("Search the web for \u{201C}{text}\u{201D}"), detail: "Default browser".into(), open: Open::Web(text.into()) });
+    out.push(web(text));
     out
 }
+
+/// The name of the folder that something is in.
+fn folder_of(path: &str) -> String { std::path::Path::new(path).parent().map(|p| p.file_name().map_or_else(|| p.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned())).unwrap_or_default() }
+fn file(f: &Found) -> Hit { Hit { name: f.name.clone(), detail: folder_of(&f.path), open: Open::File { path: f.path.clone(), folder: f.folder } } }
+/// Files in the order they were found in, for a list that has only those.
+pub fn listed(files: &[Found], most: usize) -> Vec<Hit> { files.iter().take(most).map(file).collect() }
 
 /// Adds up to `most` files. They go below everything but the web search, or below that too
 /// if it is `chosen`, so the result the user is on never moves.
@@ -207,9 +284,8 @@ pub fn with_files(q: &str, mut hits: Vec<Hit>, files: &[Found], history: &Histor
     let query = Query::new(q);
     let more = best(files.iter().filter_map(|f| {
         let s = query.score(&f.name)?;
-        let folder = std::path::Path::new(&f.path).parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let h = Hit { name: f.name.clone(), detail: folder, open: Open::File { path: f.path.clone(), folder: f.folder } };
-        Some((s + history.bonus(&h.id(), day) + 10. * 0.5f32.powf(f.age.max(0.) / HALF), h))
+        let h = file(f);
+        Some((s + history.bonus(&h.id(), day) + 10. * 0.5f32.powf(f.age.max(0.) / HALF) - if f.far { 50. } else { 0. }, h))
     }), most);
     let web = hits.iter().position(|h| matches!(h.open, Open::Web(_))).unwrap_or(hits.len());
     let at = if chosen == Some("web") { hits.len() } else { web };
@@ -282,11 +358,38 @@ mod tests {
     #[test]
     fn order_and_the_web_as_a_last_resort() {
         let h = History::default();
-        let kinds = |q| instant(q, &apps(), &h, 0).iter().map(|x| match x.open { Open::Copy(_) => 'c', Open::App(_) => 'a', Open::Page(_) => 'p', Open::File { .. } => 'f', Open::Web(_) => 'w' }).collect::<String>();
+        let kinds = |q| instant(q, &apps(), &h, 0).iter().map(|x| match x.open { Open::Copy(_) => 'c', Open::App(_) => 'a', Open::Page(_) => 'p', Open::File { .. } => 'f', Open::Site(_) => 's', Open::Web(_) => 'w' }).collect::<String>();
         assert_eq!(kinds("2+2"), "cw");
         assert_eq!(kinds("qqqq"), "w");
         assert_eq!(kinds("  "), "");
         assert_eq!(kinds("blu"), "ppw");
+        assert_eq!(kinds("github.com"), "sw");
+    }
+    #[test]
+    fn web_addresses_open_and_file_names_do_not() {
+        for (q, a) in [
+            ("github.com", "https://github.com"), ("GitHub.com/rust-lang?x=1#y", "https://GitHub.com/rust-lang?x=1#y"), ("www.example.museum", "https://www.example.museum"), ("http://example.md/a", "http://example.md/a"),
+            ("localhost:3000", "http://localhost:3000"), ("192.168.1.1/", "http://192.168.1.1/"), ("bbc.co.uk", "https://bbc.co.uk"), ("https://a.b:8443/c", "https://a.b:8443/c"),
+        ] { assert_eq!(address(q).as_deref(), Some(a), "{q}") }
+        for q in ["readme.md", "main.rs", "setup.py", "archive.zip", "github", "github .com", "me@example.com", "https://me@example.com", "file://c/x", "javascript://a.com", "ms-settings://x.com", "C:\\a.com", "1.2.3.4", "localhost", "a..com", ".com", "3.5", "a.com:x", "https://", ""] { assert_eq!(address(q), None, "{q}") }
+    }
+    #[test]
+    fn kinds_know_their_files() {
+        for (k, end) in [(Kind::Documents, "PDF"), (Kind::Pictures, "jpg"), (Kind::Videos, "mp4"), (Kind::Music, "flac"), (Kind::Code, "rs")] {
+            assert!(k.has(end.as_bytes()));
+            for (other, _) in Kind::EVERY { assert_eq!(other.has(end.as_bytes()), other == k, "{end}") }
+        }
+        assert!(Kind::EVERY.iter().enumerate().all(|(i, k)| k.0 as usize == i));
+        assert_eq!([Kind::All.step(-1), Kind::Inside.step(1), Kind::All.step(1)], [Kind::Inside, Kind::All, Kind::Apps]);
+    }
+    #[test]
+    fn a_kind_without_results_offers_a_way_on() {
+        let kinds = |kind, text: &str| nothing(&Look { text: text.into(), kind }).into_iter().map(|h| h.id()).collect::<Vec<_>>();
+        assert_eq!(kinds(Kind::Pictures, "x"), ["web"]);
+        assert_eq!(kinds(Kind::Inside, "x"), ["ms-settings:cortana-windowssearch", "web"]);
+        assert!(kinds(Kind::Pictures, " ").is_empty());
+        let f = Found { path: "C:\\a.txt".into(), name: "a.txt".into(), ..Default::default() };
+        assert_eq!(listed(&[f.clone(), f], 1)[0].detail, "C:\\");
     }
     #[test]
     fn settings_pages_by_name_and_by_meaning() {
@@ -296,11 +399,15 @@ mod tests {
     #[test]
     fn late_files_never_move_the_chosen_result() {
         let h = History::default();
-        let f = |n: &str, age| Found { path: format!("C:\\Work\\{n}"), name: n.into(), folder: false, age };
+        let f = |n: &str, age| Found { path: format!("C:\\Work\\{n}"), name: n.into(), folder: false, age, far: false };
         let files = [f("old report.txt", 900.), f("report.docx", 1.), f("unrelated.txt", 0.)];
         let base = instant("report", &apps(), &h, 0);
         let names = |v: Vec<Hit>| v.into_iter().map(|x| x.name).collect::<Vec<_>>();
         assert_eq!(names(with_files("report", base.clone(), &files, &h, 0, None, 4))[..2], ["report.docx", "old report.txt"]);
+        // Any part of a name, but what belongs to a program comes last.
+        let odd = [Found { far: true, ..f("report.log", 0.) }, f("myreport-final.pdf", 400.)];
+        assert_eq!(names(with_files("report", base.clone(), &odd, &h, 0, None, 4))[0], "myreport-final.pdf");
+        assert_eq!(names(with_files("eport nal", instant("eport nal", &[], &h, 0), &odd, &h, 0, None, 4))[0], "myreport-final.pdf");
         let web = with_files("report", base, &files, &h, 0, Some("web"), 1);
         assert!(web.len() == 2 && web[0].id() == "web" && web[1].detail == "Work");
     }

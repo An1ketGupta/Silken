@@ -1,8 +1,9 @@
-//! Installed apps, the Windows file index and result pictures, for the launcher.
-//! Two threads, so a slow index never holds up pictures. Both end when the last `Finder` goes.
+//! Installed apps, files and result pictures, for the launcher.
+//! Two threads, so a slow search never holds up pictures. Both end when the last `Finder` goes.
 use crate::events::{Event, post};
-use crate::{apps, wide};
-use shell_core::{apps::App, options::{Offer, Options}, search::Found, start::File};
+use crate::{apps, drives::{self, Drives}, wide};
+use shell_core::{apps::App, options::{Offer, Options}, search::{Found, Kind, Look}, start::File};
+use std::path::{Path, PathBuf};
 use std::mem::{ManuallyDrop, offset_of};
 use std::sync::{atomic::{AtomicBool, Ordering}, mpsc::{Sender, channel}};
 use windows::Win32::System::{Com::*, Search::*};
@@ -11,12 +12,14 @@ use windows::core::*;
 
 enum Ask { Picture(App, u32), Thumb(String, u32), Show(String) }
 
+enum Want { Look(Look), Wake, Rest, /** Knows every file on this PC and keeps their names in this folder, or forgets them. */ Everywhere(PathBuf, bool) }
+
 #[derive(Clone)]
-pub struct Finder { quick: Sender<Ask>, files: Sender<String> }
+pub struct Finder { quick: Sender<Ask>, files: Sender<Want> }
 
 impl Finder {
     pub fn start() -> Self {
-        let ((quick, asks), (files, queries)) = (channel(), channel::<String>());
+        let ((quick, asks), (files, wants)) = (channel(), channel::<Want>());
         std::thread::Builder::new().name("finder".into()).spawn(move || {
             unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); }
             for a in asks {
@@ -29,15 +32,30 @@ impl Finder {
         }).expect("start finder thread");
         std::thread::Builder::new().name("files".into()).spawn(move || {
             unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
-            let mut index = None;
-            while let Ok(first) = queries.recv() {
+            let (mut index, mut all): (Option<Index>, Option<Drives>) = (None, None);
+            while let Ok(first) = wants.recv() {
                 // Only what was typed last still matters.
-                let query = queries.try_iter().last().unwrap_or(first);
-                if index.is_none() { index = Index::open().ok() }
-                let found = index.as_ref().map(|i| i.find(&query));
-                // The search service may have restarted, so connect again next time.
-                if !matches!(found, Some(Ok(_))) { index = None }
-                post(Event::Found { query, files: found.and_then(|f| f.ok()).unwrap_or_default() });
+                let mut look = None;
+                for w in std::iter::once(first).chain(wants.try_iter()) {
+                    match w {
+                        Want::Look(l) => look = Some(l),
+                        Want::Wake => if let Some(d) = &mut all { d.wake() },
+                        Want::Rest => { look = None; if let Some(d) = &mut all { d.rest() } }
+                        // Looks at once, so that the first search is as quick as the rest.
+                        Want::Everywhere(dir, true) => if all.is_none() { let mut d = Drives::new(&dir); d.wake(); d.rest(); all = Some(d) },
+                        Want::Everywhere(dir, false) => match all.take() { Some(d) => d.forget(), None => drives::forget(&dir) },
+                    }
+                }
+                let Some(look) = look else { continue };
+                let known = if look.kind == Kind::Inside { None } else { all.as_mut().and_then(|d| d.search(&look, MOST)) };
+                let files = known.unwrap_or_else(|| {
+                    if index.is_none() { index = Index::open().ok() }
+                    let found = index.as_ref().and_then(|i| if look.kind == Kind::Inside { i.inside(&look.text) } else { i.find(&look) }.ok());
+                    // The search service may have restarted, so connect again next time.
+                    if found.is_none() { index = None }
+                    found.unwrap_or_default()
+                });
+                post(Event::Found { look, files });
             }
         }).expect("start files thread");
         Self { quick, files }
@@ -90,7 +108,15 @@ impl Finder {
     pub fn thumb(&self, path: &str, size: u32) { let _ = self.quick.send(Ask::Thumb(path.into(), size)); }
     /// Opens the folder a file is in, with the file selected.
     pub fn show(&self, path: &str) { let _ = self.quick.send(Ask::Show(path.into())); }
-    pub fn files(&self, query: &str) { let _ = self.files.send(query.into()); }
+    /// Answers with [`Event::Found`], unless something else is asked for before that.
+    pub fn files(&self, look: &Look) { let _ = self.files.send(Want::Look(look.clone())); }
+    /// Finds out what changed on the drives. Call when searching may begin.
+    pub fn wake(&self) { let _ = self.files.send(Want::Wake); }
+    /// Lets go of memory. Call when searching is over.
+    pub fn rest(&self) { let _ = self.files.send(Want::Rest); }
+    /// Finds files on all drives, and keeps their names in this folder. Otherwise it forgets them, and finds only what
+    /// Windows has in its index.
+    pub fn everywhere(&self, dir: &Path, on: bool) { let _ = self.files.send(Want::Everywhere(dir.into(), on)); }
 }
 
 /// Does something slow on a thread of its own.
@@ -190,10 +216,17 @@ impl Index {
         }
     }
 
-    /// Files and folders whose names have a word starting with each word of `q`, newest first.
-    pub fn find(&self, q: &str) -> Result<Vec<Found>> {
+    /// Files and folders whose names have a word starting with each word that was typed, newest first.
+    pub fn find(&self, look: &Look) -> Result<Vec<Found>> {
+        let mut all = self.ask("System.FileName", &look.text)?;
+        if look.kind != Kind::All { all.retain(|f| if look.kind == Kind::Folders { f.folder } else { !f.folder && f.name.rsplit_once('.').is_some_and(|n| look.kind.has(n.1.as_bytes())) }) }
+        Ok(all)
+    }
+    /// Files that have a word starting with each word of `q` in them, newest first.
+    pub fn inside(&self, q: &str) -> Result<Vec<Found>> { self.ask("System.Search.Contents", q) }
+    fn ask(&self, column: &str, q: &str) -> Result<Vec<Found>> {
         // Only letters and digits get through, so nothing typed can change the query itself.
-        let words: Vec<String> = q.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(8).map(|w| format!("CONTAINS(System.FileName, '\"{w}*\"')")).collect();
+        let words: Vec<String> = q.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(8).map(|w| format!("CONTAINS({column}, '\"{w}*\"')")).collect();
         if words.is_empty() { return Ok(vec![]) }
         let sql = format!("SELECT TOP {MOST} System.ItemPathDisplay, System.FileName, System.ItemType, System.DateModified FROM SystemIndex WHERE SCOPE='file:' AND {} ORDER BY System.DateModified DESC", words.join(" AND "));
         unsafe {
@@ -228,7 +261,7 @@ impl Index {
                 // Start menu shortcuts would repeat the apps.
                 if kind.eq_ignore_ascii_case(".lnk") { continue }
                 let age = if row.date_ok == 0 { (crate::system::days() - row.date) as f32 } else { 3650. };
-                out.push(Found { path: crate::text(&row.path), name: crate::text(&row.name), folder: kind == "Directory", age });
+                out.push(Found { path: crate::text(&row.path), name: crate::text(&row.name), folder: kind == "Directory", age, far: false });
             }
             let _ = access.ReleaseAccessor(how, None);
             Ok(out)
@@ -261,9 +294,12 @@ mod tests {
         println!("index opened in {:?}", t.elapsed());
         for q in ["a", "re", "read", "report", "main rs", "it's \"%' --", "qzxqzx"] {
             let t = std::time::Instant::now();
-            let f = i.find(q).unwrap();
+            let f = i.find(&Look { text: q.into(), kind: Kind::All }).unwrap();
             let sane = f.iter().all(|x| x.path.to_lowercase().ends_with(&x.name.to_lowercase()) && x.age > -2.);
             println!("{} letters: {} files, {} folders, {:?}, sane={sane}", q.len(), f.len(), f.iter().filter(|x| x.folder).count(), t.elapsed());
+            let t = std::time::Instant::now();
+            let f = i.inside(q).unwrap();
+            println!("  inside: {} files, {:?}", f.len(), t.elapsed());
         }
     }
     /// What the apps on this PC offer besides being opened. Prints no names: cargo test -p platform live_options -- --ignored --nocapture

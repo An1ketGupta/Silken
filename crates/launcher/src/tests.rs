@@ -38,7 +38,8 @@ fn what_else_a_result_offers() {
     // The button is at the right of the chosen row, and only there.
     let (row, scale) = (l.panel.as_ref().unwrap(), 1.25);
     let at = |x: f32, y: f32| (((x + ui::glass::ROOM) * scale) as i32, ((y + ui::glass::ROOM) * scale) as i32);
-    let (first, second, name) = (at(620., 64. + 28. + 23.), at(620., 64. + 28. + 69.), at(200., 64. + 28. + 23.));
+    let rows = 64. + panel::KINDS + 28.;
+    let (first, second, name) = (at(620., rows + 23.), at(620., rows + 69.), at(200., rows + 23.));
     assert_eq!([first, second, name].map(|(x, y)| row.on_more(x, y)), [true, false, false]);
     l.handle(&Event::Up { win, x: first.0, y: first.1 }).unwrap();
     let chosen = l.asked.as_ref().map(|a| a.key.clone()).unwrap();
@@ -52,6 +53,32 @@ fn what_else_a_result_offers() {
     // Nor can it run as administrator.
     key(&mut l, Key::Enter, With { shift: true, ctrl: true });
     assert!(l.open && l.requests().iter().all(|r| !matches!(r, Request::History(_))));
+
+    // Tab goes through the kinds. An answer for another kind, or for an earlier text, is ignored.
+    let found = |name: &str| vec![Found { path: format!("C:\\Work\\{name}"), name: name.into(), ..Default::default() }];
+    let look = l.look();
+    assert!(look.kind == Kind::All && l.kinds() == Some(Kind::All));
+    key(&mut l, Key::Tab, with);
+    assert!(l.kind == Kind::Apps && !l.waiting && l.hits.len() == 2 && l.chosen == Some(0));
+    key(&mut l, Key::Tab, with);
+    key(&mut l, Key::Tab, with);
+    assert!(l.kind == Kind::Documents && l.waiting && l.hits.is_empty());
+    l.handle(&Event::Found { look, files: found("other.txt") }).unwrap();
+    assert!(l.waiting && l.hits.is_empty());
+    let look = l.look();
+    l.handle(&Event::Found { look: look.clone(), files: found("Test plan.docx") }).unwrap();
+    assert_eq!((l.hits.len(), l.hits[0].detail.as_str(), l.chosen), (1, "Work", Some(0)));
+    // What is offered instead of a result isn't chosen, so Enter can't start a web search.
+    l.handle(&Event::Found { look, files: vec![] }).unwrap();
+    assert!(l.hits.len() == 1 && matches!(l.hits[0].open, Open::Web(_)) && l.chosen.is_none());
+    // A click on a kind, and back to all of them with Escape.
+    let p = l.panel.as_ref().unwrap();
+    let (x, y) = (((40. + ui::glass::ROOM) * 1.25) as i32, ((64. + 14. + ui::glass::ROOM) * 1.25) as i32);
+    assert_eq!((p.kind_at(x, y), p.kind_at(x, y + 60)), (Some(Kind::All), None));
+    key(&mut l, Key::Escape, with);
+    assert!(l.line.is_empty() && l.kind == Kind::Documents);
+    key(&mut l, Key::Escape, with);
+    assert!(l.open && l.kind == Kind::All && l.kinds().is_none());
 
     // The rows for what Windows says.
     let app = all.iter().find(|a| a.key == chosen).unwrap();

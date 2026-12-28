@@ -90,7 +90,8 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 | List and launch apps | `shell:AppsFolder`, `IApplicationActivationManager`, `ShellExecuteEx` | Covers desktop and Store apps |
 | Live previews | `DwmRegisterThumbnail` | Drawn above everything else in our window, can't fade, and has nothing for a minimised window, which gets its icon instead |
 | Shortcuts | `RegisterHotKey` | Fails cleanly if already taken |
-| File search | Windows Search through OLE DB | Finds only indexed locations. 0.1-0.4 s per search on the development PC |
+| Files by name | `GetFileInformationByHandleEx` for the first walk, `FSCTL_READ_UNPRIVILEGED_USN_JOURNAL` for what changes | See "Finding files" below |
+| Words in documents | Windows Search through OLE DB | Finds only indexed locations. 0.02-0.4 s per search on the development PC |
 | Start with Windows | The `Run` registry key, and `StartupApproved` to see whether the user turned it off | If they did so in Windows Settings or Task Manager, only they can turn it back on there |
 | Volume | Core Audio | Sends change events |
 | Battery | Power setting notifications | Sends change events |
@@ -118,6 +119,18 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 | Fullscreen detection | AppBar notifications and foreground window size | Test with games |
 | Accessibility | UI Automation through the AccessKit crate | **(prove in M0)** |
 | Input for Asian languages | IME window messages | Needed in the launcher |
+
+### Finding files
+
+`platform::drives` lists the names, and `core::index` holds the file format and the search.
+
+- **The first time** a few threads of the lowest priority read every folder of each fixed drive. On the development PC that takes 2 to 8 seconds, for 800,000 names and a file of 29 MB. Until then, Windows' index answers.
+- **After that** we ask the drive's journal, when the launcher opens, in which folders something changed, and read only those again. An ordinary user gets no names from the journal, but the number of the folder is enough. This takes a few milliseconds, and nothing runs in between.
+- **The changes** stay in memory. They go into the file when there are more than 40,000 or when the journal would soon forget them. After a restart they are read from the journal once more.
+- **A new walk** happens after a week, if the journal doesn't reach back far enough, and for drives without a journal when the launcher opens, at most every ten minutes.
+- **Searching** goes through all names from start to end. That takes 1 to 15 ms on the development PC. The file is mapped into memory only while the launcher is open, and doesn't count as our own memory.
+- **Left out** is what is in folders such as `node_modules`, `.git`, caches and temporary folders, and in any folder with a `CACHEDIR.TAG`. The folders themselves are found. Files that belong to Windows or to programs come after the user's own.
+- **Links** to other folders aren't followed, and folders that are only in the cloud aren't opened, because that would make their program ask the internet.
 
 ### Claude Code
 
@@ -202,6 +215,7 @@ For everyone else, the dock makes way. Windows really moves the taskbar's window
 | `icons/` | The dock's finished icons, under names that say nothing about the app, so the dock is complete at once. Compared with Windows' own soon after starting |
 | `start.toml` | Apps pinned to Start, once the user changes them |
 | `history.toml` | What was opened from the launcher and Start, and when, for ranking and for the list of what was opened lately: app names, settings pages and file paths, never searches. Can be cleared in Settings |
+| `index/` | For each drive, the names of its files and folders, when they changed, and where they are. Never what is in them. Deleted when "Search the whole PC" is turned off |
 | `apps.toml` | The last list of installed apps, because Windows can take 1 to 11 seconds to make one |
 | `runs.toml` | Starts that have not ended properly yet, for safe mode |
 | `wallpaper.toml`, `wallpaper-*.jpg` | The user's own wallpaper, to put it back, and the current theme's. Only if ours was turned on. Each theme's files have names of their own, because Windows wouldn't notice a new picture under the old name. Those of the theme before are deleted |
