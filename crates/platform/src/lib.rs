@@ -18,6 +18,7 @@ pub mod files;
 pub mod finder;
 pub mod gfx;
 mod icons;
+pub mod idle;
 pub mod nearby;
 pub mod notes;
 pub mod notice;

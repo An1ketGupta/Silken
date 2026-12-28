@@ -36,10 +36,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ambient"
+version = "1.2.0"
+dependencies = [
+ "platform",
+ "shell-core",
+ "ui",
+]
+
+[[package]]
 name = "app"
 version = "1.2.0"
 dependencies = [
+ "ambient",
  "bar",
+ "companion",
  "control-center",
  "dock",
  "launcher",
@@ -57,6 +68,15 @@ dependencies = [
 
 [[package]]
 name = "bar"
+version = "1.2.0"
+dependencies = [
+ "platform",
+ "shell-core",
+ "ui",
+]
+
+[[package]]
+name = "companion"
 version = "1.2.0"
 dependencies = [
  "platform",

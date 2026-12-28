@@ -52,7 +52,7 @@ pub struct Media {
 
 /// What is on screen, so nothing is watched that nobody sees.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Want { #[default] Nothing, Panel, Music, Sound, Devices }
+pub enum Want { #[default] Nothing, Panel, Music, Sound, Devices, /** Music and devices. */ Ambient }
 
 /// Radios and brightness are None when this PC lacks them, or while [`Watch::controls`] is off.
 /// The lists are empty unless a panel shows them.
@@ -60,7 +60,7 @@ pub enum Want { #[default] Nothing, Panel, Music, Sound, Devices }
 pub struct Status { pub network: Network, /** What the Wi-Fi network in use is called. */ pub wifi_name: Option<String>, pub battery: Option<Battery>, pub volume: Option<Volume>, pub media: Option<Media>, pub wifi: Option<Radio>, pub bluetooth: Option<Radio>, pub brightness: Option<u8>, pub playing: Vec<Playing>, pub outputs: Vec<Output>, pub devices: Vec<Device>, /** The headphones that play sound now, if any do. */ pub headphones: Option<String> }
 
 enum Ask {
-    Refresh, Resend, NewDevice, NewSession, Track, TogglePlay, Skip(bool), Media(bool),
+    Refresh, Resend, NewDevice, NewSession, Track, TogglePlay, Skip(bool), Media(bool), /** Whether the companion wants to know what plays. */ Friend(bool),
     Volume(u8), Mute,
     /// Watch radios and brightness.
     Controls(bool),
@@ -252,7 +252,7 @@ impl Watch {
             let mut speaker = devices.as_ref().and_then(|d| Speaker::new(d, &own).ok());
             let mut player: Option<Player> = None;
             // What's playing is wanted by the bar, and by any open panel.
-            let (mut last, mut bar, mut want, mut notch) = (None, false, Want::Nothing, None);
+            let (mut last, mut bar, mut friend, mut want, mut notch) = (None, false, false, Want::Nothing, None);
             let mut headphones = devices.as_ref().and_then(sound::headphones);
             let (mut mixer, mut outputs): (Option<Mixer>, Vec<Output>) = (None, vec![]);
             // Paired devices: who tells us about changes, what was found, whether a search runs and whether to start another after it.
@@ -291,7 +291,7 @@ impl Watch {
                         Err(RecvTimeoutError::Timeout) => {
                             looks += 1;
                             if let Some(p) = &player { p.look_again() }
-                            if player.is_none() && (bar || notch.is_some() || want != Want::Nothing) { player = manager.as_ref().and_then(|m| Player::new(m, &own).ok()) }
+                            if player.is_none() && (bar || friend || notch.is_some() || want != Want::Nothing) { player = manager.as_ref().and_then(|m| Player::new(m, &own).ok()) }
                             continue;
                         }
                         Err(_) => break,
@@ -305,10 +305,10 @@ impl Watch {
                         Ask::Refresh => {}
                         Ask::Track => { looks = 0; if let Some(p) = &player { p.look_again() } }
                         Ask::Resend => last = None,
-                        Ask::Media(_) | Ask::Open(_) | Ask::Notch(_) => {
-                            let had = bar || notch.is_some() || want != Want::Nothing;
-                            match a { Ask::Media(on) => bar = on, Ask::Open(w) => want = w, Ask::Notch(n) => notch = n, _ => {} }
-                            let on = bar || notch.is_some() || want != Want::Nothing;
+                        Ask::Media(_) | Ask::Friend(_) | Ask::Open(_) | Ask::Notch(_) => {
+                            let had = bar || friend || notch.is_some() || want != Want::Nothing;
+                            match a { Ask::Media(on) => bar = on, Ask::Friend(on) => friend = on, Ask::Open(w) => want = w, Ask::Notch(n) => notch = n, _ => {} }
+                            let on = bar || friend || notch.is_some() || want != Want::Nothing;
                             if on != had {
                                 if on && manager.is_none() { manager = connect() }
                                 player = manager.as_ref().filter(|_| on).and_then(|m| Player::new(m, &own).ok());
@@ -321,7 +321,7 @@ impl Watch {
                                 mixer = devices.as_ref().filter(|_| sound).and_then(|d| Mixer::new(d, sounds.clone()).ok());
                                 outputs = devices.as_ref().filter(|_| sound).map_or(vec![], sound::outputs);
                             }
-                            let near = matches!(want, Want::Panel | Want::Devices);
+                            let near = matches!(want, Want::Panel | Want::Devices | Want::Ambient);
                             if near != pairs.is_some() {
                                 let t = own.clone();
                                 pairs = near.then(|| Paired::watch(move || { let _ = t.send(Ask::Pairs); }));
@@ -360,11 +360,11 @@ impl Watch {
                         Ask::Seek(ms) => if let Some(p) = &player { p.seek(ms) },
                         Ask::Shuffle(on) => if let Some(p) = &player { let _ = p.session.TryChangeShuffleActiveAsync(on); },
                         Ask::Repeat(r) => if let Some(p) = &player { let _ = p.session.TryChangeAutoRepeatModeAsync(match r { Repeat::Off => MediaPlaybackAutoRepeatMode::None, Repeat::All => MediaPlaybackAutoRepeatMode::List, Repeat::One => MediaPlaybackAutoRepeatMode::Track }); },
-                        Ask::NewSession => { player = manager.as_ref().filter(|_| bar || notch.is_some() || want != Want::Nothing).and_then(|m| Player::new(m, &own).ok()); looks = 0 }
+                        Ask::NewSession => { player = manager.as_ref().filter(|_| bar || friend || notch.is_some() || want != Want::Nothing).and_then(|m| Player::new(m, &own).ok()); looks = 0 }
                         Ask::TogglePlay => if let Some(p) = &player { let _ = p.session.TryTogglePlayPauseAsync(); },
                     }
                 }
-                if let Some(p) = &player { p.for_card(want == Want::Music || notch == Some(true), &own) }
+                if let Some(p) = &player { p.for_card(matches!(want, Want::Music | Want::Ambient) || notch == Some(true), &own) }
                 // Changing the screen is slow, so while a slider moves only its latest position counts.
                 if let (Some(p), Some(s)) = (dim, &screen) { check = s.set(p).ok().map(|p| (Instant::now() + QUIET, p, 2)) }
             }
@@ -378,6 +378,8 @@ impl Watch {
     pub fn refresh(&self) { let _ = self.0.send(Ask::Refresh); }
     /// Starts or stops watching radios and brightness.
     pub fn controls(&self, on: bool) { let _ = self.0.send(Ask::Controls(on)); }
+    /// Whether the companion wants to know what plays.
+    pub fn friend(&self, on: bool) { let _ = self.0.send(Ask::Friend(on)); }
     /// Say whether there is a notch, and whether it is open.
     pub fn notch(&self, open: Option<bool>) { let _ = self.0.send(Ask::Notch(open)); }
     /// Say what the open panel shows.

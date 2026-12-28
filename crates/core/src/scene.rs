@@ -12,6 +12,8 @@ pub enum Picture {
     Files { whole: [&'static [u8]; 2], small: [&'static [u8]; 2] },
     /// Colours for light and dark, as 0xRRGGBB.
     Drawn { kind: Kind, colours: [&'static [u32]; 2] },
+    /// Black, with a ring of light in this colour. The clock of the ambient screen is inside it.
+    Night(u32),
 }
 
 const W: f32 = 2400.;
@@ -124,6 +126,10 @@ pub fn draw(kind: Kind, colours: &[u32], dark: bool, (w, h): (u32, u32)) -> Vec<
         Kind::Scope => scope(page, p, dark), Kind::Drive => drive(page, p, dark), Kind::Petals => petals(page, p, dark), Kind::Dunes => dunes(page, p), Kind::Forest => forest(page, p),
     }
 }
+
+pub fn night(light: u32, size: (u32, u32)) -> Vec<u8> { draw(Kind::Eclipse, &[0, 0x050505, light], true, size) }
+/// Where that ring is and its radius, on a screen `w` x `h` that the picture fills.
+pub fn ring((w, h): (f32, f32)) -> [f32; 3] { let k = (w / W).max(h / H); [w / 2., h / 2. - 0.06 * H * k, 250. * k] }
 
 fn hills(page: &Page, p: &[C]) -> Vec<u8> {
     let sun = Disc { at: (W * 0.70, H * 0.33), r: 115., glow: 0.35, reach: 3. };
@@ -442,6 +448,14 @@ mod tests {
             let (least, most) = px.chunks(4).map(|p| p[1]).fold((255, 0), |(a, b), v| (a.min(v), b.max(v)));
             assert!(most - least > 20, "{kind:?} is empty");
         }
+    }
+    #[test]
+    fn the_ring_is_where_it_says() {
+        let (w, h) = (480, 270);
+        let px = night(0xFF8800, (w, h));
+        let [x, y, r] = ring((w as f32, h as f32));
+        let at = |x: f32, y: f32| px[(y as usize * w as usize + x as usize) * 4 + 2];
+        assert!(at(x, y) < 6 && at(x + r - 4., y) < 6 && at(x + r + 1., y) > 60 && at(x, y + r + 1.) > 60 && at(4., 4.) < 12);
     }
     #[test]
     fn too_few_colours_are_no_problem() { for kind in ALL { for n in 0..SOME.len() { draw(kind, &SOME[..n], true, (40, 24)); } } }

@@ -1,4 +1,5 @@
-//! The notch: a shape in the middle of the top edge, in the look of the other pieces. With nothing going on it is hidden.
+//! The notch: a shape at the top edge, in the look of the other pieces. It is in the middle until the user moves it along
+//! the edge. With nothing going on it is hidden.
 //! It shows what is playing and a time that runs, and says for a moment when the battery or the headphones change. It
 //! opens under the pointer for its pages, and the buttons for those float below it: a first one with a little of
 //! everything, the card with the track, files at hand, what was copied if the user wants that, a focus timer and a
@@ -24,19 +25,20 @@ use platform::system::Awake;
 use platform::worker::{Job, Saved, Worker};
 use platform::{Event, Interface, Key, Rect, Result, Value, WinId, apps, system};
 use shape::{CLOSED_ROUND, EAR, Form, Shape};
-use shell_core::agents::{Agent, Agents, Link, Links, What};
+use shell_core::agents::{Agent, Agents, Link, Links, State, What};
 use shell_core::attention::Waiting as Flashing;
 use shell_core::apps::Handle;
 use shell_core::calendar::Day;
 use shell_core::clips::{Clip, Clips, Copy as Taken, Kind as ClipKind, What as ClipWhat};
+use shell_core::companion::{Glance, Wait};
 use shell_core::edit::Line;
 use shell_core::note::{self, Kind as RowKind, Notes, Pad};
-use shell_core::notch::{CLOSE_AFTER, COME_AFTER, LINGER, Mind, News, OPEN_HIDDEN, OPEN_NAMED, first_name, power};
+use shell_core::notch::{CLOSE_AFTER, COME_AFTER, LINGER, Mind, News, OPEN_HIDDEN, OPEN_NAMED, first_name, place, power, put, room};
 use shell_core::panel::{step, value_at};
 use shell_core::pointer::Pointer;
 use shell_core::settings::Notch as Set;
 use shell_core::shelf::{Came, Shelf};
-use shell_core::task::Tasks;
+use shell_core::task::{Tasks, when};
 use shell_core::timer::{MOST as LONGEST, Times, Watched};
 use std::{collections::BTreeSet, path::Path, rc::Rc, sync::Arc};
 use ui::menu::From;
@@ -79,9 +81,11 @@ const STEP: i32 = 2;
 const SCROLL: f32 = 42.;
 /// The pointer has to go this far before a press becomes a drag.
 const FAR: f32 = 6.;
+/// Moved this near to the middle of the screen, the notch goes there.
+const NEAR: f32 = 12.;
 
 /// Something only the app can do.
-pub enum Request { /** Keep what is copied from now on. */ KeepCopies, /** Connect one that writes code. */ Connect(Agent), /** Let Claude Code tell how much of the plan is used. */ ShowLimits, /** Apps' volume and the speakers: whether the keyboard asked, and the app that gets it back. */ Sound(bool, Handle) }
+pub enum Request { /** Keep what is copied from now on. */ KeepCopies, /** Connect one that writes code. */ Connect(Agent), /** Let Claude Code tell how much of the plan is used. */ ShowLimits, /** Remember where the user put the notch. */ Place(Option<f32>), /** Apps' volume and the speakers: whether the keyboard asked, and the app that gets it back. */ Sound(bool, Handle) }
 
 /// What the notch is showing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,11 +97,13 @@ impl Shown { fn open(self) -> bool { !matches!(self, Shown::Away | Shown::Named 
 
 /// What the menu of a file, of something copied or of a task does.
 #[derive(Clone, Copy)]
-enum Act { Open, Folder, Copy, Zip, Remove, Pin, /** So many days from now, or no day. */ Due(Option<u32>), /** In minutes, or 0 for no plan. */ Plan(u32) }
+enum Act { Open, Folder, Copy, Zip, Remove, Pin, /** So many days from now, or no day. */ Due(Option<u32>), /** In minutes, or 0 for no plan. */ Plan(u32), /** Where along the edge the notch is. */ Place(Option<f32>) }
 /// What a menu belongs to.
-enum Of { File(String), Clip(Clip), Task(u32) }
+enum Of { File(String), Clip(Clip), Task(u32), /** The notch itself. */ Notch }
 /// A length that is being dragged: where that began, how long it was, and whether the pointer has moved.
 struct Ruling { x: i32, from: i64, moved: bool }
+/// The notch is being moved along the edge: where the pointer took it, where its middle was, and whether the pointer has moved.
+struct Slide { x: i32, from: f32, moved: bool }
 
 /// One page on the shape. All pages are there all the time, and only one can be seen.
 struct Layer { root: ContainerVisual, /** The highlight, on top of the rest. */ glow: SpriteVisual, items: Vec<Item>, pictures: Vec<SpriteVisual>, wide: f32, high: f32 }
@@ -124,6 +130,12 @@ struct Stage {
     region: Vec<Rect>,
     /// Where the page begins inside the input window, in pixels.
     at: (f32, f32),
+    /// Where the middle of the shape is, in pixels from the left end of the edge.
+    mid: f32,
+    /// What the bar leaves of the edge, from and to, in the same pixels. Without a bar that is all of it.
+    free: [f32; 2],
+    /// The input window stays where it is meanwhile, or the pointer would seem to move in it. It holds the pointer anyway.
+    slide: Option<Slide>,
     hidden: bool,
 }
 
@@ -139,8 +151,6 @@ pub struct Notch {
     set: Set,
     /// There is a bar behind it.
     bar: bool,
-    /// The most width that the bar leaves, at 100% scaling.
-    room: f32,
     /// None until Windows has told us, as the first state is no news.
     status: Option<Status>,
     /// What was playing has just been paused.
@@ -252,7 +262,7 @@ impl Notch {
         let (tasks, notes) = (shell_core::store::load::<Tasks>(&paths[0]).tidy(), shell_core::store::load::<Notes>(&paths[1]).tidy());
         let theme = draw::own(&l.theme);
         let copies = l.set.clips.then(Copies::watch).flatten();
-        let mut n = Self { g, worker, finder, watch, control, theme, plain: l.theme, set: l.set, bar: l.bar, room: f32::MAX, status: None, lingers: false, stage, mind: Mind::default(), name: String::new(), called: false, along: false, news: None, quiet: String::new(), lit: None, keyboard: false, pressed: None, pointer: Pointer::default(), drag: false, held: None, shelf: Shelf::default(), thumbs: Thumbs::new(), tab: Shown::Home, first: 0, over: false, grab: None, carrying: false, picked: None, pack: Pack::No, clips: Rc::default(), found: vec![], only: 0, line: Line::default(), typing: None, selecting: false, times: Times::default(), ruling: None, tasks, task_line: Line::default(), on: None, month: system::today().month_away(0), week: system::week(), notes, note_line: Line::default(), open: None, pad: Pad::default(), skip: 0., heights: Heights::default(), sure: false, files: paths.map(Saved::new), changed: [false; 2], awake: None, over_at: [0.; 2], menu: None, windows: vec![], flashing: Flashing::default(), asker: 0, agents: Agents::default(), links: Links::default(), view: View::default(), fresh: false, ears: None, seen: None, _shots: shots, _downloads: downloads, _copies: copies, back: 0, out: vec![] };
+        let mut n = Self { g, worker, finder, watch, control, theme, plain: l.theme, set: l.set, bar: l.bar, status: None, lingers: false, stage, mind: Mind::default(), name: String::new(), called: false, along: false, news: None, quiet: String::new(), lit: None, keyboard: false, pressed: None, pointer: Pointer::default(), drag: false, held: None, shelf: Shelf::default(), thumbs: Thumbs::new(), tab: Shown::Home, first: 0, over: false, grab: None, carrying: false, picked: None, pack: Pack::No, clips: Rc::default(), found: vec![], only: 0, line: Line::default(), typing: None, selecting: false, times: Times::default(), ruling: None, tasks, task_line: Line::default(), on: None, month: system::today().month_away(0), week: system::week(), notes, note_line: Line::default(), open: None, pad: Pad::default(), skip: 0., heights: Heights::default(), sure: false, files: paths.map(Saved::new), changed: [false; 2], awake: None, over_at: [0.; 2], menu: None, windows: vec![], flashing: Flashing::default(), asker: 0, agents: Agents::default(), links: Links::default(), view: View::default(), fresh: false, ears: None, seen: None, _shots: shots, _downloads: downloads, _copies: copies, back: 0, out: vec![] };
         n.connect(l.links);
         n.finder.person();
         n.show()?;
@@ -262,6 +272,22 @@ impl Notch {
     }
     /// What was copied lately, for the launcher to look through.
     pub fn copies(&self) -> Rc<Clips> { self.clips.clone() }
+    /// What others show of it too: the ambient screen and the companion.
+    pub fn known(&self) -> Glance {
+        let (today, ticks) = (system::today(), system::ticks());
+        let all = self.tasks.all();
+        let open: Vec<_> = all.iter().filter(|t| !t.done).collect();
+        let first = self.agents.waiting().first().map(|w| Wait { agent: w.agent, project: w.project.clone(), what: w.ask.title.clone(), simple: w.ask.yes_or_no, window: w.window });
+        let needs = || self.agents.sessions().iter().find(|s| s.state == State::Needs).map(|s| Wait { agent: s.agent, project: s.project.clone(), what: String::new(), simple: false, window: s.window });
+        Glance {
+            days: open.iter().filter_map(|t| t.due).filter(|d| (d.year, d.month) == (today.year, today.month)).map(|d| d.day).collect(),
+            tasks: open.iter().take(3).map(|t| ((**t).clone(), t.due.map(|d| when(d, today)))).collect(),
+            timer: self.times.short(ticks), focus: self.times.focus.runs() && !self.times.focus.rests(),
+            waits: first.or_else(needs), works: self.agents.sessions().iter().find(|s| s.state == State::Works).map(|s| s.agent),
+            done: all.iter().filter(|t| t.done).count(), last: self.tasks.latest(), rang: self.times.focus.over() && !self.times.focus.rests(),
+            finished: self.agents.alerts().iter().find(|a| !a.waited).map(|a| (a.at, a.agent, a.project.clone())),
+        }
+    }
     pub fn requests(&mut self) -> Vec<Request> { std::mem::take(&mut self.out) }
 
     /// Call when a setting, the look or the monitors changed.
@@ -271,7 +297,6 @@ impl Notch {
             self.stage = Stage::new(&self.g, &l)?;
             // The pointer has to come into the new window first.
             self.forget();
-            self.room = f32::MAX;
             // Another scaling needs other pictures.
             self.thumbs.clear();
             self.look_at_files();
@@ -315,10 +340,11 @@ impl Notch {
         let used = matches!(said.what, What::Used(_));
         let (agent, project, before) = (said.agent, said.project.clone(), self.agents.waiting().len());
         let done = self.agents.hear(id, said.clone(), system::now_ms());
+        let window = self.agents.window_of(&said.session);
         ears.keep(&self.waiting_ids());
         self.hush();
         // Who looks at its window knows already.
-        let seen = said.window != 0 && apps::foreground() == said.window;
+        let seen = window != 0 && apps::foreground() == window;
         match said.what {
             // This comes with everything it does, and mostly changes nothing.
             What::Did(_) | What::Used(_) if (!first || used) && before == self.agents.waiting().len() && self.stage.shown != Some(Shown::Agents) => return Ok(()),
@@ -368,12 +394,34 @@ impl Notch {
         self.think(Mind::close)
     }
 
-    /// The middle of the bar that its other groups leave free, in pixels.
-    pub fn beside(&mut self, room: f32) -> Result<()> {
-        let room = (room / self.stage.monitor.scale).floor();
-        if room == self.room { return Ok(()) }
-        self.room = room;
+    /// What the bar's groups leave free between them, in pixels from its left end.
+    pub fn beside(&mut self, free: [f32; 2]) -> Result<()> {
+        if free == self.stage.free { return Ok(()) }
+        self.stage.free = free;
         self.show()
+    }
+    /// The most width that the bar leaves, at 100% scaling.
+    fn room(&self) -> f32 { (room(self.set.at, self.stage.long(), self.stage.free) / self.stage.monitor.scale).floor() }
+    /// The pointer moved its middle to `x`.
+    fn slide(&mut self, x: f32) -> Result<()> {
+        let at = put(x, self.stage.long(), NEAR * self.stage.monitor.scale);
+        let was = std::mem::replace(&mut self.set.at, at);
+        // In the middle there may be less room for what is on it.
+        if was.is_none() != at.is_none() { return self.show() }
+        self.stage.along(&self.g, &self.theme, at)
+    }
+    /// The pointer let go of it at this place in the input window. Returns whether that was no click.
+    fn let_go(&mut self, x: i32, y: i32) -> Result<bool> {
+        let Some(s) = self.stage.slide.take() else { return Ok(false) };
+        let ms = self.mind.hold(false);
+        self.wait(ms);
+        let was = self.stage.input.area();
+        if s.moved { self.pressed = None; self.out.push(Request::Place(self.set.at)); self.show()? }
+        // It may have stopped before the pointer did.
+        let out = !self.stage.input.area().contains(was.left + x, was.top + y);
+        if out { let ms = self.mind.leave(); self.wait(ms); timer(self.control, TIMER_CALL, CLOSE_AFTER) }
+        if out || s.moved { self.pressed = None; if !self.keyboard { self.light(None, false)? } }
+        Ok(out || s.moved)
     }
 
     fn refresh_fullscreen(&mut self) {
@@ -391,6 +439,7 @@ impl Notch {
     /// Closed, with no pointer near it and nothing to say.
     fn forget(&mut self) {
         self.wait(None);
+        if self.stage.slide.take().is_some_and(|s| s.moved) { self.out.push(Request::Place(self.set.at)) }
         if self.mind.is_open() { self.closed() }
         self.mind.forget();
         (self.news, self.pointer, self.over, self.grab, self.menu, self.called) = (None, Pointer::default(), false, None, None, false);
@@ -403,7 +452,7 @@ impl Notch {
         // Pixels at this scaling are close enough to measure text by.
         match (what, &self.news) {
             (Shown::Away, _) => content::away(self.shelf.len()),
-            (Shown::Named, _) => content::named_after(g, body, &self.name, self.room),
+            (Shown::Named, _) => content::named_after(g, body, &self.name, self.room()),
             (Shown::Home, _) => {
                 let today = system::today();
                 let names = [system::written(today, "dddd, d MMMM"), system::written(self.month, "MMMM yyyy")];
@@ -417,7 +466,7 @@ impl Notch {
             (Shown::Tasks, _) => List { tasks: &self.tasks, today: system::today(), first: self.first, line: &self.task_line, typing: self.typing == Some(Part::NewTask), on: self.on, free: self.times.focus.can_set() }.page(g),
             (Shown::Notes, _) => Written { notes: &self.notes, line: &self.note_line, typing: self.typing, first: self.first, open: self.open.map(|id| (id, &self.pad, self.skip)), heights: &self.heights, now, scale: self.stage.monitor.scale, sure: self.sure }.page(g),
             (Shown::Agents, _) => Helpers { agents: &self.agents, links: self.links, fresh: self.fresh, ready, view: self.view, first: self.first, now }.page(g),
-            _ => Closed { media: self.playing(), asks: self.agents.waiting().first().map(|w| w.agent), time: self.times.short(ticks).filter(|t| t.runs || self.playing().is_some()), task: self.works_on().filter(|_| !self.times.focus.rests()), works: self.agents.busy(), room: self.room }.page(g, body),
+            _ => Closed { media: self.playing(), asks: self.agents.waiting().first().map(|w| w.agent), time: self.times.short(ticks).filter(|t| t.runs || self.playing().is_some()), task: self.works_on().filter(|_| !self.times.focus.rests()), works: self.agents.busy(), room: self.room() }.page(g, body),
         }
     }
     /// The buttons for the pages, below an open one.
@@ -849,13 +898,7 @@ impl Notch {
         };
         let (Some(of), Some(i)) = (of, self.items().iter().find(|i| i.part == part)) else { return Ok(()) };
         let s = self.stage.monitor.scale;
-        let r = self.monitor_middle();
-        let at = (r + ((i.area[0] - self.stage.wide() / 2. + 8.) * s) as i32, self.stage.monitor.free.top + (self.stage.at.1 + (i.area[1] + i.area[3] - if matches!(of, Of::Task(_)) { 4. } else { 20. }) * s) as i32);
-        // Opened with the pointer, the notch doesn't have the keyboard, so another app has.
-        if !self.mind.has_keys() { self.back = apps::front().map_or(0, |f| f.0) }
-        // The notch stays while its menu is open.
-        let ms = self.mind.hold(true);
-        self.wait(ms);
+        let at = (self.stage.monitor.free.left + (self.stage.mid + (i.area[0] - self.stage.wide() / 2. + 8.) * s) as i32, self.stage.monitor.free.top + (self.stage.at.1 + (i.area[1] + i.area[3] - if matches!(of, Of::Task(_)) { 4. } else { 20. }) * s) as i32);
         let (name, rows) = match &of {
             Of::Clip(c) => {
                 let mut v = vec![Row::new("Copy", Act::Copy)];
@@ -870,11 +913,26 @@ impl Notch {
                 let plan = |name: &str, n| Row::check(name, t.estimate == n, Act::Plan(n));
                 ("Task", vec![day("Due today", Some(0)), day("Due tomorrow", Some(1)), day("Due in a week", Some(7)), day("No day", None), Row::Line, plan("Takes 15 min", 15), plan("Takes 30 min", 30), plan("Takes 1 h", 60), plan("No plan", 0), Row::Line, Row::new("Delete", Act::Remove)])
             }
+            Of::Notch => return Ok(()),
         };
-        self.menu = Some((Menu::open(&self.g, &self.plain, s, name, at, From::Below, self.stage.monitor.free, rows, keyboard)?, of));
+        self.ask(of, name, at, rows, keyboard)
+    }
+    /// The menu of the notch itself, at a place in the input window or else below it. Does what dragging does.
+    fn open_places(&mut self, at: Option<(i32, i32)>) -> Result<()> {
+        let r = self.stage.input.area();
+        let (x, y) = at.unwrap_or(((r.right - r.left) / 2, (40. * self.stage.monitor.scale) as i32));
+        let rows = [("At the left", Some(0.)), ("In the middle", None), ("At the right", Some(1.))].map(|(name, at)| Row::check(name, self.set.at == at, Act::Place(at)));
+        self.ask(Of::Notch, "Place of the notch", (r.left + x, r.top + y), rows.into(), at.is_none())
+    }
+    fn ask(&mut self, of: Of, name: &str, at: (i32, i32), rows: Vec<Row<Act>>, keyboard: bool) -> Result<()> {
+        // Opened with the pointer, the notch doesn't have the keyboard, so another app has.
+        if !self.mind.has_keys() { self.back = apps::front().map_or(0, |f| f.0) }
+        // The notch stays while its menu is open.
+        let ms = self.mind.hold(true);
+        self.wait(ms);
+        self.menu = Some((Menu::open(&self.g, &self.plain, self.stage.monitor.scale, name, at, From::Below, self.stage.monitor.free, rows, keyboard)?, of));
         Ok(())
     }
-    fn monitor_middle(&self) -> i32 { let r = self.stage.monitor.free; (r.left + r.right) / 2 }
     fn close_menu(&mut self, give_back: bool) -> Result<()> {
         self.menu = None;
         if self.mind.has_keys() { if give_back { self.stage.input.activate(); } else { return self.think(Mind::close) } }
@@ -885,6 +943,15 @@ impl Notch {
     }
     fn act(&mut self, a: Act, of: Of) -> Result<()> {
         match of {
+            Of::Notch => {
+                let Act::Place(at) = a else { return Ok(()) };
+                self.set.at = at;
+                self.out.push(Request::Place(at));
+                // With nothing to show, it comes out for a moment to say where it is now.
+                self.called = true;
+                timer(self.control, TIMER_CALL, OPEN_NAMED);
+                self.show()
+            }
             Of::Task(id) => {
                 match a { Act::Due(n) => self.tasks.due(id, n.map(|n| system::today().plus(n))), Act::Plan(n) => self.tasks.plan(id, n), Act::Remove => self.tasks.remove(id), _ => return Ok(()) }
                 self.keep(0);
@@ -1010,6 +1077,12 @@ impl Notch {
                     files::drag(win, paths);
                     return self.shine();
                 }
+                if let Some(s) = &mut self.stage.slide {
+                    let by = (x - s.x) as f32;
+                    s.moved |= by.abs() > far;
+                    let (moved, to) = (s.moved, s.from + by);
+                    return if moved { self.slide(to) } else { Ok(()) };
+                }
                 if !self.mind.inside() {
                     // A click on the name of an app goes there, so the notch must not open first.
                     // Where it is hidden, the pointer may have come for something else. A click still opens it, whatever is in it.
@@ -1038,6 +1111,8 @@ impl Notch {
             }
             // During a drag, the drag says where the pointer is.
             Event::Leave { .. } if self.over || self.carrying => Ok(()),
+            // Whether it has left is asked once it lets go.
+            Event::Leave { .. } if self.stage.slide.is_some() => Ok(()),
             // Files from here go somewhere else, so the notch gets out of the way.
             Event::DragOver { .. } if self.carrying => Ok(()),
             Event::DragOver { .. } => {
@@ -1060,7 +1135,7 @@ impl Notch {
                 // Whether the pointer is still here comes next.
                 Ok(())
             }
-            Event::RightUp { x, y, .. } => match self.at(x, y) { Some(p @ (Part::File(_) | Part::Clip(_) | Part::More(_))) => self.open_menu(p, false), Some(Part::Check(id) | Part::Begin(id)) if self.tab == Shown::Tasks => self.open_menu(Part::More(id), false), _ => Ok(()) },
+            Event::RightUp { x, y, .. } => match self.at(x, y) { Some(p @ (Part::File(_) | Part::Clip(_) | Part::More(_))) => self.open_menu(p, false), Some(Part::Check(id) | Part::Begin(id)) if self.tab == Shown::Tasks => self.open_menu(Part::More(id), false), None | Some(Part::Open) if self.stage.slide.is_none() => self.open_places(Some((x, y))), _ => Ok(()) },
             Event::Wheel { by, .. } => self.wheel(by > 0.),
             // Letters go to the note or the field of a page wherever the keyboard is. The space bar presses a button.
             Event::Typed { ref text, .. } if self.typing.is_some() || text != " " && self.types_to().is_some() => {
@@ -1116,11 +1191,19 @@ impl Notch {
                 }
                 self.pressed = at;
                 self.grab = at.map(|p| (self.paths(p), x, y)).filter(|g| !g.0.is_empty());
+                // The closed one can be moved, and an open one where there is nothing to press.
+                if self.grab.is_none() && matches!(at, None | Some(Part::Open)) && self.stage.shown != Some(Shown::Away) {
+                    self.stage.slide = Some(Slide { x, from: self.stage.mid, moved: false });
+                    // It neither opens nor closes on the way.
+                    let ms = self.mind.hold(true);
+                    self.wait(ms);
+                }
                 self.light(at, false)?;
                 self.shine()
             }
             Event::Up { x, y, .. } => {
                 self.grab = None;
+                if self.let_go(x, y)? { return Ok(()) }
                 if std::mem::take(&mut self.selecting) { return Ok(()) }
                 if let Some(r) = self.ruling.take() {
                     let ms = self.mind.hold(false);
@@ -1198,7 +1281,7 @@ impl Notch {
                     Key::Right if ruler => return self.rule(long + if with.ctrl { 5 } else { 1 }),
                     Key::Home if ruler => return self.rule(1),
                     Key::End if ruler => return self.rule(LONGEST),
-                    Key::Menu => return match self.lit { Some(p @ (Part::File(_) | Part::Clip(_) | Part::More(_))) => self.open_menu(p, true), Some(Part::Check(id) | Part::Begin(id)) if self.tab == Shown::Tasks => self.open_menu(Part::More(id), true), _ => Ok(()) },
+                    Key::Menu => return match self.lit { Some(p @ (Part::File(_) | Part::Clip(_) | Part::More(_))) => self.open_menu(p, true), Some(Part::Check(id) | Part::Begin(id)) if self.tab == Shown::Tasks => self.open_menu(Part::More(id), true), Some(p) if p.typed() => Ok(()), _ => self.open_places(None) },
                     Key::Copy if matches!(self.lit, Some(Part::Clip(_))) => return self.lit.map_or(Ok(()), |p| self.press(p)),
                     Key::Copy => { let p = self.lit.map(|p| self.paths(p)).unwrap_or_default(); if !p.is_empty() { files::copy(&p); } return Ok(()) }
                     Key::Paste => { let p = files::paste(); if !p.is_empty() { self.turn(Shown::Files)?; self.take(&p)?; let first = self.first(); return self.light(first, true) } return Ok(()) }
@@ -1478,10 +1561,8 @@ impl Stage {
         let (s, r) = (l.monitor.scale, l.monitor.free);
         let own = draw::own(&l.theme);
         let shape = Shape::new(g, &own, l.set.floating, s)?;
-        let half = ((MOST[0] / 2. + ROOM + SWING) * s).ceil() as i32;
-        let mid = (r.left + r.right) / 2;
-        picture.place(Rect::new(mid - half, r.top, mid + half, r.top + ((MARGIN + MOST[1] + ROOM + SWING) * s).ceil() as i32));
-        shape.root.SetOffset(v3(half as f32, 0.))?;
+        // Along the whole edge, so only the shape has to move.
+        picture.place(Rect::new(r.left, r.top, r.right, r.top + ((MARGIN + MOST[1] + ROOM + SWING) * s).ceil() as i32));
         scene.root.Children()?.InsertAtTop(&shape.root)?;
         let layers = (0..LAYERS).map(|_| Layer::new(g)).collect::<Result<Vec<_>>>()?;
         let mut rail = Layer::new(g)?;
@@ -1489,11 +1570,19 @@ impl Stage {
         shape.under_rail(g, &own, rail.items[0].area, s)?;
         shape.rail.Children()?.InsertAtTop(&rail.root)?;
         rail.root.SetOpacity(1.)?;
-        Ok(Self { _news: news, access, drops, picture, _scene: scene, input, monitor: l.monitor, shape, layers, rail, all: vec![], region: vec![], shown: None, at: (0., 0.), hidden: true })
+        Ok(Self { _news: news, access, drops, picture, _scene: scene, input, monitor: l.monitor, shape, layers, rail, all: vec![], region: vec![], shown: None, at: (0., 0.), mid: 0., free: [0., r.width() as f32], slide: None, hidden: true })
     }
 
     /// Width of the page that is shown, at 100% scaling.
     fn wide(&self) -> f32 { self.shown.map_or(0., |s| self.layers[s as usize].wide) }
+    /// Length of the edge, in pixels.
+    fn long(&self) -> f32 { self.monitor.free.width() as f32 }
+    /// Brings what is shown to its place along the edge. Open, it lies on the bar, so only the screen limits it.
+    fn along(&mut self, g: &Gfx, t: &Theme, at: Option<f32>) -> Result<()> {
+        let free = if self.shown.is_some_and(Shown::open) { [0., self.long()] } else { self.free };
+        self.mid = place(at, self.long(), free, ((self.wide() / 2. + EAR) * self.monitor.scale).ceil()).floor();
+        self.shape.slide(g, t, self.mid, self.slide.is_some())
+    }
 
     fn show(&mut self, g: &Gfx, t: &Theme, set: &Set, shown: Shown, page: Page, rail: Vec<Item>) -> Result<()> {
         let s = self.monitor.scale;
@@ -1512,9 +1601,12 @@ impl Stage {
         // Hidden, it waits above the edge of the screen, shadow and all.
         self.shape.go(g, t, Form { w: wide * s, h: high * s, r: r * s, top: if away { -(high + MARGIN) } else { top } * s })?;
 
+        let was = self.shown.replace(shown);
+        self.along(g, t, set.at)?;
+
         // Up to the edge of the screen, so throwing the pointer there works.
         let (r, ear) = (self.monitor.free, if open { 0. } else { EAR });
-        let mid = (r.left + r.right) / 2;
+        let mid = r.left + self.mid as i32;
         let half = ((wide / 2. + ear) * s).round() as i32;
         // This also happens each second for a timer, so it mustn't come in front of the overview.
         let low = if away { FEELER } else { ((top + high) * s).round() as i32 };
@@ -1524,10 +1616,11 @@ impl Stage {
         if let Some([x, y, w, h]) = lies { let x = self.at.0 + x * s; parts.push(Rect::new(x as i32, low, (x + w * s).ceil() as i32, (self.at.1 + (y + h) * s).round() as i32)) }
         let end = parts.last().map_or(low, |p| p.bottom);
         // Limited to less first, the window never takes more than it should.
-        if self.region != parts { self.input.region(&parts); self.region = parts }
-        self.input.resize(Rect::new(mid - half, r.top, mid + half, r.top + end));
+        if self.slide.is_none() {
+            if self.region != parts { self.input.region(&parts); self.region = parts }
+            self.input.resize(Rect::new(mid - half, r.top, mid + half, r.top + end));
+        }
 
-        let was = self.shown.replace(shown);
         if was == Some(shown) { return Ok(()) }
         let time = t.time;
         for (n, l) in self.layers.iter().enumerate() {

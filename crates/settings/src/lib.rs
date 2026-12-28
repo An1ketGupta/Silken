@@ -13,7 +13,9 @@ use platform::worker::{Job, Scene as Small, Worker};
 use platform::window::{Keys, Kind, Surface, cancel_timer, timer};
 use platform::{Event, Key, Rect, Result, Value, WinId, With};
 use shell_core::product::NAME;
-use shell_core::settings::{Mode, Settings, parse_color};
+use shell_core::companion::Mood;
+use shell_core::settings::{Friend, Layout, Mode, Settings, parse_color};
+use ui::friend;
 use std::collections::HashMap;
 use std::rc::Rc;
 use ui::look::Look;
@@ -54,6 +56,10 @@ pub enum Request {
     DeleteReport,
     /// Show the licences of the parts others wrote.
     Licences,
+    /// Show the ambient screen.
+    Ambient,
+    /// Open the page in Windows that says when screens turn off.
+    ScreenTimes,
     /// Open the source code.
     Source,
     /// Open a form on GitHub, by its file name.
@@ -223,7 +229,7 @@ impl Window {
         self.content.SetOffset(v3(0., -(self.scroll * s).round()))?;
         self.content.SetSize(v2(w * s, self.tall * s))?;
         // Only what this page shows is kept, and the worker makes what is missing.
-        let needed: Vec<(Small, &Look)> = paint.parts.iter().filter_map(|p| match p { Paint::Spot(i, Draw::Look(l, m)) => Some((spots[*i].area, *l, *m)), _ => None })
+        let needed: Vec<(Small, &Look)> = paint.parts.iter().filter_map(|p| match p { Paint::Spot(i, Draw::Look(l, m)) => Some((spots[*i].area, *l, *m)), Paint::Spot(i, Draw::Ambient(l, _)) => Some((spots[*i].area, *l, Mode::Dark)), _ => None })
             .flat_map(|(area, l, m)| [false, true].into_iter().filter(move |dark| m == Mode::Auto || (m == Mode::Dark) == *dark).map(move |dark| ((l.id, dark, pictured(area, s)), l))).collect();
         self.walls.retain(|k, _| needed.iter().any(|n| n.0 == *k));
         let mut missing = vec![];
@@ -372,6 +378,8 @@ impl Window {
             Act::DeleteReport => self.out.push(Request::DeleteReport),
             Act::Licences => self.out.push(Request::Licences),
             Act::Source => self.out.push(Request::Source),
+            Act::AmbientNow => self.out.push(Request::Ambient),
+            Act::ScreenTimes => self.out.push(Request::ScreenTimes),
             Act::Form(f) => self.out.push(Request::Form(f)),
             Act::Read(p) => self.out.push(Request::Read(p)),
             Act::Releases => self.out.push(Request::Releases),
@@ -474,7 +482,7 @@ const CAPTION: f32 = 32.;
 fn pictured([_, _, w, h]: [f32; 4], s: f32) -> (u32, u32) { (((w - 2. * FRAME) * s).round() as u32, ((h - FRAME - CAPTION) * s).round() as u32) }
 
 enum Paint { Card([f32; 4]), Text { text: String, font: Font, px: f32, area: [f32; 4], align: Align, second: bool }, Warn([f32; 4]), Line([f32; 3]), /** Behind the options of a choice. */ Groove([f32; 4]), /** How far setup has come. */ Dots([f32; 4], usize), Spot(usize, Draw) }
-enum Draw { Switch, Option, /** A theme, and whether to show it in light, dark or half of each. */ Look(&'static Look, Mode), Colour(Option<[u8; 3]>), Slider, Shortcut(String), Button { main: bool } }
+enum Draw { Switch, Option, /** A theme, and whether to show it in light, dark or half of each. */ Look(&'static Look, Mode), /** The ambient screen in the user's theme. */ Ambient(&'static Look, Layout), Friend(Friend), Colour(Option<[u8; 3]>), Slider, Shortcut(String), Button { main: bool } }
 struct Painting { parts: Vec<Paint>, tall: f32 }
 /// What changes while the pointer moves.
 struct Now<'a> { hover: u64, pressed: u64, recording: bool, walls: &'a Walls }
@@ -568,7 +576,7 @@ fn lay_out(g: &Gfx, s: f32, w: f32, h: f32, items: &[Item], setup: bool, step: O
                 let high = ((one - 2. * FRAME) * 0.56).round() + FRAME + CAPTION;
                 for (n, (name, act)) in options.iter().enumerate() {
                     // Themes are shown in the mode that is on.
-                    let how = match *act { Act::Mode(m) => Draw::Look(look, m), Act::Theme(id) => Draw::Look(find(id), if dark { Mode::Dark } else { Mode::Light }), _ => continue };
+                    let how = match *act { Act::Mode(m) => Draw::Look(look, m), Act::Theme(id) => Draw::Look(find(id), if dark { Mode::Dark } else { Mode::Light }), Act::AmbientLayout(l) => Draw::Ambient(look, l), Act::Who(f) => Draw::Friend(f), _ => continue };
                     let (column, line) = ((n % columns) as f32, (n / columns) as f32);
                     m.spot(n as u64, [x + column * (one + gap), m.y + line * (high + gap), one, high], *act, name, label, Role::RadioButton, State::Chosen(n == *chosen), false, how);
                 }
@@ -658,6 +666,41 @@ fn desk(c: &Canvas, [x, y, w, h]: [f32; 4], look: &Look, dark: bool, accent: Rgb
     Ok(())
 }
 
+/// A small picture of the ambient screen, drawn over its wallpaper.
+fn ambient(c: &Canvas, [x, y, w, h]: [f32; 4], how: Layout, accent: Rgba) -> Result<()> {
+    let k = w / 192.;
+    let white = |a: f32| [1., 1., 1., a];
+    let bar = |[l, t, wide]: [f32; 3], a: f32| c.fill([x + l * k, y + t * k, wide * k, 3.4 * k], 1.7 * k, white(a));
+    match how {
+        Layout::Scene => {
+            c.text("9:41", Font::Thin, 27. * k, [x + 11. * k, y + h - 55. * k, w, 36. * k], Align::Left, white(1.))?;
+            bar([12., h / k - 20., 38.], 0.9)?;
+            for l in [12., 40., 68.] { bar([l, h / k - 11., 22.], 0.55)? }
+        }
+        Layout::Board => {
+            c.text("9:41", Font::Thin, 22. * k, [x + 10. * k, y + 5. * k, w, 30. * k], Align::Left, white(1.))?;
+            bar([11., 35., 32.], 0.9)?;
+            let card = |[l, t, w, h]: [f32; 4]| c.fill([x + l * k, y + t * k, w * k, h * k], 4. * k, [0.04, 0.05, 0.08, 0.72]);
+            let bottom = h / k - 8.;
+            for a in [[140., 8., 44., 43.], [140., 56., 44., bottom - 56.], [10., bottom - 23., 60., 23.], [74., bottom - 23., 62., 23.]] { card(a)? }
+            for i in 0..12 { c.fill([x + (146. + (i % 4) as f32 * 9.) * k, y + (17. + (i / 4) as f32 * 10.) * k, 4. * k, 4. * k], 2. * k, if i == 6 { accent } else { white(0.5) })? }
+            let d = (bottom - 56. - 10.).min(34.);
+            c.ring([x + (162. - d / 2.) * k, y + (56. + (bottom - 56. - d) / 2.) * k, d * k, d * k], 3.4 * k, 0.79, accent)?;
+            c.fill([x + 14. * k, y + (bottom - 19.) * k, 15. * k, 15. * k], 3. * k, accent)?;
+            for (l, t, w) in [(34., 17., 26.), (34., 10., 18.), (80., 17., 40.), (80., 10., 30.)] { bar([l, bottom - t, w], 0.7)? }
+        }
+        Layout::Night => {
+            let d = h * 0.56;
+            let (l, t) = (x + (w - d) / 2., y + (h - d) / 2. - 4. * k);
+            for i in 1..5 { let e = i as f32 * 2.2 * k; c.stroke([l - e, t - e, d + 2. * e, d + 2. * e], 1000., 2.4 * k, [accent[0], accent[1], accent[2], 0.26 / i as f32])? }
+            c.stroke([l, t, d, d], 1000., 1.4 * k, accent)?;
+            c.text("9:41", Font::Thin, 15. * k, [l, t, d, d], Align::Center, white(0.95))?;
+            for i in 0..3 { bar([68. + i as f32 * 20., h / k - 11., 15.], 0.35)? }
+        }
+    }
+    Ok(())
+}
+
 impl Painting {
     #[allow(clippy::too_many_arguments)]
     fn draw(&self, c: &Canvas, t: &Theme, s: f32, left: f32, spots: &[Spot], now: &Now) -> Result<()> {
@@ -725,6 +768,29 @@ impl Painting {
                             };
                             one(c, *mode == Mode::Dark)?;
                             if *mode == Mode::Auto { c.within([at[0] + (pw / 2.).round(), at[1], pw, ph], |c| one(c, true))? }
+                            c.text(&p.label, Font::Bold, NORMAL * s, [x, y + h - CAPTION * s, w, CAPTION * s], Align::Center, t.text)?;
+                        }
+                        Draw::Ambient(..) | Draw::Friend(_) => {
+                            let ra = t.radius.medium * s;
+                            if on { outline(c, a, ra, 2. * s, t.accent)? } else { outline(c, a, ra, if over { 2. } else { 1. } * s, if over { t.text2 } else { t.line })? }
+                            let size = pictured(p.area, s);
+                            let (pw, ph, round) = (size.0 as f32, size.1 as f32, (ra - FRAME * s * 0.6).max(0.));
+                            let at = [(x + FRAME * s).round(), (y + FRAME * s).round()];
+                            match how {
+                                Draw::Ambient(look, layout) => {
+                                    c.fill([at[0], at[1], pw, ph], round, [0., 0., 0., 1.])?;
+                                    if let Some(w) = now.walls.get(&(look.id, true, size)).filter(|w| !w.is_empty() && *layout != Layout::Night) { c.photo(w, size, at, round)? }
+                                    let [r, g, b] = look.dark.accent.map(|v| v as f32 / 255.);
+                                    ambient(c, [at[0], at[1], pw, ph], *layout, if t.contrast { t.accent } else { [r, g, b, 1.] })?
+                                }
+                                Draw::Friend(who) => {
+                                    c.fill([at[0], at[1], pw, ph], round, if t.contrast { t.solid } else { t.fill })?;
+                                    // Without the room for what it holds.
+                                    let k = ph / 226.;
+                                    c.at([at[0] + pw / 2. + (friend::PAGE[0] - 104.) * k, at[1] + (friend::PAGE[1] + 14.) * k], |c| friend::page(c, k, |c| friend::whole(c, *who, &friend::Paints::of(t), Mood::Watches, 0.8, if over { [0., -0.9] } else { [0.5, 0.3] }, "")))?
+                                }
+                                _ => {}
+                            }
                             c.text(&p.label, Font::Bold, NORMAL * s, [x, y + h - CAPTION * s, w, CAPTION * s], Align::Center, t.text)?;
                         }
                         Draw::Colour(rgb) => {
@@ -874,19 +940,20 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         look::taskbar_step(&g);
         for (theme, dark) in [("tide", false), ("tokyo-night", true), ("phosphor", true), ("blossom", false)] {
-            let set = Settings { theme: theme.into(), ..Settings::default() };
+            let mut set = Settings { theme: theme.into(), ..Settings::default() };
+            (set.ambient.enabled, set.companion.enabled) = (true, true);
             let t = Theme::new(&System { dark, accent: [0, 120, 212], transparency: true, animations: true, energy_saver: false, contrast: None, wall: None }, &set);
             let (known, store) = (Known::default(), Known { store: true, ..Known::default() });
             let facts = Facts { set: &set, startup: None, recording: false, known: &known };
             let about = Facts { known: &store, ..facts }.page(Page::About);
-            for (name, items, step, (w, h)) in [("About-store", about, None, (WIDE - SIDE, HIGH)), ("Appearance", facts.page(Page::Appearance), None, (WIDE - SIDE, HIGH)), ("setup-theme", facts.step(1), Some(1), SETUP), ("setup-look", facts.step(2), Some(2), SETUP)] {
+            for (name, items, step, (w, h)) in [("About-store", about, None, (WIDE - SIDE, HIGH)), ("Appearance", facts.page(Page::Appearance), None, (WIDE - SIDE, HIGH)), ("Ambient", facts.page(Page::Ambient), None, (WIDE - SIDE, HIGH)), ("Companion", facts.page(Page::Companion), None, (WIDE - SIDE, HIGH)), ("setup-theme", facts.step(1), Some(1), SETUP), ("setup-look", facts.step(2), Some(2), SETUP)] {
                 let (mut spots, mut texts) = (vec![], vec![]);
                 let page = lay_out(&g, s, w, h, &items, step.is_some(), step, (find(theme), dark), 0., &mut spots, &mut texts);
                 // Without scrolling, the buttons of setup would be out of sight.
                 if step.is_some() { assert!(page.tall <= h, "{name} is {} high", page.tall) }
                 let mut walls = Walls::new();
                 for p in &page.parts {
-                    let Paint::Spot(i, Draw::Look(l, _)) = p else { continue };
+                    let Paint::Spot(i, Draw::Look(l, _) | Draw::Ambient(l, _)) = p else { continue };
                     let size = pictured(spots[*i].area, s);
                     for dark in [false, true] { walls.insert((l.id, dark, size), platform::picture::of_theme(&l.wall, dark, size).unwrap()); }
                 }

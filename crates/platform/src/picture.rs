@@ -64,7 +64,11 @@ pub fn read(file: &[u8], size: (u32, u32)) -> Option<Vec<u8>> { decode(&unsafe {
 
 /// A theme's wallpaper in light or dark, `w` x `h`. Takes some tenths of a second at full size, and hardly any time as a small picture.
 pub fn of_theme(p: &Picture, dark: bool, size: (u32, u32)) -> Option<Vec<u8>> {
-    match p { Picture::Files { small, .. } => read(small[dark as usize], size), Picture::Drawn { kind, colours } => Some(scene::draw(*kind, colours[dark as usize], dark, size)) }
+    match p {
+        Picture::Files { small, whole } => read(if size.0 > 640 { whole } else { small }[dark as usize], size),
+        Picture::Drawn { kind, colours } => Some(scene::draw(*kind, colours[dark as usize], dark, size)),
+        Picture::Night(light) => Some(scene::night(*light, size)),
+    }
 }
 
 /// A JPEG file with these pixels, which are blue, green, red and one unused byte.

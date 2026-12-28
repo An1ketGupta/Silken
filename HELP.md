@@ -91,6 +91,8 @@ The notch comes out of the middle of the top edge when you play something, and g
 
 Home has a little of everything: what is playing, the focus timer, the month and your next tasks. The cup at the top keeps your PC and its screens on until you click it again, exit Silken or the battery is low.
 
+To move the notch, drag it to the left or right along the top edge. When it is open, take it where there is no button. It stays where you put it, and stops before the app name and the clock on the top bar. Near the middle it goes back exactly there. You can also right-click it and choose **At the left**, **In the middle** or **At the right**. Wherever this page says the middle of the top edge, use the place you chose.
+
 On the music page, click the cover or the title to go to what is playing. In a browser, the right tab opens, too. The cross hides the notch, so it isn’t in the way of a video. Rest the pointer at the middle of the top edge to bring it back. It also comes back when another app plays.
 
 Drop files on it to keep them at hand, and drag them out where you need them. New screenshots and downloads show up there by themselves. Your files stay where they are; the notch only remembers where, until you exit Silken. A right-click on a file has more, such as taking it off the list. **Select** lets you choose several, to copy, remove or pack them into a ZIP archive, which is put beside the first one.
@@ -109,6 +111,10 @@ When an app wants your attention, the notch shows its name for a few seconds. Cl
 
 **Usage** on that page shows how much of your plan's session and week is used. Claude Code tells this only to its status line, so you turn it on there. If you have a status line of your own, it stays, and the notch can't show Claude Code's numbers. Codex's show up after it has finished something.
 
+### A click on a session doesn't go to its window
+
+The click brings the window to the front, but can't choose a terminal or a chat inside it. Codex may run in the background, where only the title of a window tells which one it belongs to. If several windows are open and none names the project's folder, the click does nothing until you send something in that session again.
+
 ### Codex is connected, but the notch stays quiet
 
 Codex only runs hooks that you trust. Type `/hooks` in Codex, look at the new ones, which end with `--agent-hook codex | Write-Output`, and trust them. Sessions that were already open may have to be started again.
@@ -122,6 +128,26 @@ Turn off “Say when Claude Code waits” or “Say when Codex waits” in Setti
 Silken shows the ones that Windows saves in your Screenshots folder. In the Snipping Tool’s settings, turn on saving original screenshots automatically.
 
 In Settings, under Notch, you can let it float, open it only with a click, keep it out of shared screens and screenshots, or turn it off. The top bar then shows what is playing again.
+
+## Ambient mode
+
+Turn it on in Settings, under Ambient mode. When nobody has touched the PC for the time you choose, your screens show a clock on your theme's wallpaper, with what you want to see at a glance. Press any key or move the mouse, and you are back where you were. **Show it now** in Settings lets you look at it.
+
+It isn't a lock screen. Your PC locks when Windows is set to do so.
+
+### It never comes
+
+- Windows may turn the screen off first. Settings then says so. Choose a shorter time, turn on **Keep the screen on meanwhile**, or change the time in Windows.
+- It stays away while something keeps the screen on, such as a video or a call. “Keep the PC awake” in the notch counts too.
+- With **Only while plugged in**, it doesn't come on battery.
+
+## The companion
+
+Turn it on in Settings, under Companion, and choose who it is: Drop, Cat, Ghost or Robot. It has the colour of your theme and is as full as your battery. Drag it along the bottom of the screen, click it to hear something, or right-click it for its menu.
+
+### It doesn't type along
+
+It notices when the text cursor moves in the app you use, and never which keys you press. Some apps draw a text cursor of their own and don't tell Windows, so it can't notice there.
 
 ## Themes
 

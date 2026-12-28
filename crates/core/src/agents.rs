@@ -52,7 +52,7 @@ pub enum What { /** It waits for an answer. */ Ask(Ask), /** It did this, so it 
 
 /// All that our program passes on. Prompts, answers and the contents of files are left out of it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Said { #[serde(default)] pub agent: Agent, pub session: String, /** The name of its folder. */ pub project: String, /** The window it runs in, if known. */ pub window: isize, pub what: What }
+pub struct Said { #[serde(default)] pub agent: Agent, pub session: String, /** The name of its folder. */ pub project: String, /** The window it runs in, if known. */ pub window: isize, /** That is certain, and not only the most likely one. */ #[serde(default)] pub sure: bool, pub what: What }
 impl Said {
     pub fn pack(&self) -> Vec<u8> { serde_json::to_vec(self).unwrap_or_default() }
     pub fn unpack(b: &[u8]) -> Option<Self> { serde_json::from_slice(b).ok() }
@@ -78,7 +78,7 @@ pub fn read(agent: Agent, text: &str) -> Option<Said> {
     let session = of("session_id");
     if session.is_empty() { return None }
     let folder = of("cwd").trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or_default();
-    Some(Said { agent, session: session.into(), project: if folder.is_empty() { agent.name().into() } else { visible(folder).0 }, window: 0, what })
+    Some(Said { agent, session: session.into(), project: if folder.is_empty() { agent.name().into() } else { visible(folder).0 }, window: 0, sure: false, what })
 }
 
 /// A limit of a plan: how much of it is used, in percent, and when it starts afresh, in seconds since 1970.
@@ -103,8 +103,10 @@ pub fn line(text: &str) -> (Option<Said>, String) {
     let of = |k: &str| v["rate_limits"].get(k).and_then(|w| limit(w, "used_percentage", "resets_at"));
     let l = Limits { session: of("five_hour"), week: of("seven_day") };
     let shown = [v["model"]["display_name"].as_str().map(|m| visible(m).0.replace('\n', " ")), l.session.map(|s| format!("session {}%", s.used)), l.week.map(|w| format!("week {}%", w.used))];
-    (l.any().then(|| Said { agent: Agent::Claude, session: String::new(), project: String::new(), window: 0, what: What::Used(l) }), shown.into_iter().flatten().collect::<Vec<_>>().join(" · "))
+    (l.any().then(|| Said { agent: Agent::Claude, session: String::new(), project: String::new(), window: 0, sure: false, what: What::Used(l) }), shown.into_iter().flatten().collect::<Vec<_>>().join(" · "))
 }
+/// The folder that an agent works in, as it tells its hooks.
+pub fn folder(text: &str) -> Option<String> { serde_json::from_str::<Value>(text).ok()?.get("cwd")?.as_str().map(str::to_string) }
 /// Where Codex writes down its session, as it tells its hooks.
 pub fn transcript(text: &str) -> Option<String> { serde_json::from_str::<Value>(text).ok()?.get("transcript_path")?.as_str().map(str::to_string) }
 /// The limits that Codex noted last, near the end of such a file. Nothing else in it is looked at. The format isn't
@@ -250,10 +252,16 @@ impl Agents {
     /// Those that are at work or wait.
     pub fn busy(&self) -> usize { self.sessions.iter().filter(|s| s.state != State::Done).count() }
 
+    /// The window that a session runs in, or 0.
+    pub fn window_of(&self, session: &str) -> isize { self.sessions.iter().find(|x| x.id == session).map_or(0, |x| x.window) }
+
     /// `id` is the connection, on which an answer goes back. Returns the project whose long turn is done.
     pub fn hear(&mut self, id: u64, s: Said, now: i64) -> Option<String> {
         if let What::Used(l) = s.what { self.limits[s.agent as usize] = l; return None }
-        let alert = |waited, what: &str| Alert { agent: s.agent, project: s.project.clone(), waited, what: what.into(), at: now, window: s.window };
+        // What is only likely never takes the place of what is known already.
+        let known = self.window_of(&s.session);
+        let window = if s.window != 0 && (s.sure || known == 0) { s.window } else { known };
+        let alert = |waited, what: &str| Alert { agent: s.agent, project: s.project.clone(), waited, what: what.into(), at: now, window };
         match &s.what {
             What::Ask(a) => self.alerts.insert(0, alert(true, &a.title)),
             // It says so again after a while, and right after it has asked.
@@ -274,7 +282,6 @@ impl Agents {
             return None;
         }
         let was = at.map(|i| self.sessions.remove(i));
-        let window = if s.window != 0 { s.window } else { was.as_ref().map_or(0, |w| w.window) };
         let state = match s.what {
             What::Did(_) | What::Used(_) => return None,
             What::Ended => { self.waiting.retain(|w| w.session != s.session); return None }
@@ -455,7 +462,7 @@ mod tests {
     fn asked(tool: &str, input: Value) -> Ask {
         match read(Agent::Claude, &json!({ "session_id": "s", "cwd": r"C:\work\garden", "hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": input }).to_string()).unwrap().what { What::Ask(a) => a, _ => panic!() }
     }
-    fn said(session: &str, what: What) -> Said { Said { agent: Agent::Claude, session: session.into(), project: "garden".into(), window: 0, what } }
+    fn said(session: &str, what: What) -> Said { Said { agent: Agent::Claude, session: session.into(), project: "garden".into(), window: 0, sure: false, what } }
 
     #[test]
     fn reads_what_hooks_say() {
@@ -529,6 +536,20 @@ mod tests {
         assert!(a.waiting().is_empty() && a.sessions()[0].state == State::Works);
         a.tidy(|w| w != 7);
         assert!(a.sessions().is_empty());
+    }
+    #[test]
+    fn keeps_the_window_it_is_sure_of() {
+        let mut a = Agents::default();
+        let mut hear = |window, sure, what| { a.hear(1, Said { window, sure, ..said("x", what) }, 0); (a.window_of("x"), a.sessions()[0].window) };
+        assert_eq!(hear(5, false, What::Began), (5, 5), "better than none");
+        assert_eq!(hear(7, true, What::Began), (7, 7));
+        assert_eq!(hear(5, false, What::Ask(asked("Bash", json!({ "command": "ls" })))), (7, 7), "only likely");
+        assert_eq!(hear(0, false, What::Done), (7, 7));
+        assert_eq!(hear(9, true, What::Began), (9, 9), "the user went on with it elsewhere");
+        assert_eq!((a.alerts()[0].window, a.window_of("y")), (7, 0));
+        // One from an older version of our program doesn't say.
+        assert!(Said::unpack(br#"{"session":"x","project":"p","window":3,"what":"Began"}"#).is_some_and(|s| !s.sure && s.window == 3));
+        assert_eq!(folder(r#"{"cwd":"C:\\work\\garden"}"#).as_deref(), Some(r"C:\work\garden"));
     }
     #[test]
     fn passes_on_no_contents() {

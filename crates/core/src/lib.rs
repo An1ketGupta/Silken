@@ -1,6 +1,7 @@
 //! Pure logic for the shell. No Windows calls, so everything here is unit-tested.
 #![forbid(unsafe_code)]
 pub mod agents;
+pub mod ambient;
 pub mod apps;
 pub mod attention;
 pub mod calc;
@@ -8,6 +9,7 @@ pub mod calendar;
 pub mod clips;
 pub mod code;
 pub mod commands;
+pub mod companion;
 pub mod crash;
 pub mod edit;
 pub mod fullscreen;
@@ -20,6 +22,7 @@ pub mod options;
 pub mod shelf;
 pub mod overview;
 pub mod pages;
+pub mod path;
 pub mod panel;
 pub mod peek;
 pub mod pixels;
@@ -38,5 +41,6 @@ pub mod task;
 pub mod timer;
 pub mod track;
 pub mod wallpaper;
+pub mod whose;
 pub mod winkey;
 pub mod zip;

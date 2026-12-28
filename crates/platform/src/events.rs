@@ -30,6 +30,12 @@ pub enum Event {
     Key { win: WinId, key: Key, with: With },
     /// Alt was let go while one of our panels had the keyboard.
     AltUp { win: WinId },
+    /// Any key at all was pressed in a window that is `Keys::Waking`.
+    Woken { win: WinId },
+    /// Where the pointer is on the screen. Only sent while someone holds [`crate::idle::Follow`].
+    Pointer(i32, i32),
+    /// Something is typed in the app in front. Only sent while someone holds [`crate::idle::Typing`].
+    Typing,
     /// Text from the keyboard or an input method, in a window that is `Keys::Typing`.
     Typed { win: WinId, text: String },
     /// A combination pressed in a window that is `Keys::Recording`. None if it can't be a shortcut.

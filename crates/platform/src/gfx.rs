@@ -16,7 +16,7 @@ pub type Rgba = [f32; 4];
 fn color(c: Rgba) -> D2D1_COLOR_F { D2D1_COLOR_F { r: c[0], g: c[1], b: c[2], a: c[3] } }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Font { Text, Bold, /** Large text: titles and big numbers. */ Title, Icon, /** Every letter equally wide. */ Code }
+pub enum Font { Text, Bold, /** Large text: titles and big numbers. */ Title, /** A very large clock. */ Thin, Icon, /** Every letter equally wide. */ Code }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align { Left, Center, Right }
 
@@ -113,8 +113,8 @@ impl Gfx {
     fn format(&self, font: Font, px: f32) -> Result<IDWriteTextFormat> {
         let key = (font, (px * 4.) as u32);
         if let Some(f) = self.formats.borrow().get(&key) { return Ok(f.clone()) }
-        let family = match font { Font::Icon => w!("Segoe Fluent Icons"), Font::Title => w!("Segoe UI Variable Display"), Font::Code => w!("Consolas"), _ => w!("Segoe UI Variable Text") };
-        let weight = if matches!(font, Font::Bold | Font::Title) { DWRITE_FONT_WEIGHT_SEMI_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL };
+        let family = match font { Font::Icon => w!("Segoe Fluent Icons"), Font::Title | Font::Thin => w!("Segoe UI Variable Display"), Font::Code => w!("Consolas"), _ => w!("Segoe UI Variable Text") };
+        let weight = match font { Font::Bold | Font::Title => DWRITE_FONT_WEIGHT_SEMI_BOLD, Font::Thin => DWRITE_FONT_WEIGHT_LIGHT, _ => DWRITE_FONT_WEIGHT_NORMAL };
         unsafe {
             let f = self.write.CreateTextFormat(family, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, w!("en-us"))?;
             f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
@@ -212,6 +212,9 @@ impl Gfx {
     }
 }
 
+/// The outline of a drawing.
+pub struct Path(ID2D1PathGeometry);
+
 pub struct Canvas<'a> { dc: ID2D1DeviceContext, gfx: &'a Gfx }
 
 impl Canvas<'_> {
@@ -223,6 +226,75 @@ impl Canvas<'_> {
             self.dc.SetTransform(&(Matrix3x2::translation(x, y) * old));
             let done = f(self);
             self.dc.SetTransform(&old);
+            done
+        }
+    }
+    /// Draws something else turned by so many degrees around a point, and `k` times as large.
+    pub fn turned(&self, degrees: f32, k: f32, [x, y]: [f32; 2], f: impl FnOnce(&Self) -> Result<()>) -> Result<()> {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let (sin, cos) = (sin * k, cos * k);
+        unsafe {
+            let mut old = Matrix3x2::default();
+            self.dc.GetTransform(&mut old);
+            self.dc.SetTransform(&(Matrix3x2 { M11: cos, M12: sin, M21: -sin, M22: cos, M31: x - x * cos + y * sin, M32: y - x * sin - y * cos } * old));
+            let done = f(self);
+            self.dc.SetTransform(&old);
+            done
+        }
+    }
+    /// An outline, written as [`shell_core::path::read`] understands it.
+    pub fn path(&self, s: &str) -> Result<Path> {
+        use shell_core::path::Step;
+        let v = |p: [f32; 2]| Vector2 { X: p[0], Y: p[1] };
+        unsafe {
+            let path = self.dc.GetFactory()?.CreatePathGeometry()?;
+            let sink = path.Open()?;
+            let mut open = false;
+            for step in shell_core::path::read(s) {
+                match step {
+                    Step::Move(p) => { if open { sink.EndFigure(D2D1_FIGURE_END_OPEN) } sink.BeginFigure(v(p), D2D1_FIGURE_BEGIN_FILLED); open = true }
+                    Step::Close => if std::mem::take(&mut open) { sink.EndFigure(D2D1_FIGURE_END_CLOSED) },
+                    Step::Line(p) if open => sink.AddLine(v(p)),
+                    Step::Curve([a, b, c]) if open => sink.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v(a), point2: v(b), point3: v(c) }),
+                    _ => {}
+                }
+            }
+            if open { sink.EndFigure(D2D1_FIGURE_END_OPEN) }
+            sink.Close()?;
+            Ok(Path(path))
+        }
+    }
+    pub fn fill_path(&self, p: &Path, c: Rgba) -> Result<()> { unsafe { self.dc.FillGeometry(&p.0, &self.brush(c)?, None) } Ok(()) }
+    /// Filled from the first colour at the height `from` to the last at `to`.
+    pub fn fade_path(&self, p: &Path, (from, to): (f32, f32), colours: &[Rgba]) -> Result<()> {
+        let last = (colours.len().max(2) - 1) as f32;
+        let stops: Vec<_> = colours.iter().enumerate().map(|(i, c)| D2D1_GRADIENT_STOP { position: i as f32 / last, color: color(*c) }).collect();
+        unsafe {
+            let target: ID2D1RenderTarget = self.dc.cast()?;
+            let stops = target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+            let b = target.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: 0., Y: from }, endPoint: Vector2 { X: 0., Y: to } }, None, &stops)?;
+            self.dc.FillGeometry(&p.0, &b, None);
+        }
+        Ok(())
+    }
+    /// A line along it, with round ends and corners.
+    pub fn stroke_path(&self, p: &Path, width: f32, c: Rgba) -> Result<()> {
+        unsafe {
+            let round = self.dc.GetFactory()?.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, ..Default::default() }, None)?;
+            self.dc.DrawGeometry(&p.0, &self.brush(c)?, width, &round);
+        }
+        Ok(())
+    }
+    /// Draws only inside an outline.
+    pub fn inside(&self, p: &Path, f: impl FnOnce(&Self) -> Result<()>) -> Result<()> {
+        unsafe {
+            let all = D2D_RECT_F { left: -1e6, top: -1e6, right: 1e6, bottom: 1e6 };
+            let mut layer = D2D1_LAYER_PARAMETERS { contentBounds: all, geometricMask: std::mem::ManuallyDrop::new(Some(p.0.cast()?)), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: Matrix3x2::identity(), opacity: 1., ..Default::default() };
+            self.dc.cast::<ID2D1RenderTarget>()?.PushLayer(&layer, None);
+            // It isn't let go by itself.
+            std::mem::ManuallyDrop::drop(&mut layer.geometricMask);
+            let done = f(self);
+            self.dc.PopLayer();
             done
         }
     }

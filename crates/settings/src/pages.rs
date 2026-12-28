@@ -1,15 +1,17 @@
 //! What each page says, and what its controls do. Nothing here draws.
 use platform::startup::Startup;
 use shell_core::agents::{Agent, Link, Links};
+use shell_core::ambient as rules;
 use shell_core::product::{self, NAME};
-use shell_core::settings::{Edge, Engine, Hide, Mode, Settings, WALL_ACCENT, WINDOWS_ACCENT};
+use shell_core::settings::{Ambient, Edge, Engine, Friend, Hide, Layout, Mode, Settings, WALL_ACCENT, WINDOWS_ACCENT};
+use ui::friend::FRIENDS;
 use ui::themes::{LOOKS, find};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Page { General, Dock, Bar, Notch, Launcher, Appearance, Privacy, About }
-pub const PAGES: [(Page, &str, &str); 8] = [
+pub enum Page { General, Dock, Bar, Notch, Launcher, Ambient, Companion, Appearance, Privacy, About }
+pub const PAGES: [(Page, &str, &str); 10] = [
     (Page::General, "General", "\u{E713}"), (Page::Dock, "Dock", "\u{E75B}"), (Page::Bar, "Top bar", "\u{E737}"), (Page::Notch, "Notch", "\u{E90E}"),
-    (Page::Launcher, "Launcher", "\u{E721}"), (Page::Appearance, "Appearance", "\u{E790}"),
+    (Page::Launcher, "Launcher", "\u{E721}"), (Page::Ambient, "Ambient mode", "\u{E7F4}"), (Page::Companion, "Companion", "\u{E76E}"), (Page::Appearance, "Appearance", "\u{E790}"),
     (Page::Privacy, "Privacy", "\u{E72E}"), (Page::About, "About", "\u{E946}"),
 ];
 
@@ -20,8 +22,19 @@ pub const STEPS: usize = 7;
 pub enum Act {
     Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchAgents, NotchCodex, NotchLimits, NotchSound, NotchShots, NotchDownloads, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, BackgroundButton, Wallpaper, AllMonitors, BarHides, Playing, /** By its `id`. */ Theme(&'static str), Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
     Files, Everywhere, Engine(Engine), Record, Forget, Startup, StartupApps, TaskbarPage, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
+    Ambient, AmbientAfter(u32), AmbientLayout(Layout), AmbientNight, AmbientPlugged, AmbientAwake, /** One of [`WIDGETS`]. */ Widget(usize), /** Shows the ambient screen. */ AmbientNow, /** The page in Windows that says when screens turn off. */ ScreenTimes,
+    Companion, Who(Friend), Speaks, Stand(Option<f32>),
     CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens the source code. */ Source, /** Opens a form on GitHub. */ Form(&'static str), /** Opens a page about the app. */ Read(&'static str), /** Opens the page with new versions. */ Releases, /** Puts everything back before Windows removes us. */ Uninstall,
 }
+
+/// What the ambient screen can show, besides the time.
+pub const WIDGETS: [(&str, &str); 6] = [
+    ("Battery", "How full it is and how long that lasts. The Board shows headphones and mice too"), ("Music", "What's playing"), ("Tasks", "The next ones on your list in the notch"),
+    ("Calendar", "The month, on the Board"), ("Timer", "The focus timer or the stopwatch, while one runs"), ("Agents", "Whether Claude Code or Codex works, or waits for you. Turn them on under Notch"),
+];
+fn widget(a: &mut Ambient, n: usize) -> &mut bool { match n { 0 => &mut a.battery, 1 => &mut a.music, 2 => &mut a.tasks, 3 => &mut a.calendar, 4 => &mut a.timer, _ => &mut a.agents } }
+/// Where the companion can be put without a mouse.
+const PLACES: [(&str, Option<f32>); 4] = [("Left", Some(0.08)), ("Middle", Some(0.5)), ("Near the dock", None), ("Right", Some(0.92))];
 
 pub enum Item {
     Title(&'static str),
@@ -29,7 +42,7 @@ pub enum Item {
     /// Something the user needs to notice.
     Warning(String),
     Switch { label: &'static str, help: String, on: bool, disabled: bool, act: Act },
-    /// Themes, or one of them in light, in dark and as Windows does, as small pictures.
+    /// Small pictures: themes, one of them in light, in dark and as Windows does, layouts, or companions.
     Looks { label: &'static str, options: Vec<(&'static str, Act)>, chosen: usize, columns: usize },
     Choice { label: &'static str, options: Vec<(&'static str, Act)>, chosen: usize },
     /// Like a choice, but shown as colours. Those without a colour of their own are shown as words.
@@ -63,6 +76,8 @@ pub struct Known {
     pub above_tab: Option<char>,
     /// This copy is from the Microsoft Store, which updates it. It has no uninstaller of its own.
     pub store: bool,
+    /// Windows turns the screens off after so many seconds.
+    pub screens_off: Option<u32>, pub on_battery: bool,
     /// The app kept crashing, so nothing but Settings is running.
     pub safe: bool,
     /// What was noted at the last crash, if the user wants reports.
@@ -90,6 +105,8 @@ impl Facts<'_> {
             switch("Window overview", &format!("All open windows at once. Press Ctrl+Alt+W{}", self.known.above_tab.map_or(String::new(), |k| format!(", or hold Alt and press {k}, the key above Tab"))), self.set.overview.enabled, Act::Overview),
         ]
     }
+    fn ambient(&self) -> Item { switch("Ambient mode", "While nobody uses the PC: a clock, your wallpaper and what you want to see at a glance", self.set.ambient.enabled, Act::Ambient) }
+    fn companion(&self) -> Item { switch("Companion", "A small friend at the bottom of the screen that reacts to what you do", self.set.companion.enabled, Act::Companion) }
     fn theme(&self, columns: usize) -> Item {
         let now = find(&self.set.theme).id;
         Item::Looks { label: "Theme", chosen: LOOKS.iter().position(|l| l.id == now).unwrap_or(0), options: LOOKS.iter().map(|l| (l.name, Act::Theme(l.id))).collect(), columns }
@@ -133,6 +150,7 @@ impl Facts<'_> {
                     v.push(Item::Buttons(vec![("Start normally", Act::Normal)]));
                 }
                 v.extend(self.pieces());
+                v.extend([self.ambient(), self.companion()]);
                 let blocked = self.known.aside && !s.hide_taskbar;
                 let help = if self.known.aside { ASIDE } else if s.dock.enabled && s.dock.background { "The menu of the arrow in the dock brings it up. Exiting puts it back the way it was" } else { "\"Show Windows taskbar\", in the menu of the Start button or of the top bar, brings it up. Exiting puts it back the way it was" };
                 v.push(Item::Switch { label: "Hide the Windows taskbar", help: help.into(), on: s.hide_taskbar, disabled: blocked, act: Act::Taskbar(!s.hide_taskbar) });
@@ -211,6 +229,42 @@ impl Facts<'_> {
                 v.push(choice("Search the web with", s.launcher.engine, vec![("Google", Engine::Google, Act::Engine(Engine::Google)), ("Bing", Engine::Bing, Act::Engine(Engine::Bing)), ("DuckDuckGo", Engine::DuckDuckGo, Act::Engine(Engine::DuckDuckGo))]));
                 v.push(Item::Text("Nothing you type is sent anywhere until you choose a web search. The launcher remembers what you open, only on this PC, to list it and to put favourites first.".into()));
                 v.push(Item::Buttons(vec![("Clear what it remembers", Act::Forget)]));
+            }
+            Page::Ambient => {
+                let a = &s.ambient;
+                v.push(Item::Title("Ambient mode"));
+                v.push(switch("Show when the PC is idle", "Any key or the mouse brings your desktop back. Never over a video, a call or a full-screen app", a.enabled, Act::Ambient));
+                if a.enabled {
+                    let layouts = [("Scene", Layout::Scene), ("Board", Layout::Board), ("Night", Layout::Night)];
+                    v.push(Item::Looks { label: "Layout", chosen: layouts.iter().position(|l| l.1 == a.layout).unwrap_or(0), options: layouts.map(|l| (l.0, Act::AmbientLayout(l.1))).to_vec(), columns: 3 });
+                    v.push(choice("After", a.after, [("1 min", 1), ("3 min", 3), ("5 min", 5), ("10 min", 10), ("30 min", 30)].map(|(t, n)| (t, n, Act::AmbientAfter(n))).to_vec()));
+                    if rules::too_late(a, self.known.screens_off) && !(a.awake && !self.known.on_battery) {
+                        let n = self.known.screens_off.unwrap_or(0) as f32 / 60.;
+                        v.push(Item::Warning(format!("At the moment Windows turns the screen off after {n} minute{}, so you would never see this. Choose a shorter time here, or a longer one in Windows.", if n == 1. { "" } else { "s" })));
+                        v.push(Item::Buttons(vec![("Screen times in Windows", Act::ScreenTimes)]));
+                    }
+                    v.push(switch("Keep the screen on meanwhile", "While the PC is plugged in. Otherwise Windows turns it off as always", a.awake, Act::AmbientAwake));
+                    v.push(switch("Night look late in the evening", "From 22:00 to 7:00, nearly black", a.night, Act::AmbientNight));
+                    v.push(switch("Only while plugged in", "On battery the PC then goes dark as always", a.plugged, Act::AmbientPlugged));
+                    let on = a.clone();
+                    v.extend(WIDGETS.iter().enumerate().map(|(i, (name, help))| switch(name, help, *widget(&mut on.clone(), i), Act::Widget(i))));
+                    v.push(Item::Text("The wallpaper and the colours are those of your theme. It isn't a lock screen: Windows locks the PC as you have set it up there, and until then anyone at the keyboard can go on where you were.".into()));
+                    v.push(Item::Buttons(vec![("Show it now", Act::AmbientNow)]));
+                }
+            }
+            Page::Companion => {
+                let c = &s.companion;
+                v.push(Item::Title("Companion"));
+                v.push(self.companion());
+                if c.enabled {
+                    v.push(Item::Looks { label: "Who it is", chosen: FRIENDS.iter().position(|f| f.0 == c.who).unwrap_or(0), options: FRIENDS.iter().map(|f| (f.1, Act::Who(f.0))).collect(), columns: 4 });
+                    // Wherever it was dragged to, none of these is chosen then.
+                    let label = if c.at.is_none_or(|a| PLACES.iter().any(|p| p.1 == Some(a))) { "Place" } else { "Place (now where you put it)" };
+                    v.push(choice(label, c.at, PLACES.iter().map(|p| (p.0, p.1, Act::Stand(p.1))).collect()));
+                    v.push(switch("Let it speak", "When Claude Code or Codex waits, when a task or the focus timer is done, and when you click it", c.speaks, Act::Speaks));
+                    v.push(Item::Text("Its colour is your theme's, and it is as full as your battery. It looks at the pointer, types when you type, listens when music plays, and sleeps when you are away. You can drag it along the bottom of the screen.".into()));
+                    v.push(Item::Text("It notices that something is typed, never what. Some apps don't tell, so it won't type along there.".into()));
+                }
             }
             Page::Appearance => {
                 v.push(Item::Title("Appearance"));
@@ -314,6 +368,17 @@ pub fn apply(s: &mut Settings, a: Act) -> bool {
         Act::Mode(m) => s.mode = m,
         Act::Accent(c) => s.accent = c.map(Into::into),
         Act::Taskbar(on) => s.hide_taskbar = on,
+        Act::Ambient => s.ambient.enabled ^= true,
+        Act::AmbientAfter(n) => s.ambient.after = n,
+        Act::AmbientLayout(l) => s.ambient.layout = l,
+        Act::AmbientNight => s.ambient.night ^= true,
+        Act::AmbientPlugged => s.ambient.plugged ^= true,
+        Act::AmbientAwake => s.ambient.awake ^= true,
+        Act::Widget(n) => *widget(&mut s.ambient, n) ^= true,
+        Act::Companion => s.companion.enabled ^= true,
+        Act::Who(w) => s.companion.who = w,
+        Act::Speaks => s.companion.speaks ^= true,
+        Act::Stand(at) => s.companion.at = at,
         Act::CrashReports => s.crash_reports ^= true,
         Act::Files => s.launcher.files ^= true,
         Act::Everywhere => s.launcher.everywhere ^= true,
@@ -342,9 +407,10 @@ mod tests {
         // A choice that is already made changes nothing, so start from other values.
         (base.dock.edge, base.mode, base.launcher.engine) = (Edge::Left, Mode::Light, Engine::Bing);
         base.theme = "nord".into();
+        (base.ambient.enabled, base.companion.enabled) = (true, true);
         let known = Known::default();
         let f = Facts { set: &base, startup: Some(Startup::Off), recording: false, known: &known };
-        let chosen = [Act::Edge(Edge::Left), Act::Theme("nord"), Act::Mode(Mode::Light), Act::Engine(Engine::Bing), Act::Taskbar(false), Act::Hide(Hide::Never), Act::NotchShape(false)];
+        let chosen = [Act::Edge(Edge::Left), Act::Theme("nord"), Act::Mode(Mode::Light), Act::Engine(Engine::Bing), Act::Taskbar(false), Act::Hide(Hide::Never), Act::NotchShape(false), Act::AmbientAfter(3), Act::AmbientLayout(Layout::Scene), Act::Who(Friend::Drop), Act::Stand(None)];
         for v in PAGES.iter().map(|p| f.page(p.0)).chain((0..STEPS).map(|n| f.step(n))) {
             assert!(matches!(v[0], Item::Title(_)));
             for a in acts(&v) {
@@ -402,6 +468,15 @@ mod tests {
     fn only_a_copy_from_the_store_brings_a_way_to_uninstall_it() {
         let offers = |store| { let known = Known { store, ..Known::default() }; let a = acts(&Facts { set: &Settings::default(), startup: None, recording: false, known: &known }.page(Page::About)); (a.contains(&Act::Uninstall), a.contains(&Act::Releases)) };
         assert_eq!([offers(true), offers(false)], [(true, false), (false, true)]);
+    }
+    #[test]
+    fn says_when_windows_turns_the_screen_off_first() {
+        let mut s = Settings::default();
+        s.ambient.enabled = true;
+        let warns = |s: &Settings, screens_off, on_battery| { let known = Known { screens_off, on_battery, ..Known::default() }; Facts { set: s, startup: None, recording: false, known: &known }.page(Page::Ambient).iter().any(|i| matches!(i, Item::Warning(_))) };
+        assert_eq!([warns(&s, None, false), warns(&s, Some(180), false), warns(&s, Some(600), true)], [false, true, false]);
+        s.ambient.awake = true;
+        assert_eq!([warns(&s, Some(180), false), warns(&s, Some(180), true)], [false, true]);
     }
     #[test]
     fn an_unknown_theme_counts_as_the_first() {

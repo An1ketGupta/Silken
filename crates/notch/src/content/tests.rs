@@ -154,7 +154,7 @@ pub fn hook(event: &str, session: &str, folder: &str, tool: &str, input: &str) -
     let s = shell_core::agents::read(Agent::Claude, &format!(r#"{{"session_id":"{session}","cwd":"C:/work/{folder}","hook_event_name":"{event}","tool_name":"{tool}","tool_input":{input}}}"#)).unwrap();
     Said { window: 1, ..s }
 }
-pub fn used(agent: Agent, session: u8, week: u8) -> Said { let of = |used, until| Some(Limit { used, until }); Said { agent, session: String::new(), project: String::new(), window: 0, what: What::Used(Limits { session: of(session, 9_000), week: of(week, 400_000) }) } }
+pub fn used(agent: Agent, session: u8, week: u8) -> Said { let of = |used, until| Some(Limit { used, until }); Said { agent, session: String::new(), project: String::new(), window: 0, sure: false, what: What::Used(Limits { session: of(session, 9_000), week: of(week, 400_000) }) } }
 /// Part of a test that has graphics.
 pub fn only_what_shows_whole_can_be_allowed(g: &Gfx) {
     let ask = |tool: &str, input: &str| { let mut a = Agents::default(); a.hear(1, hook("PermissionRequest", "a", "garden", tool, input), 0); a };

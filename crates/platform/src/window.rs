@@ -128,6 +128,9 @@ extern "system" fn control(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         WM_CLIPBOARDUPDATE => crate::clipboard::changed(),
         NOTICE => crate::notice::heard(h, l.0 as u32),
         WM_TIMER if w.0 == TIMER_WIN => follow_win(h),
+        WM_TIMER if crate::idle::ticked(w.0) => {}
+        // Windows tidies up after it.
+        WM_INPUT => { crate::idle::stirred(); return unsafe { DefWindowProcW(h, m, w, l) } }
         WM_TIMER => { unsafe { let _ = KillTimer(Some(h), w.0); } post(Event::Timer(w.0)) }
         // Without the high bit it is a new title or the dark half of a blink.
         _ if m == SHELL.load(Ordering::Relaxed) => if w.0 as u32 == HSHELL_REDRAW | HSHELL_HIGHBIT { post(Event::Attention(crate::apps::main_window(l.0))) },
@@ -160,6 +163,10 @@ extern "system" fn surface(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             WM_MOUSEACTIVATE if keys(h) == Keys::Passing || GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0 != 0 => return LRESULT(MA_NOACTIVATE as _),
             WM_ACTIVATE if keys(h) == Keys::Passing => if w.0 as u32 & 0xFFFF != WA_INACTIVE { post(Event::NobodyLeft) },
             WM_KEYDOWN | WM_SYSKEYDOWN | WM_KEYUP | WM_SYSKEYUP if keys(h) == Keys::Passing => return DefWindowProcW(h, m, w, l),
+            // A key that is still held from before doesn't count.
+            WM_KEYDOWN | WM_SYSKEYDOWN if keys(h) == Keys::Waking => if l.0 & 1 << 30 == 0 { post(Event::Woken { win }) },
+            WM_CHAR | WM_SYSCHAR | WM_KEYUP | WM_SYSKEYUP if keys(h) == Keys::Waking => {}
+            WM_SETCURSOR if keys(h) == Keys::Waking => { SetCursor(None); return LRESULT(1) }
             WM_ACTIVATE if w.0 as u32 & 0xFFFF == WA_INACTIVE => post(Event::Deactivated { win }),
             WM_KEYDOWN | WM_SYSKEYDOWN if keys(h) == Keys::Recording => {
                 let k = VIRTUAL_KEY(w.0 as u16);
@@ -243,8 +250,8 @@ pub enum Kind {
 
 /// What a window does with the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Keys { Moving = 0, Typing = 1, Recording = 2, /** Wants none, and says so when it gets the keyboard. */ Passing = 3 }
-fn keys(h: HWND) -> Keys { match unsafe { GetWindowLongPtrW(h, GWLP_USERDATA) } { 1 => Keys::Typing, 2 => Keys::Recording, 3 => Keys::Passing, _ => Keys::Moving } }
+pub enum Keys { Moving = 0, Typing = 1, Recording = 2, /** Wants none, and says so when it gets the keyboard. */ Passing = 3, /** Any key will do, and the pointer isn't shown. */ Waking = 4 }
+fn keys(h: HWND) -> Keys { match unsafe { GetWindowLongPtrW(h, GWLP_USERDATA) } { 1 => Keys::Typing, 2 => Keys::Recording, 3 => Keys::Passing, 4 => Keys::Waking, _ => Keys::Moving } }
 /// Whether Alt is down at this moment, whoever has the keyboard.
 pub fn alt_down() -> bool { unsafe { GetAsyncKeyState(VK_MENU.0 as i32) < 0 } }
 /// The key above Tab in the user's keyboard layout, and the character on it. None if it has a special meaning, as in Japanese.

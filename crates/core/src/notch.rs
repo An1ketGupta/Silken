@@ -90,9 +90,19 @@ pub fn power(was: (u8, bool), now: (u8, bool)) -> Option<News> {
     LOW.iter().any(|l| from > *l && now.0 <= *l).then_some(News::Low(now.0))
 }
 
-/// The most room for the closed notch between what is left and right of it on the bar, with `gap` on both sides.
-/// It stays in the middle of the screen, so the nearer neighbour decides.
-pub fn room(wide: f32, left_end: f32, right_start: f32, gap: f32) -> f32 { (2. * ((wide / 2. - left_end).min(right_start - wide / 2.) - gap)).max(0.) }
+/// The most room for the closed notch on an edge that is `wide` long, where the bar leaves it what is between `from` and `to`.
+/// In the middle of the screen it stays exactly there, so the nearer neighbour decides. Anywhere else (`at`) it can make way.
+pub fn room(at: Option<f32>, wide: f32, [from, to]: [f32; 2]) -> f32 { match at { None => 2. * (wide / 2. - from).min(to - wide / 2.), Some(_) => to - from }.max(0.) }
+
+/// Where the middle of the notch goes, which reaches `half` to both sides. `at` is where the user put it, as a part of the
+/// edge. It never goes further than its room.
+pub fn place(at: Option<f32>, wide: f32, [from, to]: [f32; 2], half: f32) -> f32 {
+    let Some(at) = at else { return wide / 2. };
+    let (least, most) = (from + half, to - half);
+    if least > most { (from + to) / 2. } else { (at * wide).clamp(least, most) }
+}
+/// What to remember when the user moves its middle to `x`. As `near` as this to the middle of the screen counts as there.
+pub fn put(x: f32, wide: f32, near: f32) -> Option<f32> { ((x - wide / 2.).abs() > near && wide > 0.).then(|| (x / wide).clamp(0., 1.)) }
 
 #[cfg(test)]
 mod tests {
@@ -197,9 +207,25 @@ mod tests {
         for (all, first) in [("ada lovelace", "Ada"), ("Lovelace, Ada", "Ada"), ("Ada", "Ada"), ("Ada,", "Ada"), ("élise", "Élise"), ("王小明", "王小明"), ("  ", ""), ("", ""), (",", "")] { assert_eq!(first_name(all), first, "{all}") }
     }
     #[test]
-    fn the_nearer_neighbour_limits_the_width() {
-        assert_eq!(room(1000., 200., 900., 10.), 580.);
-        assert_eq!(room(1000., 100., 650., 10.), 280.);
-        assert_eq!(room(1000., 600., 900., 10.), 0.);
+    fn the_nearer_neighbour_limits_the_width_in_the_middle() {
+        assert_eq!(room(None, 1000., [210., 890.]), 580.);
+        assert_eq!(room(None, 1000., [110., 640.]), 280.);
+        assert_eq!(room(None, 1000., [610., 890.]), 0.);
+        assert_eq!([0., 0.5, 1.].map(|at| room(Some(at), 1000., [110., 640.])), [530.; 3], "elsewhere it makes way");
+    }
+    #[test]
+    fn it_can_be_moved_as_far_as_the_bar_leaves_room() {
+        let free = [200., 700.];
+        assert_eq!(place(None, 1000., free, 50.), 500.);
+        assert_eq!([0., 0.3, 0.6, 1.].map(|at| place(Some(at), 1000., free, 50.)), [250., 300., 600., 650.]);
+        assert_eq!(place(Some(0.), 1000., free, 300.), 450., "wider than its room");
+        // Without a bar, or open, it has the whole edge.
+        assert_eq!([0., 1.].map(|at| place(Some(at), 1000., [0., 1000.], 300.)), [300., 700.]);
+    }
+    #[test]
+    fn near_the_middle_it_goes_back_there() {
+        assert_eq!([488., 500., 512.].map(|x| put(x, 1000., 12.)), [None; 3]);
+        assert_eq!([-40., 250., 513., 1200.].map(|x| put(x, 1000., 12.)), [Some(0.), Some(0.25), Some(0.513), Some(1.)]);
+        assert_eq!(put(5., 0., 12.), None);
     }
 }

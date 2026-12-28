@@ -59,6 +59,12 @@ try {
   # Passing over it takes less time than opening does.
   [Desk]::Glide($mid - 300, 4, $mid + 300, 4, 6); $script:at = @(($mid + 300), 4); Start-Sleep -Milliseconds 400
   Check 'passing over it opens nothing' (-not (Is-Open)); Go @low
+  # Taken at once, before it opens under the pointer.
+  [Desk]::Glide($at[0], $at[1], $mid, 12, 12); [Desk]::Button($true); try { [Desk]::Glide($mid, 12, $mid - 200, 12, 12) } finally { [Desk]::Button($false) }; $script:at = @(($mid - 200), 12)
+  Start-Sleep -Milliseconds 500; Check 'it can be dragged along the edge, and stays closed' (($c = Find 'Playing Silent Test*') -and [Math]::Abs($c.X - $mid + 200) -le 3) "$($c.X) instead of $($mid - 200)"; Shot 'moved'
+  Check 'and its place is kept' (Wait-For { (Get-Content "$data\settings.toml" -Raw) -match '(?m)^at = 0\.[34]' } 1500)
+  [Desk]::Click($true); $c = $null; [void](Wait-For { $script:c = Find 'In the middle' 'Place of the notch'; $script:c } 1500); if ($script:c) { Go $script:c.X $script:c.Y; [Desk]::Click($false) }
+  Go @low; Check 'its menu puts it back' (Wait-For { ($c = Find 'Playing Silent Test*') -and [Math]::Abs($c.X - $mid) -le 3 } 2000) (Notch)
   Go $mid 12; Check 'opens under the pointer' (Wait-For { Is-Open } 1500) (Notch); Page 'Music'; Shot 'music'
   Check 'the cover leads to what plays' ([bool](Find 'Go to Silent Test*')) (Notch)
   Click 'Hide the notch'; Check 'the cross hides it' (Wait-For { Is-Away } 1500) (Notch)

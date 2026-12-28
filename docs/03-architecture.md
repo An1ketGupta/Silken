@@ -17,6 +17,7 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
    +--------+-----+----------+----------+---------+----------+
    | dock   | bar | launcher | control- | overview| settings |   features
    |        |     |          | center   |         |          |
+   | notch  |start| ambient  | companion|         |          |
    +--------+-----+----------+----------+---------+----------+
                  |                         |
         +--------+--------+       +--------+--------+
@@ -36,7 +37,7 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 | `platform` | Windows API wrappers | The only crate allowed to use `unsafe` |
 | `core` | App state, window grouping, search ranking, settings | No Windows calls, so it can be fully unit-tested |
 | `ui` | Layout, drawing, input, animation, accessibility | Knows nothing about docks or launchers |
-| `dock`, `bar`, `notch`, `launcher`, `start`, `control-center`, `overview`, `settings` | One feature each | Don't depend on each other |
+| `dock`, `bar`, `notch`, `launcher`, `start`, `control-center`, `overview`, `ambient`, `companion`, `settings` | One feature each | Don't depend on each other. What the notch knows reaches `ambient` and `companion` through `app`, as a `Glance` |
 | `app` | Starts and stops the enabled features | Contains no feature logic |
 
 `preview` is added in M12 in the same way.
@@ -64,7 +65,7 @@ Items marked **(prove in M0)** are assumptions to test in small prototypes befor
 
 Magnified icons need empty space above the dock, and that space must not swallow clicks meant for other apps. We use two windows: a larger **picture window** that ignores all input, and an invisible **input window** that covers only the dock and the icon under the pointer.
 
-The notch does the same. Its picture window always has the size of the largest page, so nothing has to be resized while the shape springs from one size to another, and its input window has the size of the shape. Open, it also covers the row of buttons below, and a region leaves out what is beside them, so clicks there go to the window behind. The bar does it, too. Its picture window reaches across the whole screen, so the notch comes to the front whenever the bar may have. Its input window exists only where a group is, up to the edge of the screen. If the bar hides itself, the strip described next stays part of it, so the pointer that brought the bar also keeps it.
+The notch does the same. Its picture window reaches across the whole screen and is as high as the largest page, so nothing has to be moved or resized while the shape springs from one size or place to another, and its input window has the size of the shape. While the user drags the notch, only the shape moves. The input window holds the pointer and follows once it lets go, because places in a window that moves along would jump. Open, it also covers the row of buttons below, and a region leaves out what is beside them, so clicks there go to the window behind. The bar does it, too. Its picture window reaches across the whole screen, so the notch comes to the front whenever the bar may have. Its input window exists only where a group is, up to the edge of the screen. If the bar hides itself, the strip described next stays part of it, so the pointer that brought the bar also keeps it.
 
 While the bar or the notch is hidden, its input window is a strip of 2 px along the edge of the screen. That one feels the pointer, so nothing has to watch where it is. The hidden notch lies over the bar's strip and tells `app` when the pointer is on it, and `app` tells the bar to come.
 
@@ -103,6 +104,12 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 | New screenshots | `FindFirstChangeNotification` on the folder for screenshots | Works for Win+PrtScn, and for the Snipping Tool while it saves by itself, as it does by default. Nothing is read from the clipboard |
 | New downloads | The same, on the folder for downloads | Only files that are complete: browsers write under another name first |
 | Keeping the PC awake | `PowerCreateRequest`, `PowerSetRequest` | Only while the user wants it. Windows ends it with our program |
+| Whether nobody uses the PC | `GetLastInputInfo` | Windows doesn't say when. A timer waits for the time that is left, and looks again |
+| Whether something needs the screen | `CallNtPowerInformation(SystemExecutionState)` | Players and calls ask Windows to keep the screen on. It doesn't say who does, so our own "Keep the PC awake" also keeps ambient mode away |
+| Whether the PC is locked | `WTSQuerySessionInformationW` with `WTSSessionInfoEx` | |
+| When Windows turns the screens off | `PowerReadACValueIndex`, `PowerReadDCValueIndex` | Only read, to warn in Settings |
+| Where the pointer goes, for the companion's eyes | `RegisterRawInputDevices` for the mouse, `GetCursorPos` | The message only says that the mouse moved. Then we stop listening and look 20 times a second until it has rested for 0.3 seconds. No hook |
+| That something is typed | `SetWinEventHook` for the text cursor of the app in front, out-of-context | Together with input in the last 0.3 seconds that came after the mouse was at rest. It can't know which key. Apps that draw a text cursor of their own may not report it |
 | Dragging files in and out | `RegisterDragDrop`, `SHDoDragDrop` | Files only. A picture dragged from a web page often isn't a file |
 | Copied texts | `AddClipboardFormatListener` | Only while the user wants it. A thread of its own reads them, because the app that copied may be slow to answer. Texts with `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore` or a 0 in `CanIncludeInClipboardHistory` aren't read at all. For pictures and files it only asks whether there are any |
 | Focus timer and stopwatch | `GetTickCount64` | Also counts while the PC sleeps, and changing the clock doesn't matter |
@@ -162,6 +169,7 @@ The launcher gets the list of windows that the dock and overview also use, and a
 Claude Code starts our program with `--agent-hook`, and Codex with `--agent-hook codex`, when it asks for permission, begins or ends a turn, has used a tool, or ends. This second copy shows nothing. It takes what the notch needs, passes it on through a named pipe and leaves; only for a request it waits for the answer and prints it.
 
 - **What is passed on:** the session, the name of its folder, its window, the kind of event, and for a tool its name and what it is asked to do. Prompts, the agent's answers, and the contents of files are dropped before that. The app makes a few words of what a tool did, such as "Ran npm test", and keeps only the last for each session.
+- **Its window** is that of the nearest program above the hook that shows one (`core::whose`). An editor shows several from one program. Then the one in front counts if the user has just sent something, or else the one whose title names the project's folder or one around it. Codex may run its sessions in a background program that nobody above it shows. Then the windows of all other running `codex.exe` are looked at in the same way, and if nothing tells which it is, there is none. A window that is only likely never replaces one that is certain. The folder's path and the titles stay in the second copy.
 - **The pipe** can only be opened by the same Windows user and not from another PC. The second copy checks that this user made it, so nobody else can answer. There is no network port.
 - **How much of a plan is used:** Claude Code gives it only to its status line, as JSON on its input. Once the user turned that on, Claude Code starts our program with `--agent-line`, which passes the numbers on and prints a short line. For Codex, the second copy looks through the last part of the session file that the hook names, for the numbers only. That file's form isn't documented.
 - **If anything goes wrong,** the second copy prints nothing, and the agent asks as always. That takes about 0.3 seconds with the app not running.
@@ -326,6 +334,8 @@ Measured on a PC with 8 GB of memory and integrated graphics, using a release bu
 
 How we meet them:
 
+- Ambient mode has one timer that fires after the time the user chose, looks whether anybody was there, and waits again. While it is seen it draws once a minute. If the time is up but a video or a call needs the screen, it looks again each minute.
+- The companion looks at the pointer 20 times a second while that moves, and not at all while it rests or while the companion can't be seen.
 - React to events. The only regular timer is the clock, once a minute. While the music card is open and something plays, one more moves the time each second. The notch has the same for its music page and its first page, and one for its focus timer and stopwatch: it fires when a time that can be seen changes, and otherwise only at the end.
 - Save tasks and notes 0.7 seconds after the last change and on closing, not with each letter.
 - Decode icons at the size shown, in a cache with a fixed limit.

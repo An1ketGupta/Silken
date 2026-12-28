@@ -178,6 +178,14 @@ Both came together on 27 December 2026: the page for Claude Code has its button 
 
 **Changed on 28 December 2026** at your request, on the branch `notch-redesign`, after you saw [Yado Notch](https://github.com/odaynoman/Yado): a first page, buttons for the pages below the notch, a taller notch with one kind of tile, a closed notch in three parts, a ruler for the timer, more kinds in the clipboard, tasks, notes, breaks, downloads, archives, keeping the PC awake, past alerts and how much of a plan is used. We took ideas from it, and no code or artwork. Unit tests, hidden windows and pictures in all looks pass. **Open:** `test-notch`, adapted to the new pages, hasn't run yet; the limits of a real Claude Code and Codex; and the moving picture in the README, which still shows the old notch.
 
+**Added on 28 December 2026** at your request, on the branch `notch-desktop-fixes`: the notch can be moved along the top edge (N13). Unit tests and a hidden notch that is dragged pass. `test-notch` ran on the `fast` build the same day: 73 of 74 checks pass, among them those for dragging it. The other one expects the page of the running timer, but the notch opens on the page used last if there is something on it, as the design says. **Open:** correcting that check, dragging the open notch on a real screen, and what the wider picture window costs.
+
+**Corrected on 28 December 2026:** a click on a Codex session now goes to its window. Tried with two windows of VS Code and a hook whose parent had ended, as in Codex's background program. **Open:** a click with a real Codex session, and Codex in Windows Terminal. In an editor the click brings the window to the front, not the terminal inside it.
+
+### After the notch: ambient mode and the companion
+
+Built on 28 December 2026 at your request, on the branch `notch-desktop-fixes`, after you approved the drawings (A1 to A6, K1 to K5). Unit tests, hidden windows and pictures of everything pass: the ambient screen in all 16 themes and three layouts, and the companion in four designs, eight moods and all themes. Opening the ambient screen 120 times leaves no memory behind. `tools\test-ambient.ps1` ran on the real screen the same day, with all 15 checks passing. Its pictures and results still showed two flaws: the companion covered the last icon of the dock, and took mouse use for typing while a terminal printed text. Both are corrected, and the repeated test passes all 18 checks, three of them new. You tried it on your PC that evening and approved it. **Open:** several real monitors, typing in different apps, and the cost of following the pointer.
+
 ### After the notch: background apps
 
 Built on 27 December 2026, because apps such as WhatsApp and Tailscale could only be closed from the hidden taskbar. An arrow in the dock lists them (D14), and they can be quit from there or from their menu in the dock (D15).
