@@ -1,16 +1,18 @@
 //! The notifications in Windows' own list, with the user's permission. They are kept in memory only while shown.
 use crate::events::{Event, post};
 use crate::status::Cover;
-use shell_core::{apps::App, code};
+use crate::toasts::{self, Changes, Known};
+use shell_core::{apps::App, code, toast::{Button, Offer}};
 use std::collections::HashMap;
 use std::sync::{Arc, mpsc::{Sender, channel}};
 use windows::Foundation::{Size, TypedEventHandler};
 use windows::UI::Notifications::{KnownNotificationBindings, Management::*, NotificationKinds, UserNotification};
 use windows::Win32::System::{Com::*, WinRT::CreateStreamOverRandomAccessStream};
+use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 use windows::core::*;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Note { pub id: u32, /** The app it came from, which a click opens. */ pub app: App, pub icon: Option<Arc<Cover>>, pub title: String, pub text: String, /** Seconds since 1970. */ pub at: i64, /** A sign-in code found in the text. */ pub code: Option<String> }
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Note { pub id: u32, /** The app it came from, which a click opens. */ pub app: App, pub icon: Option<Arc<Cover>>, pub title: String, pub text: String, /** Seconds since 1970. */ pub at: i64, /** A sign-in code found in the text. */ pub code: Option<String>, /** Its buttons, and a box for an answer. */ pub offer: Arc<Offer> }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Notes {
@@ -22,7 +24,7 @@ pub enum Notes {
     On(Vec<Note>),
 }
 
-enum Ask { Watch(bool), Look, Minute, Remove(Vec<u32>) }
+enum Ask { Watch(bool), Look, Minute, Remove(Vec<u32>), /** A button of one of them, and what was written. */ Press(u32, App, Button, Vec<(String, String)>) }
 
 #[derive(Clone)]
 pub struct Listener(Sender<Ask>);
@@ -31,6 +33,8 @@ pub struct Listener(Sender<Ask>);
 const MOST: usize = 400;
 /// Enough for icons at 200% scaling.
 const ICON: u32 = 64;
+/// Only one that came within this many seconds is new.
+const NEW: i64 = 90;
 
 fn read(n: &UserNotification, icons: &mut HashMap<String, Option<Arc<Cover>>>) -> Result<Note> {
     let info = n.AppInfo()?;
@@ -47,7 +51,13 @@ fn read(n: &UserNotification, icons: &mut HashMap<String, Option<Arc<Cover>>>) -
     let code = code::find(&format!("{title} {text}"));
     // Windows counts in tenths of a microsecond since 1601.
     let at = n.CreationTime()?.UniversalTime / 10_000_000 - 11_644_473_600;
-    Ok(Note { id: n.Id()?, app: App::new(&show.DisplayName()?.to_string(), Some(&id), None), icon, title, text, at, code })
+    Ok(Note { id: n.Id()?, app: App::new(&show.DisplayName()?.to_string(), Some(&id), None), icon, title, text, at, code, offer: Arc::default() })
+}
+
+/// The latest one that wasn't there before. What was there when we started to look isn't new.
+fn newest<'a>(old: &Notes, new: &'a Notes, now: i64) -> Option<&'a Note> {
+    let (Notes::On(old), Notes::On(new)) = (old, new) else { return None };
+    new.iter().find(|n| now - n.at < NEW && !old.iter().any(|o| o.id == n.id))
 }
 
 impl Listener {
@@ -58,32 +68,57 @@ impl Listener {
         std::thread::Builder::new().name("notes".into()).spawn(move || {
             unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
             let (mut open, mut last): (Option<(UserNotificationListener, Option<i64>)>, _) = (None, Notes::Off);
-            let mut icons = HashMap::new();
+            let (mut icons, mut known) = (HashMap::new(), Known::default());
+            // Outside a package Windows doesn't tell us about new ones, but the file with its list changes.
+            let mut changes: Option<Changes> = None;
             while let Ok(a) = rx.recv() {
                 match a {
                     Ask::Watch(on) => {
                         if let Some((l, Some(token))) = open.take() { let _ = l.RemoveNotificationChanged(token); }
+                        (known, changes) = (Known::default(), None);
                         icons.clear();
                         if on {
                             let t = own.clone();
-                            // Only a packaged app is told about new ones. Otherwise we look once a minute, with the clock.
                             open = UserNotificationListener::Current().ok().map(|l| { let token = l.NotificationChanged(&TypedEventHandler::new(move |_, _| { let _ = t.send(Ask::Look); Ok(()) })).ok(); (l, token) });
+                            if open.is_some() { changes = Changes::watch(own.clone(), || Ask::Look) }
                         }
                     }
                     Ask::Look => {}
-                    Ask::Minute => if open.as_ref().is_none_or(|o| o.1.is_some()) { continue },
+                    // Only if nothing else tells us.
+                    Ask::Minute => if changes.is_some() || open.as_ref().is_none_or(|o| o.1.is_some()) { continue },
                     // One that is gone already must not keep the others.
                     Ask::Remove(ids) => if let Some(o) = &open { for id in ids { let _ = o.0.RemoveNotification(id); } },
+                    Ask::Press(id, app, button, given) => {
+                        let Some(aumid) = app.aumid else { post(Event::Told(id, false)); continue };
+                        let ear = known.ear(&aumid);
+                        // Windows may have to start the app first.
+                        let done = std::thread::Builder::new().name("press".into()).spawn(move || {
+                            unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+                            post(Event::Told(id, toasts::tell(ear, &aumid, &button, &given)));
+                        });
+                        if done.is_err() { post(Event::Told(id, false)) }
+                        continue;
+                    }
                 }
                 let now = match &open {
                     None => Notes::Off,
                     Some((l, _)) if l.GetAccessStatus() != Ok(UserNotificationListenerAccessStatus::Allowed) => Notes::Denied,
                     Some((l, _)) => match l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|r| r.join()) {
-                        Ok(all) => { let mut v: Vec<Note> = all.into_iter().filter_map(|n| read(&n, &mut icons).ok()).collect(); v.sort_by_key(|n| std::cmp::Reverse((n.at, n.id))); Notes::On(v) }
+                        Ok(all) => {
+                            let mut v: Vec<Note> = all.into_iter().filter_map(|n| read(&n, &mut icons).ok()).collect();
+                            known.learn(&v.iter().filter_map(|n| Some((n.id, n.app.aumid.clone()?))).collect::<Vec<_>>());
+                            for n in &mut v { n.offer = known.offer(n.id) }
+                            v.sort_by_key(|n| std::cmp::Reverse((n.at, n.id)));
+                            Notes::On(v)
+                        }
                         Err(_) => Notes::Denied,
                     },
                 };
-                if now != last { post(Event::Notes(now.clone())); last = now }
+                if now == last { continue }
+                let new = newest(&last, &now, crate::system::now_ms() / 1000).filter(|n| n.app.aumid.as_ref().is_none_or(|a| known.may_pop(a))).cloned();
+                post(Event::Notes(now.clone()));
+                if let Some(n) = new && toasts::room() { post(Event::Arrived(n, !toasts::quiet())) }
+                last = now;
             }
         }).expect("start notes thread");
         Self(tx)
@@ -102,11 +137,48 @@ impl Listener {
     /// Also takes them out of Windows' own list. To clear it, name them all: `ClearNotifications` left them there, and would
     /// also remove one that came in unseen.
     pub fn remove(&self, ids: Vec<u32>) { let _ = self.0.send(Ask::Remove(ids)); }
+    /// Hands a press, and what is in the boxes, to the app that sent the notification. [`Event::Told`] says how that went.
+    pub fn press(&self, n: &Note, b: &Button, given: Vec<(String, String)>) {
+        // The user has just clicked here, so whoever answers may come to the front.
+        unsafe { let _ = AllowSetForegroundWindow(ASFW_ANY); }
+        let _ = self.0.send(Ask::Press(n.id, n.app.clone(), b.clone(), given));
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_fresh_one_is_new() {
+        let n = |id, at| Note { id, at, ..Default::default() };
+        let on = |v: &[(u32, i64)]| Notes::On(v.iter().map(|x| n(x.0, x.1)).collect());
+        let ids = |a: &Notes, b: &Notes| newest(a, b, 1000).map(|n| n.id);
+        assert_eq!(ids(&on(&[(1, 990)]), &on(&[(3, 999), (2, 998), (1, 990)])), Some(3));
+        // One that Windows brings back from last week, one that went away, and the first look.
+        assert_eq!([ids(&on(&[]), &on(&[(1, 100)])), ids(&on(&[(1, 990), (2, 995)]), &on(&[(1, 990)])), ids(&Notes::Off, &on(&[(1, 999)]))], [None; 3]);
+    }
+    /// What the notifications in the list offer. Prints only numbers, and the apps' ids.
+    /// cargo test -p platform live_offers -- --ignored --nocapture
+    #[test]
+    #[ignore = "reads this PC's notifications"]
+    fn live_offers() {
+        let l = Listener::start();
+        l.watch(true);
+        let t = std::time::Instant::now();
+        let mut lists = 0;
+        while t.elapsed().as_secs() < 8 {
+            while let Some(e) = crate::events::take() {
+                let Event::Notes(Notes::On(v)) = e else { continue };
+                lists += 1;
+                println!("list {lists} after {:?}, {} in it", t.elapsed(), v.len());
+                for n in v { println!("  {:?}: reply {}, buttons {}, opens {}", n.app.aumid.as_deref().unwrap_or(""), n.offer.reply.is_some(), n.offer.buttons.len(), n.offer.open.is_some()) }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        println!("{lists} lists in 8 seconds");
+        for id in ["Brave", "Chrome", "MSEdge", "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App", "MSTeams_8wekyb3d8bbwe!MSTeams", "Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows", "TelegramMessengerLLP.TelegramDesktop_t4vj0pshhgkwm!Telegram", "Microsoft.VisualStudioCode"] { println!("{id} can be told: {}", crate::toasts::can_tell(id)) }
+        println!("do not disturb: {}, room for a pop-up: {}", crate::toasts::quiet(), crate::toasts::room());
+    }
     /// Says how many there are, never what is in them. cargo test -p platform live_notes -- --ignored --nocapture
     #[test]
     #[ignore = "reads this PC's notifications"]

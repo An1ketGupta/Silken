@@ -105,6 +105,10 @@ pub enum Event {
     Status(crate::status::Status),
     /// The notifications in Windows' list changed.
     Notes(crate::notes::Notes),
+    /// One has just come, its app may show pop-ups, and nothing fills the screen. The second is false while "Do not disturb" is on.
+    Arrived(crate::notes::Note, bool),
+    /// The app of this notification took what was pressed or written, or couldn't be reached.
+    Told(u32, bool),
     Startup(crate::startup::Startup),
     /// Answers for the launcher.
     Apps(Vec<App>),

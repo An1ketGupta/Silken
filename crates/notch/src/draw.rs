@@ -169,20 +169,6 @@ pub fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
             c.text(title, Font::Bold, 13.5 * s, [left, top, w - left - 12. * s, 20. * s], Align::Left, t.text)?;
             c.text(artist, Font::Text, 12. * s, [left, top + 20. * s, w - left - 12. * s, tall], Align::Left, t.text2)
         }
-        Look::Month { names, weeks, today, dots } => {
-            let (one, head) = (w / 7., 16. * s);
-            let row = ((h - head) / 6.).min(18. * s);
-            for (n, name) in names.iter().enumerate() { c.text(name, Font::Text, 10. * s, [n as f32 * one, 0., one, head], Align::Center, t.text2)? }
-            for (n, day) in weeks.iter().enumerate().filter_map(|(n, d)| d.map(|d| (n, d))) {
-                let a = [(n % 7) as f32 * one, head + (n / 7) as f32 * row, one, row];
-                let now = *today == Some(day);
-                if now { let long = 24. * s; c.fill([a[0] + (one - long) / 2., a[1] + 0.5 * s, long, row - s], (row - s) / 2., t.accent)? }
-                c.text(&day.to_string(), if now { Font::Bold } else { Font::Text }, 11. * s, a, Align::Center, if now { t.on_accent } else { t.text })?;
-                // Beside the number, as there is no room below it.
-                if dots.contains(&day) { let d = (4. * s).round(); c.fill([(a[0] + one / 2. + if now { 15. } else { 10. } * s).round(), (a[1] + (row - d) / 2.).round(), d, d], d / 2., t.accent)? }
-            }
-            Ok(())
-        }
         Look::File { thumb: p, name, picked } => {
             card(c, t, all, TILE * s, s)?;
             if *picked == Some(true) { outline(c, all, TILE * s, 2. * s, t.accent)? }

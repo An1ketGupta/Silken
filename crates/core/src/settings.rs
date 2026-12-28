@@ -1,4 +1,6 @@
 use crate::shortcut::{self, Shortcut};
+use crate::tiles::{self, Tile};
+use crate::toast::Pop;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,7 +81,7 @@ pub struct Launcher { pub enabled: bool, pub shortcut: String, pub files: bool, 
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct ControlCenter { pub enabled: bool, /** Show notifications in it and on the bar. Off until the user agrees. */ pub notifications: bool }
+pub struct ControlCenter { pub enabled: bool, /** Show notifications in it and on the bar. Off until the user agrees. */ pub notifications: bool, /** Whether a new one also comes as a card at the top. */ pub pop: Pop, /** In the user's order. */ #[serde(deserialize_with = "tiles::read")] pub tiles: Vec<Tile> }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -105,7 +107,7 @@ impl Default for Settings {
 }
 impl Default for Dock { fn default() -> Self { Self { enabled: true, edge: Edge::Bottom, size: 48., magnify: true, hide: Hide::Never, previews: true, tiles: true, background: true } } }
 impl Default for Bar { fn default() -> Self { Self { enabled: true, all_monitors: true, now_playing: true, hide: true } } }
-impl Default for ControlCenter { fn default() -> Self { Self { enabled: true, notifications: false } } }
+impl Default for ControlCenter { fn default() -> Self { Self { enabled: true, notifications: false, pop: Pop::Calm, tiles: Tile::usual() } } }
 impl ControlCenter { pub fn listens(&self) -> bool { self.enabled && self.notifications } }
 impl Default for Start { fn default() -> Self { Self { enabled: true, files: true } } }
 impl Default for Notch { fn default() -> Self { Self { enabled: true, agents: false, codex: false, clips: false, sound: true, shots: true, downloads: true, limits: false, floating: false, hover: true, news: true, private: false } } }
@@ -117,6 +119,7 @@ impl Settings {
     pub fn tidy(mut self) -> Self {
         self.version = VERSION;
         self.dock.size = if self.dock.size.is_finite() { self.dock.size.clamp(32., 72.) } else { 48. };
+        self.control_center.tiles = tiles::tidy(&self.control_center.tiles);
         // With everything off there would be nothing left to turn it on with.
         if !self.bar.enabled && !self.launcher.enabled { self.dock.enabled = true }
         self.launcher.shortcut = Shortcut::parse(&self.launcher.shortcut).map_or_else(|| shortcut::DEFAULT.into(), |s| s.to_string());
@@ -148,6 +151,12 @@ mod tests {
         let mut s = Settings::default();
         s.dock.hide = Hide::Covered;
         assert_eq!(toml::from_str::<Settings>(&toml::to_string(&s).unwrap()).unwrap(), s);
+    }
+    #[test]
+    fn tiles_from_another_version_are_skipped() {
+        let of = |s: &str| toml::from_str::<Settings>(s).unwrap().tidy().control_center.tiles;
+        assert_eq!(of("[control_center]\ntiles = [\"lock\", \"teleport\", \"wifi\", \"lock\"]"), [Tile::Lock, Tile::Wifi]);
+        assert_eq!((of("[control_center]\ntiles = []"), of("")), (vec![], Tile::usual()));
     }
     #[test]
     fn round_trip() {

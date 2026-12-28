@@ -136,6 +136,10 @@ fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
             if strong { c.fill(all, h / 2., t.accent)? } else { soft(c, t, all, h / 2., t.fill, s)? }
             c.text(text, Font::Bold, t.size.body * s, all, Align::Center, if strong { t.on_accent } else { ink })
         }
+        Look::Press(text) => {
+            soft(c, t, all, h / 2., t.fill, s)?;
+            c.text(text, Font::Bold, t.size.small * s, [10. * s, 0., w - 20. * s, h], Align::Center, ink)
+        }
         Look::Field { line: l, hint, typing, .. } => {
             outline(c, all, h / 2., if *typing { 2. } else { 1. } * s, if *typing { t.accent } else { ink2 })?;
             let (px, inner) = (t.size.body * s, w - 2. * INSET * s);
@@ -184,13 +188,18 @@ mod tests {
                 if let Some(m) = &mut st.media { m.cover = Some(cover.clone()) }
                 let ns = notes(3);
                 // Some have a second picture: before the user allowed notifications, with a password, and with a question.
-                for (name, ns) in [("", &ns), ("-ask", &platform::notes::Notes::Off)].into_iter().take(if matches!(view, View::Today | View::Networks | View::Devices) { 2 } else { 1 }) {
+                for (name, ns) in [("", &ns), ("-ask", if view == View::Today { &platform::notes::Notes::Off } else { &ns })].into_iter().take(if matches!(view, View::Tiles | View::Sound | View::Music) || without { 1 } else { 2 }) {
                     let mut list = around(view);
                     if let Some(l) = list.as_mut().filter(|_| !name.is_empty()) {
                         if view == View::Networks { l.press(Part::Row(3)); l.line.insert("low tide at nine") }
                         else { let mut a = l.around.clone(); a.question = Some(("Keyboard".into(), Question::Same("482913".into()))); a.problem = Some(("Speaker".into(), Problem::Connect)); l.update(a); }
                     }
-                    let (items, w, h) = show(view, &st, ns, None, |f| crate::content::Facts { dark, list: list.as_ref(), typing: true, ..*f }.layout());
+                    // In the second picture of the notifications, one is being answered. In that of the panel, the tiles are scrolled.
+                    let mut line = Line::default();
+                    line.insert("See you there");
+                    let answer = crate::content::Answer { id: 0, line: Some(line), sent: crate::content::Sent::Writing };
+                    let second = !name.is_empty();
+                    let (items, w, h) = show(view, &st, ns, None, |f| crate::content::Facts { dark, list: list.as_ref(), typing: true, answer: second.then_some(&answer), top: if second { 2 } else { 0 }, ..*f }.layout());
                     let (w, h) = ((w * s) as u32, (h * s) as u32);
                     let px = g.pixels(w, h, |c| {
                         c.fill([0., 0., w as f32, h as f32], 0., t.solid)?;

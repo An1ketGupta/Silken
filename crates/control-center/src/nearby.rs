@@ -262,7 +262,7 @@ impl List {
         let button = |part, x: f32, w, text: &'static str, main| Item::new(part, [x, y, w, high], Look::Button(text, main), text);
         let field = |until: f32, secret, hint: &'static str| {
             let line = self.shown();
-            Item::new(Part::Field, [left, y, until - left, high], Look::Field { line: line.clone(), hint, typing, secret }, hint).state(State::Text { line, hint: hint.into() })
+            Item::new(Part::Field, [left, y, until - left, high], Look::Field { line: line.clone(), hint: hint.into(), typing, secret }, hint).state(State::Text { line, hint: hint.into() })
         };
         let says = |p: &mut Page, s: String, until: f32| p.say([left, y, until - left, high], Look::Text(s.clone()), s);
         match e {

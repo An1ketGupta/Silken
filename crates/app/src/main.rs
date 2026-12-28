@@ -26,7 +26,7 @@ use notch::Notch;
 use overview::Overview;
 use platform::finder::Finder;
 use platform::shell::{Guard, Monitor, Native, StartWatch, Watcher, give_to, here, native, taskbar};
-use platform::notes::{Listener, Notes};
+use platform::notes::{Listener, Note, Notes};
 use platform::status::Watch;
 use platform::window::{WinKey, above_tab, ask_for_settings, ask_to_quit, drop_hotkey, forget_windows_key, hotkey, last_pressed, timer, windows_key_pressed};
 use platform::worker::{Job, Worker};
@@ -219,6 +219,8 @@ impl Shell<'_> {
             (self.bar, self.dock, self.panel, self.overview, self.launcher, self.notch, self.start) = (None, None, None, None, None, None, None);
             return self.refresh();
         }
+        // Nothing would be left to turn it off with.
+        if !self.set.notch.enabled && !self.set.control_center.enabled { platform::system::stay_awake(false) }
         let theme = Theme::new(&self.system, &self.set);
         let Some(main) = self.screens.first().copied() else { return Ok(()) };
         match (&mut self.bar, self.set.bar.enabled) {
@@ -244,7 +246,7 @@ impl Shell<'_> {
             (_, false) => self.dock = None,
         }
         match (&mut self.panel, self.set.control_center.enabled) {
-            (Some(p), true) => p.update(Theme::new(&self.system, &self.set), &self.screens)?,
+            (Some(p), true) => p.update(Theme::new(&self.system, &self.set), self.set.control_center.tiles.clone(), &self.screens)?,
             (_, false) => self.panel = None,
             // Added once the rest is on screen, like the launcher.
             (None, true) => {}
@@ -288,7 +290,7 @@ impl Shell<'_> {
         let l = &self.set.launcher;
         self.finder.everywhere(&self.dir.join("index"), l.enabled && l.files && l.everywhere);
         if self.set.control_center.enabled && self.panel.is_none() {
-            self.panel = Some(ControlCenter::new(self.g.clone(), self.worker.clone(), self.watch.clone(), self.listener.clone(), self.control, Theme::new(&self.system, &self.set), self.notes.clone()));
+            self.panel = Some(ControlCenter::new(self.g.clone(), self.worker.clone(), self.watch.clone(), self.listener.clone(), self.control, control_center::Shown { theme: Theme::new(&self.system, &self.set), notes: self.notes.clone(), tiles: self.set.control_center.tiles.clone() }));
         }
         if self.set.overview.enabled && self.overview.is_none() {
             self.overview = Some(Overview::new(self.g.clone(), self.worker.clone(), self.control, Theme::new(&self.system, &self.set), &self.screens));
@@ -464,6 +466,11 @@ impl Shell<'_> {
         let top = if self.bar.is_some() { bar::BELOW } else { 8. };
         if let Some(p) = &mut self.panel { let r = p.toggle(Place { view, monitor, top, keyboard, back, from }); self.check("control center", r) }
     }
+    /// Shows a new notification below the bar, on its side for them.
+    fn pop(&mut self, monitor: Monitor, n: Note) {
+        let top = if self.bar.is_some() { bar::BELOW } else { 8. };
+        if let Some(p) = &mut self.panel { let r = p.pop(Place { view: View::Pop, monitor, top, keyboard: false, back: 0, from: None }, n); self.check("notification", r) }
+    }
     /// Shows all open windows, or goes back to the one in front.
     fn toggle_overview(&mut self, keyboard: bool) {
         if let Some(o) = &mut self.overview { let r = o.toggle(here(), platform::apps::front().map_or(0, |f| f.0), keyboard); self.check("overview", r) }
@@ -610,6 +617,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             }
             Event::Hotkey(control_center::HOTKEY) => if let Some(m) = s.screens.first().copied() { s.toggle_panel(View::Panel, m, true, platform::apps::front().map_or(0, |f| f.0), None) },
             Event::Notes(n) => s.notes = n.clone(),
+            Event::Arrived(n, calm) => if s.set.control_center.pop.shows(*calm) && let Some(m) = s.screens.first().copied() { s.pop(m, n.clone()) },
             // The desktop has it when nothing is open.
             Event::NobodyLeft => give_to(0, session.id()),
             Event::Timer(TIMER_TASKBAR) => if s.reveal_again() { step("the taskbar didn't come, asked again") },
@@ -639,6 +647,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 match r {
                     control_center::Request::Dark(on) => n.mode = mode(on, s.system.dark),
                     control_center::Request::Notes => n.control_center.notifications = true,
+                    control_center::Request::Tiles(t) => n.control_center.tiles = t,
                 }
                 wanted = Some(n);
             }
@@ -666,7 +675,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     bar::Request::OpenLauncher => search = true,
                     bar::Request::OpenOverview => all = Some(false),
                     bar::Request::Card { card, monitor, keyboard, back, from } => {
-                        let view = match card { bar::Card::ControlCenter => View::Panel, bar::Card::Music => View::Music, bar::Card::Today => View::Today };
+                        let view = match card { bar::Card::ControlCenter => View::Panel, bar::Card::Music => View::Music, bar::Card::Today => View::Today, bar::Card::Notes => View::Notes };
                         panel = Some((view, monitor, keyboard, back, from));
                     }
                 }

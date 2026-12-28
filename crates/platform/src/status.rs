@@ -57,11 +57,11 @@ pub enum Want { #[default] Nothing, Panel, Music, Sound, Devices }
 /// Radios and brightness are None when this PC lacks them, or while [`Watch::controls`] is off.
 /// The lists are empty unless a panel shows them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Status { pub network: Network, /** What the Wi-Fi network in use is called. */ pub wifi_name: Option<String>, pub battery: Option<Battery>, pub volume: Option<Volume>, pub media: Option<Media>, pub wifi: Option<Radio>, pub bluetooth: Option<Radio>, pub brightness: Option<u8>, pub playing: Vec<Playing>, pub outputs: Vec<Output>, pub devices: Vec<Device>, /** The headphones that play sound now, if any do. */ pub headphones: Option<String> }
+pub struct Status { pub network: Network, /** What the Wi-Fi network in use is called. */ pub wifi_name: Option<String>, pub battery: Option<Battery>, pub volume: Option<Volume>, pub media: Option<Media>, pub wifi: Option<Radio>, pub bluetooth: Option<Radio>, pub brightness: Option<u8>, pub playing: Vec<Playing>, pub outputs: Vec<Output>, pub devices: Vec<Device>, /** The headphones that play sound now, if any do. */ pub headphones: Option<String>, /** Whether the microphone is muted, while the Control Center is open. None without one. */ pub mic: Option<bool>, /** Whether Windows was asked not to disturb, also only then. */ pub quiet: Option<bool> }
 
 enum Ask {
     Refresh, Resend, NewDevice, NewSession, Track, TogglePlay, Skip(bool), Media(bool),
-    Volume(u8), Mute,
+    Volume(u8), Mute, Microphone,
     /// Watch radios and brightness.
     Controls(bool),
     /// Whether there is a notch, and whether it is open. Then it shows the track like the music card.
@@ -96,18 +96,18 @@ impl IMMNotificationClient_Impl for OnDevice_Impl {
     fn OnDeviceAdded(&self, _: &PCWSTR) -> Result<()> { Ok(()) }
     fn OnDeviceRemoved(&self, _: &PCWSTR) -> Result<()> { Ok(()) }
     fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _: &PCWSTR) -> Result<()> {
-        if flow == eRender && role == eMultimedia { let _ = self.0.send(Ask::NewDevice); }
+        if role == eMultimedia && (flow == eRender || flow == eCapture) { let _ = self.0.send(Ask::NewDevice); }
         Ok(())
     }
     fn OnPropertyValueChanged(&self, _: &PCWSTR, _: &PROPERTYKEY) -> Result<()> { Ok(()) }
 }
 
-/// Volume of the current output device, with its change callback attached.
+/// Volume of the current output device or microphone, with its change callback attached.
 struct Speaker { volume: IAudioEndpointVolume, callback: IAudioEndpointVolumeCallback }
 impl Speaker {
-    fn new(e: &IMMDeviceEnumerator, tx: &Sender<Ask>) -> Result<Self> {
+    fn new(e: &IMMDeviceEnumerator, flow: EDataFlow, tx: &Sender<Ask>) -> Result<Self> {
         unsafe {
-            let volume: IAudioEndpointVolume = e.GetDefaultAudioEndpoint(eRender, eMultimedia)?.Activate(CLSCTX_ALL, None)?;
+            let volume: IAudioEndpointVolume = e.GetDefaultAudioEndpoint(flow, eMultimedia)?.Activate(CLSCTX_ALL, None)?;
             let callback: IAudioEndpointVolumeCallback = OnVolume(tx.clone()).into();
             volume.RegisterControlChangeNotify(&callback)?;
             Ok(Self { volume, callback })
@@ -249,7 +249,8 @@ impl Watch {
             // Connected only if the user wants to see what's playing.
             let mut manager = None;
 
-            let mut speaker = devices.as_ref().and_then(|d| Speaker::new(d, &own).ok());
+            let mut speaker = devices.as_ref().and_then(|d| Speaker::new(d, eRender, &own).ok());
+            let mut mic: Option<Speaker> = None;
             let mut player: Option<Player> = None;
             // What's playing is wanted by the bar, and by any open panel.
             let (mut last, mut bar, mut want, mut notch) = (None, false, Want::Nothing, None);
@@ -270,7 +271,7 @@ impl Watch {
             let mut check: Option<(Instant, u8, u8)> = None;
             loop {
                 let (network, wifi_name) = network();
-                let now = Status { network, wifi_name, battery: battery(), volume: speaker.as_ref().and_then(|s| s.read()), media: player.as_ref().and_then(|p| p.read()), wifi: radios.as_ref().and_then(|r| r.read(Air::Wifi)), bluetooth: radios.as_ref().and_then(|r| r.read(Air::Bluetooth)), brightness, playing: mixer.as_ref().map_or(vec![], |m| m.read()), outputs: outputs.clone(), devices: found.clone(), headphones: headphones.clone() };
+                let now = Status { network, wifi_name, battery: battery(), volume: speaker.as_ref().and_then(|s| s.read()), media: player.as_ref().and_then(|p| p.read()), wifi: radios.as_ref().and_then(|r| r.read(Air::Wifi)), bluetooth: radios.as_ref().and_then(|r| r.read(Air::Bluetooth)), brightness, playing: mixer.as_ref().map_or(vec![], |m| m.read()), outputs: outputs.clone(), devices: found.clone(), headphones: headphones.clone(), mic: mic.as_ref().and_then(|s| s.read()).map(|v| v.muted), quiet: (want == Want::Panel).then(crate::toasts::quiet) };
                 if last.as_ref() != Some(&now) { post(Event::Status(now.clone())); last = Some(now) }
                 let first = if let Some((at, want, tries)) = check {
                     match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
@@ -316,6 +317,8 @@ impl Watch {
                             }
                             // Ask the screen itself when the panel opens, in case a change wasn't reported.
                             if matches!(a, Ask::Open(Want::Panel)) && let Some(s) = &screen { brightness = s.read() }
+                            // Asking for its switch doesn't listen, so Windows shows no microphone in use.
+                            if (want == Want::Panel) != mic.is_some() { mic = devices.as_ref().filter(|_| want == Want::Panel).and_then(|d| Speaker::new(d, eCapture, &own).ok()) }
                             let sound = want == Want::Sound;
                             if sound != mixer.is_some() || !sound {
                                 mixer = devices.as_ref().filter(|_| sound).and_then(|d| Mixer::new(d, sounds.clone()).ok());
@@ -343,10 +346,12 @@ impl Watch {
                         Ask::Dim(p) => dim = Some(p),
                         Ask::Volume(p) => if let Some(s) = &speaker { s.set(p) },
                         Ask::Mute => if let Some(s) = &speaker { s.toggle_mute() },
+                        Ask::Microphone => if let Some(s) = &mic { s.toggle_mute() },
                         Ask::Skip(next) => if let Some(p) = &player { let _ = if next { p.session.TrySkipNextAsync() } else { p.session.TrySkipPreviousAsync() }; },
                         Ask::NewDevice => {
                             headphones = devices.as_ref().and_then(sound::headphones);
-                            speaker = devices.as_ref().and_then(|d| Speaker::new(d, &own).ok());
+                            speaker = devices.as_ref().and_then(|d| Speaker::new(d, eRender, &own).ok());
+                            mic = devices.as_ref().filter(|_| want == Want::Panel).and_then(|d| Speaker::new(d, eCapture, &own).ok());
                             if want == Want::Sound { mixer = devices.as_ref().and_then(|d| Mixer::new(d, sounds.clone()).ok()); outputs = devices.as_ref().map_or(vec![], sound::outputs) }
                         }
                         Ask::Outputs => if want == Want::Sound { outputs = devices.as_ref().map_or(vec![], sound::outputs) },
@@ -391,6 +396,8 @@ impl Watch {
     pub fn set_radio(&self, kind: Air, on: bool) { let _ = self.0.send(Ask::Radio(kind, on)); }
     pub fn set_volume(&self, percent: u8) { let _ = self.0.send(Ask::Volume(percent)); }
     pub fn toggle_mute(&self) { let _ = self.0.send(Ask::Mute); }
+    /// Mutes the microphone or lets it hear again. Only while the Control Center is open.
+    pub fn toggle_mic(&self) { let _ = self.0.send(Ask::Microphone); }
     pub fn set_brightness(&self, percent: u8) { let _ = self.0.send(Ask::Dim(percent)); }
     pub fn skip(&self, next: bool) { let _ = self.0.send(Ask::Skip(next)); }
     pub fn toggle_play(&self) { let _ = self.0.send(Ask::TogglePlay); }
@@ -408,6 +415,17 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         panic!("{what}: nothing reported in 8 seconds")
+    }
+    /// Only reads what the tiles show, and changes nothing. cargo test -p platform live_tiles -- --ignored --nocapture
+    #[test]
+    #[ignore = "reads this PC's microphone switch"]
+    fn live_tiles() {
+        let w = Watch::start();
+        w.open(Want::Panel);
+        let (s, t) = wait("the panel's state", |s| s.quiet.is_some());
+        println!("microphone muted {:?}, do not disturb {:?}, after {t:?}", s.mic, s.quiet);
+        w.open(Want::Nothing);
+        wait("nothing", |s| s.quiet.is_none() && s.mic.is_none());
     }
 
     /// Reads this PC's real state, and moves volume and brightness by 1% and back.

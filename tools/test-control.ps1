@@ -37,7 +37,9 @@ try {
   Click-On (Find 'Volume*' 'Top bar')
   Check 'clicking the volume opens the panel' (Wait-For { Find 'All Windows settings' })
   [Desk]::Shot(1200, 0, 720, 560, "$Root\scratch\control.png")
-  Check 'links for focus and night light' ((Find 'Focus*') -and (Find 'Night light*'))
+  foreach ($n in 1..2) { Click-On (Find 'More tiles') }
+  Check 'more tiles come into sight' (Wait-For { (Find 'Night light*') -and (Find 'Do not disturb*') })
+  Click-On (Find 'Back to the first tiles'); Check 'and the first ones again' (Wait-For { Find 'Show desktop' })
   foreach ($r in @(@('WiFi', 'Wi-Fi,*'), @('Bluetooth', 'Bluetooth,*'))) {
     $real = Radio $r[0]; if (-not $real) { "SKIPPED $($r[0]): not on this PC"; continue }
     Check "$($r[0]) shows the true state" ((Switched $r[1]) -eq "$($real.State)") "windows $($real.State), panel $(Switched $r[1])"
@@ -79,28 +81,28 @@ try {
   # The lists are only read. Nothing is joined, paired or disconnected, and no names are printed. A page goes by its own name.
   foreach ($l in @(@('Wi-Fi networks', 'Wi-Fi', '*signal*'), @('Bluetooth devices', 'Bluetooth', '*, *onnect*'))) {
     if (-not (Find $l[0])) { "SKIPPED $($l[0]): not on this PC"; continue }
-    Click-On (Find $l[0]); Check "$($l[0]) open inside the panel" (Wait-For { (Find 'Back' $l[1]) -and (Find '*in Windows settings' $l[1]) -and -not (Find 'Focus*') })
+    Click-On (Find $l[0]); Check "$($l[0]) open inside the panel" (Wait-For { (Find 'Back' $l[1]) -and (Find '*in Windows settings' $l[1]) -and -not (Find 'Choose the tiles') })
     [void](Wait-For { Find $l[2] $l[1] } 5000); "     $(@(Get-Controls | Where-Object { $_.Window -eq $l[1] -and $_.Name -like $l[2] }).Count) listed, the first after $took ms"
     [Desk]::Shot(1200, 0, 720, 720, "$Root\scratch\control-$($l[0] -replace '\W').png")
-    [Desk]::Keys(0x1B); Check "Esc goes back from $($l[0])" (Wait-For { Find 'Focus*' })
+    [Desk]::Keys(0x1B); Check "Esc goes back from $($l[0])" (Wait-For { Find 'Choose the tiles' })
   }
 
-  Click-On (Find 'Volume*' 'Top bar'); Check 'clicking the bar again closes it' (Wait-For { -not (Find 'Focus*') })
-  [Desk]::Keys(0x11, 0x12, 0x43); Check 'Ctrl+Alt+C opens it' (Wait-For { Find 'Focus*' })
+  Click-On (Find 'Volume*' 'Top bar'); Check 'clicking the bar again closes it' (Wait-For { -not (Find 'Choose the tiles') })
+  [Desk]::Keys(0x11, 0x12, 0x43); Check 'Ctrl+Alt+C opens it' (Wait-For { Find 'Choose the tiles' })
   $first = $AE::FocusedElement.Current.Name; [Desk]::Keys(0x09); Start-Sleep -Milliseconds 150; $second = $AE::FocusedElement.Current.Name
   Check 'Tab moves between controls' ($first -and $second -and $first -ne $second) "$first -> $second"
   [Desk]::Keys(0x10, 0x09); Start-Sleep -Milliseconds 150; Check 'Shift+Tab goes back' ($AE::FocusedElement.Current.Name -eq $first) $AE::FocusedElement.Current.Name
-  [Desk]::Keys(0x1B); Check 'Esc closes it' (Wait-For { -not (Find 'Focus*') })
+  [Desk]::Keys(0x1B); Check 'Esc closes it' (Wait-For { -not (Find 'Choose the tiles') })
 
   "memory: $((Get-Usage).PrivateMB) MB after using the panel"
   Click-On (Find 'Main menu' 'Top bar'); Click-On (Get-Controls | Where-Object { $_.Type -eq 'MenuItem' -and $_.Name -eq 'Settings' } | Select-Object -First 1)
   function Switch-Row { Get-Controls | Where-Object { $_.Window -eq "$Product Settings" -and $_.Name -eq 'Control Center' -and $_.Type -eq 'Button' } | Select-Object -First 1 }
   [void](Wait-For { Switch-Row }); Click-On (Switch-Row)
   Check 'Settings turns it off' (Wait-For { Select-String "$data\settings.toml" -Pattern '^\[control_center\]' -Context 0, 1 | Where-Object { $_.Context.PostContext -match 'enabled = false' } })
-  [Desk]::Keys(0x11, 0x12, 0x43); Start-Sleep -Milliseconds 500; Check 'turned off, it stays away' (-not (Find 'Focus*'))
+  [Desk]::Keys(0x11, 0x12, 0x43); Start-Sleep -Milliseconds 500; Check 'turned off, it stays away' (-not (Find 'Choose the tiles'))
 } finally {
   # Put everything back, even after a failure.
-  if ($null -ne $volume0) { try { if (-not (Find 'Focus*')) { [Desk]::Keys(0x11, 0x12, 0x43); [void](Wait-For { Find 'Focus*' }) }; if ((Slider 'Volume').Current.Value -ne $volume0) { (Slider 'Volume').SetValue($volume0); Start-Sleep -Milliseconds 500 } } catch { "NOTE: volume was $volume0% before the test" } }
+  if ($null -ne $volume0) { try { if (-not (Find 'Choose the tiles')) { [Desk]::Keys(0x11, 0x12, 0x43); [void](Wait-For { Find 'Choose the tiles' }) }; if ((Slider 'Volume').Current.Value -ne $volume0) { (Slider 'Volume').SetValue($volume0); Start-Sleep -Milliseconds 500 } } catch { "NOTE: volume was $volume0% before the test" } }
   if ($null -ne $screen0 -and (Screen) -ne $screen0) { Set-Screen $screen0 }
   if ($Bluetooth -and $bt -and "$((Radio 'Bluetooth').State)" -ne $bt0) { [void](Await ((Radio 'Bluetooth').SetStateAsync([Windows.Devices.Radios.RadioState, Windows.System.Devices, ContentType = WindowsRuntime]::$bt0)) ([Windows.Devices.Radios.RadioAccessStatus])) }
   Stop-Shell

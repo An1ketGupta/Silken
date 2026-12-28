@@ -38,22 +38,22 @@ try {
     [Desk]::Keys(0x1B); Check 'and then closes it' (Wait-For { -not (Get-Controls | Where-Object Window -eq 'Music') })
   } else { 'SKIPPED music: the silent track did not start' }
 
-  [Desk]::Keys(0x11, 0x12, 0x43); [void](Wait-For { Find 'Focus*' $cc }); Shot 'panel'
+  [Desk]::Keys(0x11, 0x12, 0x43); [void](Wait-For { Find 'Choose the tiles' $cc }); Shot 'panel'
   if (Find 'Sound, apps*' $cc) {
     Click-On 'Sound, apps*' $cc; Check 'the arrow opens the sound page' (Wait-For { Find 'Listen on' 'Sound' }); Shot 'sound'
     Check 'it shows the device in use' ([bool](Find '*, in use' 'Sound'))
-    [Desk]::Keys(0x08); Check 'Backspace goes back' (Wait-For { Find 'Focus*' $cc })
+    [Desk]::Keys(0x08); Check 'Backspace goes back' (Wait-For { Find 'Choose the tiles' $cc })
   } else { 'SKIPPED sound: no sound device' }
   if (Find 'Bluetooth devices' $cc) {
     Click-On 'Bluetooth devices' $cc; Check 'the name opens the Bluetooth page' (Wait-For { Find 'Back' 'Bluetooth' }); Shot 'bluetooth'
-    Click-On 'Back' 'Bluetooth'; Check 'the arrow goes back' (Wait-For { Find 'Focus*' $cc })
+    Click-On 'Back' 'Bluetooth'; Check 'the arrow goes back' (Wait-For { Find 'Choose the tiles' $cc })
   } else { 'SKIPPED Bluetooth: not on this PC' }
   # Our own look, not that of Windows.
   $was = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize).AppsUseLightTheme
-  Click-On 'Dark look' $cc; Check 'the look changes and the panel stays' (Wait-For { (Select-String "$data\settings.toml" -Pattern '^mode = "(light|dark)"') -and (Find 'Focus*' $cc) }); Shot 'other-look'
+  Click-On 'Dark look' $cc; Check 'the look changes and the panel stays' (Wait-For { (Select-String "$data\settings.toml" -Pattern '^mode = "(light|dark)"') -and (Find 'Choose the tiles' $cc) }); Shot 'other-look'
   Click-On 'Dark look' $cc; Check 'back to what Windows uses' (Wait-For { Select-String "$data\settings.toml" -Pattern '^mode = "auto"' })
   Check 'Windows keeps its own look' ((Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize).AppsUseLightTheme -eq $was)
-  [Desk]::Keys(0x1B); [void](Wait-For { -not (Find 'Focus*' $cc) })
+  [Desk]::Keys(0x1B); [void](Wait-For { -not (Find 'Choose the tiles' $cc) })
 
   $clock = "*$((Get-Date).ToString('d MMM'))*"
   Click-On $clock 'Top bar'; Check 'the clock opens the calendar' (Wait-For { Find "Today is *$((Get-Date).Day)*" 'Today' })

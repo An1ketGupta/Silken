@@ -56,7 +56,7 @@ const CORNER: f32 = 140.;
 
 /// What opens below the bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Card { ControlCenter, Music, Today }
+pub enum Card { ControlCenter, Music, Today, /** Only the notifications. */ Notes }
 
 pub enum Request {
     Settings(Settings),
@@ -344,7 +344,7 @@ impl Bar {
     }
 
     fn press(&mut self, strip: usize, button: usize, keyboard: bool) -> Result<()> {
-        let card = match self.strips[strip].buttons[button].part { Part::Network | Part::Volume | Part::Battery => Some(Card::ControlCenter), Part::Playing => Some(Card::Music), Part::Clock | Part::Notes => Some(Card::Today), _ => None };
+        let card = match self.strips[strip].buttons[button].part { Part::Network | Part::Volume | Part::Battery => Some(Card::ControlCenter), Part::Playing => Some(Card::Music), Part::Clock => Some(Card::Today), Part::Notes => Some(Card::Notes), _ => None };
         if let Some(card) = card.filter(|_| self.set.control_center.enabled) {
             let (s, b) = (&self.strips[strip], &self.strips[strip].buttons[button]);
             self.out.push(Request::Card { card, monitor: s.monitor, keyboard, back: self.front, from: s.monitor.free.left + ((b.left + b.right) / 2.) as i32 });
@@ -715,7 +715,7 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
         std::fs::create_dir_all(&dir).unwrap();
         let plain = |c: [u8; 3]| Arc::new(Cover { size: (64, 64), pixels: [c[0], c[1], c[2], 255].repeat(64 * 64) });
-        let note = |app: &str, c| Note { id: 0, app: shell_core::apps::App::new(app, None, None), icon: Some(plain(c)), title: String::new(), text: String::new(), at: 0, code: None };
+        let note = |app: &str, c| Note { id: 0, app: shell_core::apps::App::new(app, None, None), icon: Some(plain(c)), title: String::new(), text: String::new(), at: 0, ..Default::default() };
         let notes = Notes::On(vec![note("Mail", [200, 120, 40]), note("Chat", [90, 180, 60]), note("News", [60, 60, 210])]);
         let status = Status {
             network: Network::Wifi { bars: 4, internet: true }, volume: Some(Volume { percent: 38, muted: false }), battery: Some(Battery { percent: 79, plugged_in: false }),

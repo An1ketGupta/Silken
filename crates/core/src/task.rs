@@ -84,8 +84,6 @@ impl Tasks {
     pub fn is_empty(&self) -> bool { self.tasks.is_empty() }
     /// Those that are due today or should have been done before.
     pub fn pressing(&self, today: Day) -> usize { self.tasks.iter().filter(|t| !t.done && t.due.is_some_and(|d| d <= today)).count() }
-    /// Whether something is due on this day.
-    pub fn on(&self, day: Day) -> bool { self.tasks.iter().any(|t| !t.done && t.due == Some(day)) }
 
     /// Returns whether there was room for it.
     pub fn add(&mut self, text: &str, today: Day) -> bool {
@@ -142,7 +140,7 @@ mod tests {
         assert_eq!(t.pressing(NOW), 2);
         t.check(id);
         assert_eq!(t.all().iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["now", "friday", "later", "done"]);
-        assert!((t.open(), t.pressing(NOW)) == (3, 1) && t.on(NOW) && !t.on(NOW.plus(1)));
+        assert_eq!((t.open(), t.pressing(NOW)), (3, 1));
         t.spend(id, 25);
         assert_eq!(t.get(id).unwrap().spent, 25);
         t.clear();

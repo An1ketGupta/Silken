@@ -89,7 +89,7 @@ The top bar hides while you don't use it, so your apps get the whole screen. Res
 
 The notch comes out of the middle of the top edge when you play something, and goes away when there is nothing to show. Rest the pointer on it, and it opens. While it is hidden, rest the pointer at the middle of the top edge, and it comes out with your name. Click it to open it. The buttons below the open notch lead to its pages, and `Ctrl+Tab` goes through them. For a few seconds it also says when your PC charges, the battery is low, headphones connect, you took a screenshot or a download is done.
 
-Home has a little of everything: what is playing, the focus timer, the month and your next tasks. The cup at the top keeps your PC and its screens on until you click it again, exit Silken or the battery is low.
+Home has a little of everything: what is playing, your next tasks and the focus timer. For a calendar, click the clock. The cup at the top keeps your PC and its screens on until you click it again, exit Silken or the battery is low.
 
 On the music page, click the cover or the title to go to what is playing. In a browser, the right tab opens, too. The cross hides the notch, so it isn’t in the way of a video. Rest the pointer at the middle of the top edge to bring it back. It also comes back when another app plays.
 
@@ -180,6 +180,20 @@ Start it again from the Start menu. To help us fix it, open Settings, then Priva
 ### How do I see my notifications?
 
 Click the clock, then choose Turn on. Windows may ask whether Silken may read them. If you said no, you can change it in Windows Settings, under Privacy & security, Notifications. You can turn it off again in Settings, under Top bar.
+
+After that, new ones pop up below the top bar, and an icon on the bar opens the list. While “Do not disturb” is on in Windows, they only go to the list.
+
+### How do I answer a message?
+
+Choose Reply on the notification, write, and press Enter. The other buttons are the app's own, such as “Mark as read”. Silken shows only the buttons that it can hand to the app, so some apps have none here. Choose the notification to open the app instead.
+
+### Why do notifications come twice?
+
+Windows shows its own at the bottom right as well, and Silken can't turn those off for you. To see only Silken's, turn on “Do not disturb” in Windows, then choose “Always pop up” in Silken's Settings, under Top bar. Windows then also leaves out its sounds.
+
+### Can I choose the tiles in the Control Center?
+
+Yes. Choose the pencil at its top. You can have up to ten, in the order in which you choose them. Four are in sight, and the rest come when you scroll.
 
 ### My headphones show no battery
 

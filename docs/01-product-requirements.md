@@ -83,7 +83,7 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | N6 | Show when Claude Code or Codex waits or is done, and allow or deny what it asks for. Only once the user has connected it, each on its own | Should |
 | N7 | A click on what is playing goes to its window or browser tab. A cross hides the notch while it plays, and the pointer at the top edge brings it back | Should |
 | N8 | Say which app wants attention when it flashes, and go to its window with a click | Should |
-| N9 | A first page with the track, the timer, the month and the next tasks, and buttons for all pages below the open notch | Should |
+| N9 | A first page with the track, the timer and the next tasks, and buttons for all pages below the open notch | Should |
 | N10 | Tasks with a day and a length, which the focus timer can work on, and notes with headings and checklists. Both stay on this PC | Should |
 | N11 | Show how much of the plan of Claude Code and Codex is used, as far as they tell | Could |
 | N12 | Keep the PC awake as long as the user wants | Could |
@@ -135,6 +135,9 @@ All of these are "Must" for the release shown.
 | C4 | Music card in the colours of the cover: play, skip, move within the track, shuffle and repeat, as far as the player allows | 1.0 |
 | C5 | Month calendar | 1.0 |
 | C6 | Read, open, dismiss and clear notifications, and copy a sign-in code with one click. Off until the user turns it on | 1.0 |
+| C7 | Answer a notification of any app that takes answers, and press its other buttons, in our own panel | Next |
+| C8 | A new notification comes as a card at the top in the user's theme, or only as the icon on the bar while "Do not disturb" is on | Next |
+| C9 | Ten tiles that the user chooses, four in sight and the rest by scrolling | Next |
 | O1 | Overview: all open windows as live previews; click to switch, with keyboard support | 1.0 |
 | O2 | Close a window from the overview | 1.0 |
 | P1 | Preview the file selected in File Explorer with a shortcut: images, text, PDF, audio and video | 1.3 |

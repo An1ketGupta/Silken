@@ -54,6 +54,8 @@ public class Desk{
  public static void Click(bool right){Mine();mouse_event(right?8u:2u,0,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(40);mouse_event(right?16u:4u,0,0,0,IntPtr.Zero);Ours();}
  public static void Button(bool down){if(down)Mine();mouse_event(down?2u:4u,0,0,0,IntPtr.Zero);Ours();}
  [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassNameW(IntPtr h,StringBuilder s,int n);
+ // Turns the wheel by so many notches. Down is negative.
+ public static void Wheel(int by){Mine();mouse_event(0x800u,0,0,unchecked((uint)(by*120)),IntPtr.Zero);Ours();}
  // A key on its own, other than mute, is only ever meant for our windows. If another app came to the front, it must not get it.
  static void ForUs(byte[] k){if(k.Length>1||k[0]==0xAD)return;var s=new StringBuilder(100);GetClassNameW(GetForegroundWindow(),s,100);if(s.ToString()!="ShellLayer.Surface"){stopped=true;throw new Exception("STOPPED: someone else's window came to the front");}}
  // Esc for a Windows panel, such as Quick Settings, that a test has just opened.

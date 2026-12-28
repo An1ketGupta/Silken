@@ -1,28 +1,31 @@
-//! The Control Center and its pages, the music card, and the calendar with notifications. One panel at a time.
+//! The Control Center and its pages, the music card, the calendar, and the notifications. One panel at a time.
 //! They always show what Windows reports, never what we hope a click did.
 #![forbid(unsafe_code)]
 mod content;
 mod draw;
 mod nearby;
 
-use content::{Facts, Held, Item, Look, Part, level};
+use content::{Answer, Facts, Held, Item, Look, Part, Sent, level, there};
 pub use content::View;
 use nearby::{List, Step};
 use platform::access::{Access, Control, Role};
 use platform::comp::*;
 use platform::gfx::{Font, Gfx, Scene};
 use platform::nearby::Nearby;
-use platform::notes::{Listener, Notes};
+use platform::notes::{Listener, Note, Notes};
 use platform::radio::Air;
 use platform::shell::Monitor;
 use platform::status::{Cover, Status, Want, Watch};
 use platform::window::{Keys, Kind, Surface, cancel_timer, timer};
 use platform::worker::{Job, Worker};
 use platform::{Event, Interface, Key, Rect, Result, Value, WinId, With, apps, clipboard, system};
-use shell_core::apps::Handle;
-use shell_core::edit::Line;
+use shell_core::apps::{App, Handle};
+use shell_core::edit::{Go, Line};
+use shell_core::notch::{News, power};
 use shell_core::panel::{step, value_at};
 use shell_core::pointer::Pointer;
+use shell_core::tiles::{self, Tile};
+use shell_core::toast::Button;
 use std::{collections::HashMap, rc::Rc, sync::Arc};
 use ui::motion::{fade, v2, v3};
 use ui::{Glass, Sheet, Theme, glass::ROOM as SHADE, paint, player, text::edit};
@@ -33,6 +36,10 @@ const TIMER_WARM: usize = 42;
 /// Moves the time of a track. Runs only while the music card is open and something plays.
 const TIMER_SECOND: usize = 43;
 const TIMER_COPIED: usize = 44;
+const TIMER_POP: usize = 45;
+/// How long a new notification stays, and how much longer once the pointer has left it.
+const STAYS: u32 = 7000;
+const LINGERS: u32 = 2500;
 pub const HOTKEY: i32 = 4;
 /// Distance from the edges of the screen.
 const MARGIN: f32 = 8.;
@@ -44,7 +51,13 @@ const STEP: i32 = 2;
 const ICON: f32 = 30.;
 
 /// Something only the app can do.
-pub enum Request { /** Our own look, dark or light. */ Dark(bool), /** Show notifications, which needs the user's permission. */ Notes }
+pub enum Request { /** Our own look, dark or light. */ Dark(bool), /** Show notifications, which needs the user's permission. */ Notes, /** The tiles the user wants. */ Tiles(Vec<Tile>) }
+
+/// What it starts with.
+pub struct Shown { pub theme: Theme, pub notes: Notes, pub tiles: Vec<Tile> }
+
+/// Something that an app was told, until it has answered.
+struct Told { id: u32, /** What was written. */ text: String, /** Start this if it can't be told. */ or: Option<App> }
 
 /// Where to open, and what to go back to.
 #[derive(Clone, Copy, Debug)]
@@ -99,25 +112,35 @@ pub struct ControlCenter {
     wheel: f32,
     /// The networks or devices, while their page is open. Looking around ends with it.
     list: Option<(List, Nearby)>,
+    tiles: Vec<Tile>,
+    /// How many rows they are scrolled.
+    top: usize,
+    /// The notification that came by itself.
+    pop: Option<Note>,
+    answer: Option<Answer>,
+    /// Answers that were begun, for as long as their notifications are there. Only in memory.
+    drafts: HashMap<u32, String>,
+    told: Vec<Told>,
     out: Vec<Request>,
 }
 
 impl ControlCenter {
-    pub fn new(g: Rc<Gfx>, worker: Worker, watch: Watch, listener: Listener, control: WinId, theme: Theme, notes: Notes) -> Self {
+    pub fn new(g: Rc<Gfx>, worker: Worker, watch: Watch, listener: Listener, control: WinId, Shown { theme, notes, tiles }: Shown) -> Self {
         watch.resend();
         // Finding radios and the screen can wait until the dock and bar are up.
         timer(control, TIMER_WARM, 1500);
-        Self { g, worker, watch, listener, control, theme, status: Status::default(), notes, icons: HashMap::new(), asked: vec![], month: 0, copied: false, before: View::Panel, panel: None, closing: None, held: None, wheel: 0., list: None, out: vec![] }
+        Self { g, worker, watch, listener, control, theme, status: Status::default(), notes, icons: HashMap::new(), asked: vec![], month: 0, copied: false, before: View::Panel, panel: None, closing: None, held: None, wheel: 0., list: None, tiles, top: 0, pop: None, answer: None, drafts: HashMap::new(), told: vec![], out: vec![] }
     }
     pub fn requests(&mut self) -> Vec<Request> { std::mem::take(&mut self.out) }
 
     /// Call when a setting, the look or the monitors changed.
-    pub fn update(&mut self, theme: Theme, screens: &[Monitor]) -> Result<()> {
+    pub fn update(&mut self, theme: Theme, tiles: Vec<Tile>, screens: &[Monitor]) -> Result<()> {
+        let other = std::mem::replace(&mut self.tiles, tiles) != self.tiles;
         let there = self.panel.as_ref().is_none_or(|p| screens.iter().any(|m| m.same(&p.place.monitor)));
-        if self.theme == theme && there { return Ok(()) }
+        if self.theme == theme && there { return if other { self.refresh() } else { Ok(()) } }
         (self.theme, self.closing, self.held) = (theme, None, None);
         let Some(old) = self.panel.take() else { return Ok(()) };
-        if !there { self.quiet(); return Ok(()) }
+        if !there || old.place.view == View::Pop { self.quiet(); return Ok(()) }
         // The user may have changed the look from this very panel, so it stays open in the new one.
         let mut p = Panel::new(&self.g, &self.theme, old.place)?;
         p.enter(old.typing);
@@ -130,22 +153,22 @@ impl ControlCenter {
     }
 
     /// The monitor a panel is open on.
-    pub fn open_on(&self) -> Option<Rect> { self.panel.as_ref().map(|p| p.place.monitor.rect) }
+    pub fn open_on(&self) -> Option<Rect> { self.panel.as_ref().filter(|p| p.place.view != View::Pop).map(|p| p.place.monitor.rect) }
 
     /// Opens a panel, or closes it if it is open.
     pub fn toggle(&mut self, mut place: Place) -> Result<()> {
         if let Some(p) = &self.panel {
             // The pages belong to the Control Center.
-            let main = |v| if matches!(v, View::Sound | View::Networks | View::Devices) { View::Panel } else { v };
+            let main = |v| if matches!(v, View::Tiles | View::Sound | View::Networks | View::Devices) { View::Panel } else { v };
             if main(p.place.view) == main(place.view) { return self.close(true) }
             // One panel takes the place of another, and goes back to the same app.
-            place.back = p.place.back;
+            if p.place.view != View::Pop || p.place.back != 0 { place.back = p.place.back }
             self.close(false)?;
         }
         self.watch.controls(true);
         self.watch.open(place.view.want());
-        if place.view == View::Today { self.listener.look() }
-        (self.closing, self.month, self.before) = (None, 0, View::Panel);
+        if place.view.notes() { self.listener.look() }
+        (self.closing, self.month, self.before, self.top) = (None, 0, View::Panel, 0);
         let mut p = Panel::new(&self.g, &self.theme, place)?;
         self.fill(&mut p)?;
         if place.keyboard { let first = p.first(); p.light(&self.g, &self.theme, first, true)? }
@@ -153,6 +176,25 @@ impl ControlCenter {
         p.surface.show(true);
         p.surface.activate();
         self.panel = Some(p);
+        Ok(())
+    }
+
+    /// Shows a notification that has just come, and takes it away again after a while. Whatever the user has open is more important.
+    pub fn pop(&mut self, place: Place, n: Note) -> Result<()> {
+        if let Some(p) = &self.panel {
+            if p.place.view != View::Pop || p.typing || p.lit.is_some() || self.answer.is_some() { return Ok(()) }
+            self.pop = Some(n);
+            timer(self.control, TIMER_POP, STAYS);
+            return self.refresh();
+        }
+        (self.closing, self.pop) = (None, Some(n));
+        // It takes the keyboard only for an answer.
+        let mut p = Panel::new(&self.g, &self.theme, Place { view: View::Pop, back: 0, keyboard: false, ..place })?;
+        self.fill(&mut p)?;
+        p.sheet.grow(&self.g, &self.theme, p.opener())?;
+        p.surface.show(true);
+        self.panel = Some(p);
+        timer(self.control, TIMER_POP, STAYS);
         Ok(())
     }
 
@@ -169,7 +211,7 @@ impl ControlCenter {
         p.lit = None;
         self.fill(&mut p)?;
         // Coming back, the keyboard goes to what led there.
-        let led = match from { View::Sound => Part::Sound, View::Networks => Part::Networks, View::Devices => Part::Devices, _ => Part::Track };
+        let led = match from { View::Tiles => Part::Edit, View::Sound => Part::Sound, View::Networks => Part::Networks, View::Devices => Part::Devices, _ => Part::Track };
         let first = Some(led).filter(|l| p.items.iter().any(|i| i.part == *l && i.active())).or(p.first());
         p.light(&self.g, &self.theme, first.filter(|_| keyboard), keyboard)?;
         if self.theme.animate { p.sheet.on.SetOpacity(0.)?; fade(&self.g.comp, &p.sheet.on.cast()?, 1., self.theme.time.open)? }
@@ -178,12 +220,14 @@ impl ControlCenter {
     }
 
     /// Call once a minute, for the times beside notifications.
-    pub fn minute(&mut self) -> Result<()> { if self.panel.as_ref().is_some_and(|p| p.place.view == View::Today) { self.refresh() } else { Ok(()) } }
+    pub fn minute(&mut self) -> Result<()> { if self.panel.as_ref().is_some_and(|p| p.place.view.notes()) { self.refresh() } else { Ok(()) } }
 
     /// Nothing is shown any more, so nothing needs watching.
     fn quiet(&mut self) {
         self.watch.open(Want::Nothing);
-        cancel_timer(self.control, TIMER_SECOND);
+        for t in [TIMER_SECOND, TIMER_POP] { cancel_timer(self.control, t) }
+        self.put_aside();
+        self.pop = None;
         (self.held, self.wheel, self.copied, self.list) = (None, 0., false, None);
         self.icons.clear();
         self.asked.clear();
@@ -207,7 +251,7 @@ impl ControlCenter {
         let month = today.month_away(self.month);
         let (week, names) = if p.place.view == View::Today { (system::week(), [system::written(today, "dddd d"), system::written(month, "MMMM yyyy")]) } else { Default::default() };
         let m = p.place.monitor;
-        let f = Facts { view: p.place.view, status: &self.status, held: self.held, notes: &self.notes, list: self.list.as_ref().map(|l| &l.0), typing: p.typing, today, month, week: &week, names: &names, now, dark: self.theme.dark, copied: self.copied, icons: &self.icons, room: room(&p.place) };
+        let f = Facts { view: p.place.view, status: &self.status, held: self.held, notes: &self.notes, pop: self.pop.as_ref(), answer: self.answer.as_ref(), tiles: &self.tiles, top: self.top, awake: system::stays_awake(), list: self.list.as_ref().map(|l| &l.0), typing: p.typing, today, month, week: &week, names: &names, now, dark: self.theme.dark, copied: self.copied, icons: &self.icons, room: room(&p.place) };
         let (items, w, h) = f.layout();
         p.fill(&self.g, &self.theme, items, w, h)?;
         if p.place.view == View::Sound {
@@ -224,6 +268,69 @@ impl ControlCenter {
         let done = self.fill(&mut p);
         self.panel = Some(p);
         done
+    }
+
+    /// The notification in this row, or the one that came by itself.
+    fn note(&self, i: u8) -> Option<&Note> {
+        if self.pop.is_some() { return self.pop.as_ref() }
+        match &self.notes { Notes::On(all) => all.get(i as usize), _ => None }
+    }
+    fn named(&self, id: u32) -> Option<&Note> {
+        let all = match &self.notes { Notes::On(all) => &all[..], _ => &[] };
+        self.pop.iter().chain(all).find(|n| n.id == id)
+    }
+    /// Ends an answer, but keeps what was written.
+    fn put_aside(&mut self) {
+        if let Some(Answer { id, line: Some(l), .. }) = self.answer.take() && !self.told.iter().any(|t| t.id == id) {
+            if l.is_empty() { self.drafts.remove(&id); } else { self.drafts.insert(id, l.text().into()); }
+        }
+    }
+    /// The text that keys go to, unless it is on its way.
+    fn line(&mut self) -> Option<&mut Line> {
+        match &mut self.answer { Some(a) => a.line.as_mut().filter(|_| a.sent != Sent::Waiting), None => self.list.as_mut().map(|l| &mut l.0.line) }
+    }
+    /// Begins an answer.
+    fn reply(&mut self, i: u8) -> Result<()> {
+        let Some(id) = self.note(i).map(|n| n.id) else { return Ok(()) };
+        self.put_aside();
+        let mut line = Line::paragraph(self.drafts.get(&id).map_or("", |s| s));
+        line.go(Go::End, false);
+        self.answer = Some(Answer { id, line: Some(line), sent: Sent::Writing });
+        cancel_timer(self.control, TIMER_POP);
+        if let Some(p) = self.panel.as_mut().filter(|p| p.place.view == View::Pop && p.place.back == 0) {
+            p.place.back = apps::front().map_or(0, |f| f.0);
+            if !p.surface.activate() { p.surface.take_over(); }
+        }
+        self.follow(Step::Type)
+    }
+    /// Hands a press to the app of a notification. [`Event::Told`] says whether it took it.
+    fn tell(&mut self, id: u32, button: Button, text: &str, or: Option<App>) {
+        let Some(n) = self.named(id) else { return };
+        self.listener.press(n, &button, n.offer.given(text));
+        self.told.push(Told { id, text: text.into(), or });
+    }
+    /// The app took it, so its notification is done with. Otherwise nothing that was written gets lost.
+    fn heard(&mut self, id: u32, ok: bool) -> Result<()> {
+        let Some(i) = self.told.iter().position(|t| t.id == id) else { return Ok(()) };
+        let t = self.told.remove(i);
+        let open = self.answer.as_ref().is_some_and(|a| a.id == id);
+        if ok {
+            self.drafts.remove(&id);
+            self.listener.remove(vec![id]);
+            if open { self.answer = None }
+            return if self.pop.as_ref().is_some_and(|n| n.id == id) { self.close(true) } else { self.refresh() };
+        }
+        if let Some(app) = t.or { self.worker.send(Job::Launch(app)); return Ok(()) }
+        if !open { if !t.text.is_empty() { self.drafts.insert(id, t.text); } return Ok(()) }
+        if let Some(a) = &mut self.answer { a.sent = Sent::Failed }
+        if self.pop.is_some() { timer(self.control, TIMER_POP, STAYS) }
+        self.refresh()
+    }
+    /// Shows other tiles.
+    fn scroll(&mut self, to: usize) -> Result<()> {
+        let most = tiles::most_top(self.tiles.iter().filter(|t| there(**t, &self.status)).count());
+        let to = to.min(most);
+        if std::mem::replace(&mut self.top, to) == to { Ok(()) } else { self.refresh() }
     }
 
     fn follow(&mut self, s: Step) -> Result<()> {
@@ -272,9 +379,9 @@ impl ControlCenter {
             Key::Enter => return self.press(Part::Act),
             _ => {}
         }
-        let Some((list, _)) = &mut self.list else { return Ok(()) };
-        if matches!(key, Key::Copy | Key::Cut) && list.secret() { return Ok(()) }
-        edit(&mut list.line, key, with);
+        if matches!(key, Key::Copy | Key::Cut) && self.list.as_ref().is_some_and(|l| l.0.secret()) { return Ok(()) }
+        let Some(line) = self.line() else { return Ok(()) };
+        edit(line, key, with);
         self.refresh()
     }
     fn open(&mut self, page: &str) -> Result<()> {
@@ -288,6 +395,9 @@ impl ControlCenter {
         let win = match *e {
             Event::Status(ref s) => {
                 let was = std::mem::replace(&mut self.status, s.clone());
+                // What keeps the screen on would empty the battery.
+                let charge = |s: &Status| s.battery.map(|b| (b.percent, b.plugged_in));
+                if let (Some(a), Some(b)) = (charge(&was), charge(s)) && matches!(power(a, b), Some(News::Low(_))) { system::stay_awake(false) }
                 // Looking around starts afresh when the radio goes on or off.
                 if let (Some((list, near)), Some(p)) = (&mut self.list, &self.panel) && radio(&was, list.air) != radio(s, list.air) { (*list, *near) = (List::new(list.air, room(&p.place)), Nearby::look(list.air)) }
                 let dragging = self.panel.as_ref().is_some_and(|p| p.drag.is_some());
@@ -301,7 +411,21 @@ impl ControlCenter {
                 if let Some(p) = self.panel.as_mut().filter(|p| p.away) { p.away = false; p.surface.activate(); }
                 return self.follow(step);
             }
-            Event::Notes(ref n) => { self.notes = n.clone(); return self.refresh() }
+            Event::Notes(ref n) => {
+                self.notes = n.clone();
+                let there = |id: u32| matches!(n, Notes::On(all) if all.iter().any(|n| n.id == id));
+                self.drafts.retain(|id, _| there(*id));
+                // Answered or dismissed elsewhere, such as on a phone.
+                if self.answer.as_ref().is_some_and(|a| a.sent != Sent::Waiting && !there(a.id)) { self.answer = None }
+                return if self.pop.as_ref().is_some_and(|n| !there(n.id)) && self.told.is_empty() { self.close(true) } else { self.refresh() };
+            }
+            Event::Told(id, ok) => return self.heard(id, ok),
+            Event::Timer(TIMER_POP) => {
+                if self.panel.as_ref().is_none_or(|p| p.place.view != View::Pop || p.typing) { return Ok(()) }
+                if self.told.is_empty() { return self.close(true) }
+                timer(self.control, TIMER_POP, LINGERS);
+                return Ok(());
+            }
             Event::Icon { ref app, size, ref pixels, dressed: None } if self.asked.contains(&app.key) => {
                 self.icons.insert(app.key.clone(), Arc::new(Cover { size: (size, size), pixels: pixels.clone() }));
                 return self.refresh();
@@ -324,16 +448,25 @@ impl ControlCenter {
             Event::Move { x, y, .. } => match p.drag {
                 Some(part) => { let v = p.value(part, *x); self.choose(part, v)? }
                 // The panel may open under a resting pointer. Only real movement takes over from the keyboard.
-                None => if p.pointer.moved(*x, *y) { let at = p.at(*x, *y); p.light(&g, &t, at, false)? },
+                None => if p.pointer.moved(*x, *y) {
+                    if p.place.view == View::Pop { cancel_timer(self.control, TIMER_POP) }
+                    let at = p.at(*x, *y);
+                    p.light(&g, &t, at, false)?
+                },
             },
-            Event::Leave { .. } => if p.drag.is_none() { p.push(&g, &t, None)?; p.light(&g, &t, None, false)? },
+            Event::Leave { .. } => {
+                if p.place.view == View::Pop && !p.typing { timer(self.control, TIMER_POP, LINGERS) }
+                if p.drag.is_none() { p.push(&g, &t, None)?; p.light(&g, &t, None, false)? }
+            }
             Event::Down { x, y, .. } => {
                 let at = p.at(*x, *y);
                 p.light(&g, &t, at, false)?;
                 match at {
                     Some(Part::Field) => {
                         let (s, left) = (p.place.monitor.scale, p.items.iter().find(|i| i.part == Part::Field).map_or([0.; 4], |i| i.area));
-                        if let Some((list, _)) = &mut self.list { let l = list.shown(); let at = g.text_hit(l.text(), Font::Text, t.size.body * s, (p.inside(*x, 0).0 - left[0] - draw::INSET) * s + draw::shift(&g, &t, &l, left[2], s)); list.click_text(at) }
+                        let along = p.inside(*x, 0).0 - left[0] - draw::INSET;
+                        let hit = |l: &Line| g.text_hit(l.text(), Font::Text, t.size.body * s, along * s + draw::shift(&g, &t, l, left[2], s));
+                        if let Some((list, _)) = &mut self.list { let at = hit(&list.shown()); list.click_text(at) } else if let Some(l) = self.line() { let at = hit(l); l.go_to(at, false) }
                         self.follow(Step::Type)?
                     }
                     Some(part) if part.slides() => { p.drag = Some(part); let v = p.value(part, *x); self.choose(part, v)? }
@@ -357,7 +490,13 @@ impl ControlCenter {
                 self.wheel -= whole;
                 if self.list.as_mut().is_some_and(|l| l.0.scroll(whole as i32)) { self.refresh()? }
             }
-            Event::Typed { text, .. } => if let Some((list, _)) = self.list.as_mut().filter(|_| p.typing) { list.line.insert(text); self.refresh()? },
+            Event::Typed { text, .. } if p.typing => if let Some(l) = self.line() { l.insert(text); self.refresh()? },
+            Event::Wheel { by, .. } if p.place.view == View::Panel && !p.lit.is_some_and(|l| l.slides()) => {
+                self.wheel -= by;
+                let whole = self.wheel.trunc();
+                self.wheel -= whole;
+                self.scroll(self.top.saturating_add_signed(whole as isize))?
+            }
             Event::Wheel { by, .. } => if let Some(part) = p.lit {
                 self.wheel += by * STEP as f32;
                 let whole = self.wheel.trunc();
@@ -372,7 +511,7 @@ impl ControlCenter {
             },
             Event::Set { id, value, .. } => if let Some(part) = p.items.iter().find(|i| i.part.id() == *id && i.active()).map(|i| i.part) {
                 match value {
-                    Value::Text(s) if part == Part::Field => if let Some((list, _)) = &mut self.list { list.line = Line::new(s); self.refresh()? },
+                    Value::Text(s) if part == Part::Field => if let Some(l) = self.line() { l.select_all(); l.insert(s); self.refresh()? },
                     Value::Step(n) => self.nudge(part, n * STEP)?,
                     Value::Number(v) => self.choose(part, v.round().clamp(0., 100.) as u8)?,
                     Value::Text(s) => if let Ok(v) = s.trim().trim_end_matches('%').trim().parse::<f64>() { self.choose(part, v.round().clamp(0., 100.) as u8)? },
@@ -380,7 +519,7 @@ impl ControlCenter {
             },
             // Closes what was opened last: a row, then the page, then the panel.
             Event::Key { key: Key::Escape, .. } => {
-                if self.list.as_mut().is_some_and(|l| l.0.shut()) { self.refresh()? } else if p.items.iter().any(|i| i.part == Part::Back) { self.press(Part::Back)? } else { self.close(true)? }
+                if self.pop.is_none() && self.answer.as_ref().is_some_and(|a| a.line.is_some()) { self.put_aside(); self.refresh()? } else if self.list.as_mut().is_some_and(|l| l.0.shut()) { self.refresh()? } else if p.items.iter().any(|i| i.part == Part::Back) { self.press(Part::Back)? } else { self.close(true)? }
             }
             Event::Key { key, with, .. } if p.typing => self.write(*key, *with)?,
             Event::Key { key, with, .. } => {
@@ -438,6 +577,29 @@ impl ControlCenter {
                 return Ok(());
             }
             Part::Dark => { self.out.push(Request::Dark(!self.theme.dark)); return Ok(()) }
+            Part::Awake => { system::stay_awake(!system::stays_awake()); return self.refresh() }
+            Part::Microphone => { self.watch.toggle_mic(); return Ok(()) }
+            Part::Lock => { self.close(false)?; return system::power(system::Power::Lock) }
+            Part::More => { let to = self.top + tiles::ROWS; let end = tiles::most_top(self.tiles.iter().filter(|t| there(**t, &self.status)).count()); return self.scroll(if self.top < end { to } else { 0 }) }
+            Part::Edit => return self.go(View::Tiles),
+            Part::Pick(i) => { if let Some(t) = Tile::ALL.get(i as usize) { self.out.push(Request::Tiles(tiles::toggled(&self.tiles, *t))) } return Ok(()) }
+            Part::Usual => { self.out.push(Request::Tiles(Tile::usual())); return Ok(()) }
+            Part::Reply(i) => return self.reply(i),
+            Part::Act if self.answer.is_some() => {
+                let Some((id, text)) = self.answer.as_ref().and_then(|a| Some((a.id, a.line.as_ref()?.text().trim().to_string()))).filter(|a| !a.1.is_empty()) else { return Ok(()) };
+                if self.answer.as_ref().is_some_and(|a| a.sent == Sent::Waiting) { return Ok(()) }
+                let Some(send) = self.named(id).and_then(|n| n.offer.reply.as_ref()).map(|r| r.send.clone()) else { return Ok(()) };
+                self.tell(id, send, &text, None);
+                if let Some(a) = &mut self.answer { a.sent = Sent::Waiting }
+                return self.refresh();
+            }
+            Part::Does(i, k) => {
+                let Some((id, b)) = self.note(i).and_then(|n| Some((n.id, n.offer.buttons.get(k as usize)?.clone()))) else { return Ok(()) };
+                self.put_aside();
+                self.tell(id, b, "", None);
+                self.answer = Some(Answer { id, line: None, sent: Sent::Waiting });
+                return self.refresh();
+            }
             Part::Desktop => { self.worker.send(Job::Desktop); return self.close(false) }
             Part::Sound => return self.go(View::Sound),
             Part::Networks => return self.go(View::Networks),
@@ -455,14 +617,14 @@ impl ControlCenter {
             Part::Allow if self.notes == Notes::Off => { self.out.push(Request::Notes); return Ok(()) }
             Part::Clear => { if let Notes::On(all) = &self.notes { self.listener.remove(all.iter().map(|n| n.id).collect()) } return Ok(()) }
             Part::Note(i) | Part::Dismiss(i) => {
-                let Notes::On(all) = &self.notes else { return Ok(()) };
-                let Some(n) = all.get(i as usize) else { return Ok(()) };
-                if part == Part::Dismiss(i) { self.listener.remove(vec![n.id]); return Ok(()) }
-                self.worker.send(Job::Launch(n.app.clone()));
+                let Some(n) = self.note(i).cloned() else { return Ok(()) };
+                if part == Part::Dismiss(i) { self.listener.remove(vec![n.id]); return if self.pop.is_some() { self.close(true) } else { Ok(()) } }
+                // Its app may go to what it is about, such as that conversation. Otherwise it just opens.
+                match &n.offer.open { Some(b) => self.tell(n.id, b.clone(), "", Some(n.app.clone())), None => self.worker.send(Job::Launch(n.app.clone())) }
                 return self.close(false);
             }
             Part::Copy => {
-                self.copied = content::fresh_code(&self.notes, system::now_ms()).is_some_and(clipboard::copy_secret);
+                self.copied = match &self.pop { Some(n) => n.code.as_deref(), None => content::fresh_code(&self.notes, system::now_ms()) }.is_some_and(clipboard::copy_secret);
                 timer(self.control, TIMER_COPIED, 2000);
                 return self.refresh();
             }
@@ -470,8 +632,14 @@ impl ControlCenter {
             // Windows has no supported way to change these, so open its own page.
             Part::Network => "ms-settings:network-status",
             Part::Device(_) => "ms-settings:bluetooth",
-            Part::Focus => "ms-settings:quiethours",
+            Part::Quiet => "ms-settings:quiethours",
             Part::NightLight => "ms-settings:nightlight",
+            Part::Hotspot => "ms-settings:network-mobilehotspot",
+            Part::Airplane => "ms-settings:network-airplanemode",
+            Part::Saver => "ms-settings:batterysaver",
+            Part::Cast => "ms-settings-connectabledevices:devicediscovery",
+            Part::Project => "DisplaySwitch.exe",
+            Part::Screenshot => "ms-screenclip:",
             Part::Display => "ms-settings:display",
             Part::Output(_) => "ms-settings:sound",
             Part::Page => match view { View::Networks => "ms-settings:network-wifi", View::Devices => "ms-settings:bluetooth", _ => "ms-settings:sound" },
@@ -493,7 +661,7 @@ impl Drop for ControlCenter { fn drop(&mut self) { self.watch.open(Want::Nothing
 impl Panel {
     fn new(g: &Gfx, t: &Theme, place: Place) -> Result<Self> {
         let s = place.monitor.scale;
-        let surface = Surface::new(Kind::Popup, match place.view { View::Music => "Music", View::Today => "Today", _ => "Control Center" })?;
+        let surface = Surface::new(if place.view == View::Pop { Kind::Panel } else { Kind::Popup }, match place.view { View::Music | View::Today | View::Notes | View::Pop => place.view.name(), _ => "Control Center" })?;
         let access = Access::new(&surface);
         let scene = g.scene(&surface)?;
         let radius = t.radius.panel * s;
@@ -513,11 +681,11 @@ impl Panel {
             self.enter(false);
             // The row that the field belonged to gets the keyboard.
             let at = self.items.iter().position(|i| i.part == Part::Field).unwrap_or(0);
-            (self.lit, self.keyboard) = (self.items[..at].iter().rfind(|i| matches!(i.part, Part::Row(_))).map(|i| i.part), true);
+            (self.lit, self.keyboard) = (self.items[..at].iter().rfind(|i| matches!(i.part, Part::Row(_) | Part::Note(_))).map(|i| i.part), true);
         }
         // Rows go by number. If another one took the place of the row being pressed or dragged, let go of it.
         let name = |all: &[Item], p| all.iter().find(|i| i.part == p).map(|i| i.label.clone());
-        let moved = |p: Option<Part>| p.is_some_and(|p| matches!(p, Part::App(_) | Part::Output(_) | Part::Device(_) | Part::Note(_) | Part::Dismiss(_) | Part::Row(_)) && name(&items, p) != name(&self.items, p));
+        let moved = |p: Option<Part>| p.is_some_and(|p| matches!(p, Part::App(_) | Part::Output(_) | Part::Device(_) | Part::Note(_) | Part::Dismiss(_) | Part::Reply(_) | Part::Does(..) | Part::Row(_)) && name(&items, p) != name(&self.items, p));
         let (press, drag) = (moved(self.pressed), moved(self.drag));
         if press { self.pressed = None }
         if drag { self.drag = None }
@@ -570,7 +738,7 @@ impl Panel {
         let s = self.place.monitor.scale;
         (self.place.from.map_or(ROOM[0] + self.wide, |x| (x - self.left) as f32 / s + ROOM[0]) * s, ROOM[1] * s)
     }
-    fn first(&self) -> Option<Part> { self.items.iter().find(|i| i.active() && !matches!(i.part, Part::Settings | Part::Battery)).map(|i| i.part) }
+    fn first(&self) -> Option<Part> { self.items.iter().find(|i| i.active() && !matches!(i.part, Part::Settings | Part::Edit | Part::Battery | Part::Clear)).map(|i| i.part) }
     /// Pointer position inside the panel, at 100% scaling.
     fn inside(&self, x: i32, y: i32) -> (f32, f32) { let s = self.place.monitor.scale; (x as f32 / s - ROOM[0], y as f32 / s - ROOM[1]) }
     fn at(&self, x: i32, y: i32) -> Option<Part> { let (x, y) = self.inside(x, y); self.items.iter().find(|i| i.active() && i.contains(x, y)).map(|i| i.part) }
@@ -616,7 +784,7 @@ impl Panel {
             let [l, top, w, h] = [x - out, y - out, w + 2. * out, h + 2. * out].map(|n| (n * s).round());
             let r = match i.look {
                 Look::Player(player::Look::Progress { .. }) => t.radius.card * s,
-                Look::Round(_) | Look::Player(_) | Look::Icon(_) | Look::Link { .. } | Look::Button(..) => w.min(h) / 2.,
+                Look::Round(_) | Look::Player(_) | Look::Icon(_) | Look::Link { .. } | Look::Button(..) | Look::Press(_) => w.min(h) / 2.,
                 _ => t.radius.card * s,
             };
             let own = player::toned(t, i.tone);
@@ -714,6 +882,123 @@ mod keyboard {
         all.insert(0, first);
         fill(&mut p, &Notes::On(all));
         assert_eq!(p.pressed, None);
+    }
+}
+
+/// The whole way of an answer and of the tiles, with panels that are never shown.
+#[cfg(test)]
+mod whole {
+    use super::*;
+    use content::tests::{laptop, notes};
+
+    fn center(session: &platform::window::Session) -> ControlCenter {
+        let g = Rc::new(Gfx::new().unwrap());
+        let mut c = ControlCenter::new(g, Worker::start(&std::env::temp_dir()), Watch::start(), Listener::start(), session.id(), Shown { theme: Theme::new(&platform::theme::read(), &Default::default()), notes: notes(3), tiles: Tile::usual() });
+        c.status = laptop();
+        c
+    }
+    /// `back` keeps it from taking the keyboard from whoever uses the PC.
+    fn open(c: &mut ControlCenter, view: View) -> WinId {
+        let place = Place { view, monitor: platform::shell::monitors()[0], top: 8., keyboard: false, back: 1, from: None };
+        if view == View::Pop && let Notes::On(all) = &c.notes { c.pop = Some(all[0].clone()) }
+        c.panel = Some(Panel::new(&c.g, &c.theme, place).unwrap());
+        c.refresh().unwrap();
+        c.panel.as_ref().unwrap().surface.id()
+    }
+    fn written(c: &ControlCenter) -> Option<(String, Sent)> { c.answer.as_ref().and_then(|a| Some((a.line.as_ref()?.text().to_string(), a.sent))) }
+
+    #[test]
+    fn an_answer_goes_its_way_and_is_never_lost() {
+        let Some(session) = platform::window::start().unwrap() else { println!("skipped: another copy is running"); return };
+        let mut c = center(&session);
+        let write = |c: &mut ControlCenter, win, s: &str| c.handle(&Event::Typed { win, text: s.into() }).unwrap();
+        for view in [View::Pop, View::Notes, View::Today] {
+            let win = open(&mut c, view);
+            assert!(!c.panel.as_ref().unwrap().typing, "{view:?} took the keyboard");
+            c.press(Part::Reply(0)).unwrap();
+            assert!(c.panel.as_ref().unwrap().typing);
+            // Nothing to send yet.
+            c.press(Part::Act).unwrap();
+            assert_eq!(written(&c), Some((String::new(), Sent::Writing)));
+            write(&mut c, win, "On my way");
+            c.press(Part::Act).unwrap();
+            write(&mut c, win, " again");
+            c.press(Part::Act).unwrap();
+            assert_eq!((written(&c), c.told.len()), (Some(("On my way".into(), Sent::Waiting)), 1));
+            c.handle(&Event::Told(0, false)).unwrap();
+            assert_eq!(written(&c), Some(("On my way".into(), Sent::Failed)));
+            write(&mut c, win, "!");
+            c.press(Part::Act).unwrap();
+            // The panel may be closed before the app has answered.
+            if view == View::Notes { c.close(false).unwrap(); c.handle(&Event::Told(0, false)).unwrap(); assert_eq!(c.drafts.remove(&0).as_deref(), Some("On my way!")); continue }
+            c.handle(&Event::Told(0, true)).unwrap();
+            assert!(c.answer.is_none() && c.told.is_empty() && c.drafts.is_empty() && c.panel.is_some() == (view == View::Today));
+            c.close(false).unwrap();
+        }
+        // One that was begun is there again the next time, until its notification is gone.
+        let win = open(&mut c, View::Notes);
+        c.press(Part::Reply(0)).unwrap();
+        write(&mut c, win, "Later");
+        c.handle(&Event::Key { win, key: Key::Escape, with: With::default() }).unwrap();
+        assert!(c.answer.is_none() && c.panel.as_ref().is_some_and(|p| !p.typing));
+        c.press(Part::Reply(0)).unwrap();
+        assert_eq!(written(&c), Some(("Later".into(), Sent::Writing)));
+        c.handle(&Event::Notes(notes(0))).unwrap();
+        assert!(c.answer.is_none() && c.drafts.is_empty() && !c.panel.as_ref().unwrap().typing);
+        c.closing = None;
+    }
+
+    #[test]
+    fn a_pop_up_gives_way_and_goes_by_itself() {
+        let Some(session) = platform::window::start().unwrap() else { println!("skipped: another copy is running"); return };
+        let mut c = center(&session);
+        let Notes::On(all) = notes(3) else { unreachable!() };
+        let place = Place { view: View::Pop, monitor: platform::shell::monitors()[0], top: 8., keyboard: false, back: 0, from: None };
+        // Not over something that the user has opened.
+        open(&mut c, View::Panel);
+        c.pop(place, all[1].clone()).unwrap();
+        assert!(c.pop.is_none() && c.panel.as_ref().unwrap().place.view == View::Panel);
+        c.close(false).unwrap();
+        let shown = |c: &ControlCenter| c.pop.as_ref().map(|n| n.id);
+        open(&mut c, View::Pop);
+        assert!(c.open_on().is_none());
+        // The next one takes its place, but not while the user is writing.
+        c.pop(place, all[1].clone()).unwrap();
+        assert_eq!(shown(&c), Some(1));
+        c.pop(place, all[0].clone()).unwrap();
+        c.press(Part::Reply(0)).unwrap();
+        c.pop(place, all[2].clone()).unwrap();
+        c.handle(&Event::Timer(TIMER_POP)).unwrap();
+        assert_eq!(shown(&c), Some(0));
+        c.close(false).unwrap();
+        open(&mut c, View::Pop);
+        c.handle(&Event::Timer(TIMER_POP)).unwrap();
+        assert!(c.panel.is_none() && c.pop.is_none());
+        // Read on a phone, so it isn't new any more.
+        open(&mut c, View::Pop);
+        c.handle(&Event::Notes(notes(0))).unwrap();
+        assert!(c.panel.is_none());
+        c.closing = None;
+    }
+
+    #[test]
+    fn tiles_scroll_and_can_be_chosen() {
+        let Some(session) = platform::window::start().unwrap() else { println!("skipped: another copy is running"); return };
+        let mut c = center(&session);
+        let win = open(&mut c, View::Panel);
+        let first = |c: &ControlCenter| c.panel.as_ref().unwrap().items.iter().find(|i| matches!(i.look, Look::Tile { .. })).map(|i| i.part);
+        for (by, to) in [(-1., Part::Dark), (-9., Part::Screenshot), (-1., Part::Screenshot), (9., Part::Wifi)] { c.handle(&Event::Wheel { win, by }).unwrap(); assert_eq!(first(&c), Some(to)) }
+        for to in [Part::Awake, Part::Screenshot, Part::Wifi] { c.press(Part::More).unwrap(); assert_eq!(first(&c), Some(to)) }
+        c.press(Part::Edit).unwrap();
+        c.press(Part::Pick(0)).unwrap();
+        c.press(Part::Usual).unwrap();
+        let asked: Vec<Vec<Tile>> = c.requests().into_iter().map(|r| if let Request::Tiles(t) = r { t } else { panic!() }).collect();
+        assert_eq!(asked, [Tile::usual()[1..].to_vec(), Tile::usual()]);
+        let (t, screens) = (c.theme.clone(), platform::shell::monitors());
+        c.update(t, asked[0].clone(), &screens).unwrap();
+        c.press(Part::Back).unwrap();
+        assert_eq!(first(&c), Some(Part::Bluetooth));
+        c.closing = None;
     }
 }
 

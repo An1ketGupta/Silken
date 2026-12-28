@@ -130,7 +130,7 @@ mod tests {
     #[test]
     fn notifications_show_each_app_once() {
         let of = |apps: &[&str]| {
-            let all = apps.iter().map(|a| platform::notes::Note { id: 0, app: shell_core::apps::App::new(a, None, None), icon: None, title: String::new(), text: String::new(), at: 0, code: None }).collect();
+            let all = apps.iter().map(|a| platform::notes::Note { id: 0, app: shell_core::apps::App::new(a, None, None), icon: None, title: String::new(), text: String::new(), at: 0, ..Default::default() }).collect();
             groups("", &Status::default(), "", true, &Notes::On(all)).into_iter().find(|g| g.0 == Side::Notes).map(|g| (g.1[0].faces.len(), g.1[0].label.clone()))
         };
         assert_eq!(of(&[]), None);

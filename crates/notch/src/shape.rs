@@ -7,7 +7,7 @@ use std::cell::Cell;
 use ui::glass::{around, around_low, rounded};
 use ui::motion::{follow, jump, spring, v2, v3};
 use ui::Theme;
-use crate::content::{HIGH, OPEN, RAIL};
+use crate::content::{HIGH, LEAST, OPEN, RAIL};
 
 /// Width, height, corner radius and distance from the top edge, in physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -97,7 +97,7 @@ impl Shape {
         let rail = c.CreateContainerVisual()?;
         let [wide, high] = OPEN.map(|n| (n * s).round());
         follow(c, &rail, "Offset", &format!("Vector3(-half, {top} + Round(p.h) - high, 0)"), &o, &[("half", (wide / 2.).round()), ("high", high)])?;
-        follow(c, &rail, "Opacity", "Clamp((p.h - lo) / (high - lo), 0, 1)", &o, &[("lo", high * 0.7), ("high", high * 0.96)])?;
+        follow(c, &rail, "Opacity", "Clamp((p.h - lo) / (high - lo), 0, 1)", &o, &[("lo", LEAST * s * 0.7), ("high", LEAST * s * 0.96)])?;
         all.InsertAtTop(&rail)?;
         all.InsertAtTop(&body)?;
         // The thin border lies on the fill, and is empty inside. Where the notch hangs from the edge, it would cut off the flares.

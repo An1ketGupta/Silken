@@ -17,7 +17,7 @@ pub fn laptop() -> Status {
 }
 fn overlap(a: [f32; 4], b: [f32; 4]) -> bool { a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3] }
 fn fits(what: &str, (v, w, h): Page) {
-    assert_eq!([w, h], OPEN, "{what}: all pages are as large");
+    assert_eq!([w, h], [OPEN[0], if what == "home" { LEAST } else { OPEN[1] }], "{what}: all pages but the first are as large");
     for (n, i) in v.iter().enumerate() {
         let [x, y, iw, ih] = i.area;
         assert!(x >= 0. && y >= 0. && x + iw <= w + 0.01 && y + ih <= h + 0.01 && iw > 0. && ih > 0., "{what}: {:?} {:?}", i.part, i.area);
@@ -45,7 +45,7 @@ pub fn everything_fits_on_the_open_notch(g: &Gfx) {
             for i in 0..add { tasks.add(&format!("A task with a rather long name that has no room {i} today 1h"), NOW); }
             let mut times = Times::default();
             if add == 2 { times.focus.toggle(0) }
-            for month in 1..=12 { fits("home", Home { media: m.as_ref(), now: 0, ticks: 1, times: &times, task: None, tasks: &tasks, today: NOW, month: Day { month, day: 1, ..NOW }, names: ["Wednesday, September 28", "September 2026"], week: &(6, std::array::from_fn(|_| "Mo".into())), line: &Line::new("x"), typing, awake: Some(typing) }.page(g)) }
+            fits("home", Home { media: m.as_ref(), now: 0, ticks: 1, times: &times, task: None, tasks: &tasks, today: NOW, name: "Wednesday, September 28", line: &Line::new("x"), typing, awake: Some(typing) }.page(g));
             for first in [0, 4, 99] { for free in [false, true] { fits("tasks", List { tasks: &tasks, today: NOW, first, line: &Line::default(), typing, on: Some(1), free }.page(g)) } }
         }
     }

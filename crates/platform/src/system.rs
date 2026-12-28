@@ -63,9 +63,10 @@ pub fn time_of(seconds: i64) -> String {
 pub fn day_of(seconds: i64) -> Day { let [year, month, day, ..] = local(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds.max(0) as u64)); Day { year: year as i32, month, day } }
 
 /// Keeps the PC and its screens on for as long as someone holds it. Windows ends it with our program, however that ends.
-pub struct Awake(HANDLE);
+struct Awake(HANDLE);
+unsafe impl Send for Awake {}
 impl Awake {
-    pub fn new() -> Option<Self> {
+    fn new() -> Option<Self> {
         use windows::Win32::System::Power::*;
         let mut why = crate::wide("The user keeps this PC awake");
         let r = REASON_CONTEXT { Version: 0, Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING, Reason: REASON_CONTEXT_0 { SimpleReasonString: PWSTR(why.as_mut_ptr()) } };
@@ -76,6 +77,11 @@ impl Awake {
     }
 }
 impl Drop for Awake { fn drop(&mut self) { unsafe { let _ = CloseHandle(self.0); } } }
+
+/// The one that the user turned on, in the notch or in the Control Center. Both show the same.
+static AWAKE: std::sync::Mutex<Option<Awake>> = std::sync::Mutex::new(None);
+pub fn stays_awake() -> bool { AWAKE.lock().unwrap_or_else(|e| e.into_inner()).is_some() }
+pub fn stay_awake(on: bool) { let mut a = AWAKE.lock().unwrap_or_else(|e| e.into_inner()); if on != a.is_some() { *a = if on { Awake::new() } else { None } } }
 
 /// Milliseconds since 1970, in universal time.
 pub fn now_ms() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64) }

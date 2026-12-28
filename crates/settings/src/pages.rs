@@ -2,6 +2,7 @@
 use platform::startup::Startup;
 use shell_core::agents::{Agent, Link, Links};
 use shell_core::product::{self, NAME};
+use shell_core::toast::Pop;
 use shell_core::settings::{Edge, Engine, Hide, Mode, Settings, WALL_ACCENT, WINDOWS_ACCENT};
 use ui::themes::{LOOKS, find};
 
@@ -18,7 +19,7 @@ pub const STEPS: usize = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
-    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchAgents, NotchCodex, NotchLimits, NotchSound, NotchShots, NotchDownloads, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, BackgroundButton, Wallpaper, AllMonitors, BarHides, Playing, /** By its `id`. */ Theme(&'static str), Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
+    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Pop(Pop), Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchAgents, NotchCodex, NotchLimits, NotchSound, NotchShots, NotchDownloads, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, BackgroundButton, Wallpaper, AllMonitors, BarHides, Playing, /** By its `id`. */ Theme(&'static str), Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
     Files, Everywhere, Engine(Engine), Record, Forget, Startup, StartupApps, TaskbarPage, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
     CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens the source code. */ Source, /** Opens a form on GitHub. */ Form(&'static str), /** Opens a page about the app. */ Read(&'static str), /** Opens the page with new versions. */ Releases, /** Puts everything back before Windows removes us. */ Uninstall,
 }
@@ -162,8 +163,12 @@ impl Facts<'_> {
                 v.push(switch("Show what's playing", if !s.notch.enabled { "Click it for the music card" } else if s.bar.all_monitors { "On the main monitor the notch shows it" } else { "The notch shows it at the moment" }, s.bar.now_playing, Act::Playing));
                 v.push(switch("Show on all monitors", "Otherwise only on the main one", s.bar.all_monitors, Act::AllMonitors));
                 if s.control_center.enabled { v.push(switch("Show notifications", "On the bar and below the clock. Windows asks you first. They are never stored or sent", s.control_center.notifications, Act::Notifications)) }
+                if s.control_center.listens() {
+                    v.push(choice("When one comes", s.control_center.pop, vec![("Pop up", Pop::Calm, Act::Pop(Pop::Calm)), ("Always pop up", Pop::Always, Act::Pop(Pop::Always)), ("Only on the bar", Pop::Never, Act::Pop(Pop::Never))]));
+                    v.push(Item::Text("New ones pop up below the bar, unless \"Do not disturb\" is on in Windows. Windows shows its own at the bottom right as well. To see only ours, turn on \"Do not disturb\" and choose \"Always pop up\".".into()));
+                }
                 v.push(Item::Text("Press Ctrl+Alt+B to use the bar from the keyboard.".into()));
-                if s.control_center.enabled { v.push(Item::Text("Click the network, volume or battery for the Control Center, or press Ctrl+Alt+C. The clock opens the calendar.".into())) }
+                if s.control_center.enabled { v.push(Item::Text("Click the network, volume or battery for the Control Center, or press Ctrl+Alt+C. The clock opens the calendar, and the pencil in the Control Center chooses its tiles.".into())) }
             }
             Page::Notch => {
                 let n = &s.notch;
@@ -283,6 +288,7 @@ pub fn apply(s: &mut Settings, a: Act) -> bool {
         Act::Launcher => s.launcher.enabled ^= true,
         Act::ControlCenter => s.control_center.enabled ^= true,
         Act::Notifications => s.control_center.notifications ^= true,
+        Act::Pop(p) => s.control_center.pop = p,
         Act::StartPanel => s.start.enabled ^= true,
         Act::StartFiles => s.start.files ^= true,
         Act::Recent => s.launcher.recent ^= true,

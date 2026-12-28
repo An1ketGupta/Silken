@@ -15,11 +15,8 @@ pub struct Home<'a> {
     pub task: Option<&'a str>,
     pub tasks: &'a Tasks,
     pub today: Day,
-    /// The first day of the month that is shown.
-    pub month: Day,
-    /// Today and that month in the user's language, the day a week starts on and the names of the days from Monday on.
-    pub names: [&'a str; 2],
-    pub week: &'a (u32, [String; 7]),
+    /// The same in the user's language.
+    pub name: &'a str,
     pub line: &'a Line,
     pub typing: bool,
     /// The PC is kept awake. None if that isn't possible.
@@ -33,7 +30,7 @@ impl Home<'_> {
         const LEFT: f32 = 272.;
         const X: f32 = PAD + LEFT + GAP;
         const SIDE: f32 = WIDE - LEFT - GAP;
-        let mut s = Sheet::new(g, self.names[0], "");
+        let mut s = Sheet::new(g, self.name, "");
         if self.media.is_some() { s.sign(Part::Hide, "\u{E711}", "Hide the notch", HIDE); }
         if let Some(on) = self.awake {
             let i = s.sign(Part::Awake, "\u{EC32}", "Keep awake", "The screen stays on until this is turned off or the notch's app exits");
@@ -55,38 +52,29 @@ impl Home<'_> {
             s.add(Item::new(Part::Said(2), [PAD, HEAD, LEFT, MUSIC], Look::Count { icon: "\u{E8D6}", text: "Nothing is playing".into(), ink: Ink::Quiet }, "Nothing is playing"));
         }
 
-        const TOP: f32 = HEAD + MUSIC + GAP;
-        let f = &self.times.focus;
-        s.add(Item::plain([PAD, TOP, LEFT, FOOT - TOP], Look::Tile));
-        let name = if f.over() { if f.rests() { "Break's over" } else { "Time's up" } } else { self.task.filter(|_| !f.rests()).unwrap_or(f.name()) };
-        s.add(Item::new(Part::Said(3), [PAD + 14., TOP + 9., 150., 18.], text(name, Font::Text, 12., Ink::Quiet), name));
-        let left = down(f.left(self.ticks));
-        s.add(Item::new(Part::Said(5), [PAD + 14., TOP + 26., 140., 40.], text(&left, Font::Title, 32., super::timer::ink(f)), format!("{left} left")));
-        if f.started() && !f.over() { s.add(super::timer::reset([PAD + LEFT - 94., TOP + 18., 36., 36.])) }
-        s.add(super::timer::focus(f, [PAD + LEFT - 52., TOP + 16., 40., 40.]));
-        s.add(super::timer::length(f, self.ticks, [PAD + 6., TOP + 70., LEFT - 12., 56.]));
-
-        const MONTH: f32 = 150.;
-        s.add(Item::plain([X, HEAD, SIDE, MONTH], Look::Tile));
-        let name = self.names[1];
-        s.add(Item { help: "Back to this month", ..Item::new(Part::Today, [X + 8., HEAD + 5., (g.text_width(name, Font::Bold, 12.).ceil() + 18.).min(190.), 24.], Look::Text { text: format!(" {name}"), font: Font::Bold, px: 12., ink: Ink::Strong, right: false }, name) });
-        for (part, icon, x, name) in [(Part::MonthBack, "\u{E76B}", 60., "Month before"), (Part::MonthOn, "\u{E76C}", 34., "Month after")] { s.add(Item::new(part, [X + SIDE - x, HEAD + 5., 26., 24.], Look::Icon(icon, 11., Ink::Strong), name)) }
-        let same = (self.month.year, self.month.month) == (self.today.year, self.today.month);
-        let weeks = self.month.weeks(self.week.0);
-        let dots: Vec<u32> = weeks.iter().flatten().copied().filter(|d| self.tasks.on(Day { day: *d, ..self.month })).collect();
-        let said = format!("{name}{}{}", if same { format!(", today is {}", self.names[0]) } else { String::new() }, if dots.is_empty() { String::new() } else { format!(", tasks due on {}", dots.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")) });
-        s.add(Item::new(Part::Said(6), [X + 8., HEAD + 30., SIDE - 16., MONTH - 34.], Look::Month { names: std::array::from_fn(|i| self.week.1[(i + self.week.0 as usize) % 7].clone()), weeks, today: same.then_some(self.today.day), dots }, said));
-
-        const TASKS: f32 = HEAD + MONTH + GAP;
-        s.add(Item::plain([X, TASKS, SIDE, FOOT - TASKS], Look::Tile));
+        s.add(Item::plain([X, HEAD, SIDE, MUSIC], Look::Tile));
         let open: Vec<_> = self.tasks.all().into_iter().filter(|t| !t.done).collect();
         for (i, t) in open.iter().take(FIT).enumerate() {
-            let (y, (due, ink)) = (TASKS + 5. + i as f32 * 22., due(t, self.today));
-            s.add(Item::plain([X + 8., y, SIDE - 16., 22.], Look::Task { title: t.title.clone(), due, ink, plan: String::new(), done: false, small: true }));
-            s.add(check(t, self.today, [X + 8., y, 24., 22.]));
+            let (y, (due, ink)) = (HEAD + 9. + i as f32 * 24., due(t, self.today));
+            s.add(Item::plain([X + 8., y, SIDE - 16., 24.], Look::Task { title: t.title.clone(), due, ink, plan: String::new(), done: false, small: true }));
+            s.add(check(t, self.today, [X + 8., y, 24., 24.]));
         }
-        if open.is_empty() { s.add(Item::new(Part::Said(7), [X, TASKS + 6., SIDE, 62.], Look::Count { icon: "\u{E9D5}", text: "Nothing to do".into(), ink: Ink::Quiet }, "Nothing to do")) }
-        s.add(new([X + 8., FOOT - 34., SIDE - 16., 26.], self.line, "Add a task", self.typing));
-        s.page()
+        if open.is_empty() { s.add(Item::new(Part::Said(7), [X, HEAD + 8., SIDE, 74.], Look::Count { icon: "\u{E9D5}", text: "Nothing to do".into(), ink: Ink::Quiet }, "Nothing to do")) }
+        s.add(new([X + 8., HEAD + MUSIC - 34., SIDE - 16., 26.], self.line, "Add a task", self.typing));
+
+        // Below both, the timer from the left to the right.
+        const TOP: f32 = HEAD + MUSIC + GAP;
+        const LOW: f32 = LEAST - 14. - TOP;
+        const RULER: f32 = PAD + 168.;
+        let f = &self.times.focus;
+        s.add(Item::plain([PAD, TOP, WIDE, LOW], Look::Tile));
+        let name = if f.over() { if f.rests() { "Break's over" } else { "Time's up" } } else { self.task.filter(|_| !f.rests()).unwrap_or(f.name()) };
+        s.add(Item::new(Part::Said(3), [PAD + 14., TOP + 9., 148., 18.], text(name, Font::Text, 12., Ink::Quiet), name));
+        let left = down(f.left(self.ticks));
+        s.add(Item::new(Part::Said(5), [PAD + 14., TOP + 26., 140., 40.], text(&left, Font::Title, 32., super::timer::ink(f)), format!("{left} left")));
+        s.add(super::timer::length(f, self.ticks, [RULER, TOP + (LOW - 56.) / 2., RIGHT - 104. - RULER, 56.]));
+        if f.started() && !f.over() { s.add(super::timer::reset([RIGHT - 94., TOP + (LOW - 36.) / 2., 36., 36.])) }
+        s.add(super::timer::focus(f, [RIGHT - 54., TOP + (LOW - 40.) / 2., 40., 40.]));
+        s.page_of(LEAST)
     }
 }

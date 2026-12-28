@@ -8,7 +8,7 @@ mod content;
 mod draw;
 mod shape;
 
-use content::{Clocks, Closed, Copied, FIELD, Heights, Helpers, Home, Item, List, Look, MINUTE, MOST, Pack, Page, Part, SHEET, THUMB, Thumb, Thumbs, View, Waiting, Written, rows};
+use content::{Clocks, Closed, Copied, FIELD, Heights, Helpers, Home, Item, List, Look, MINUTE, MOST, OPEN, Pack, Page, Part, SHEET, THUMB, Thumb, Thumbs, View, Waiting, Written, rows};
 use platform::agents;
 use platform::access::{Access, Control, Role};
 use platform::clipboard::{self, Copies};
@@ -20,14 +20,12 @@ use platform::shell::{AppBar, Monitor};
 use platform::shots::Shots;
 use platform::status::{Media, Status, Watch};
 use platform::window::{Keys, Kind, Surface, cancel_timer, timer};
-use platform::system::Awake;
 use platform::worker::{Job, Saved, Worker};
 use platform::{Event, Interface, Key, Rect, Result, Value, WinId, apps, system};
 use shape::{CLOSED_ROUND, EAR, Form, Shape};
 use shell_core::agents::{Agent, Agents, Link, Links, What};
 use shell_core::attention::Waiting as Flashing;
 use shell_core::apps::Handle;
-use shell_core::calendar::Day;
 use shell_core::clips::{Clip, Clips, Copy as Taken, Kind as ClipKind, What as ClipWhat};
 use shell_core::edit::Line;
 use shell_core::note::{self, Kind as RowKind, Notes, Pad};
@@ -124,6 +122,10 @@ struct Stage {
     region: Vec<Rect>,
     /// Where the page begins inside the input window, in pixels.
     at: (f32, f32),
+    /// So much lower than the others is the open page, at 100% scaling. The buttons for the pages are higher by that.
+    up: f32,
+    /// A page of the full height was there since the notch opened.
+    tall: bool,
     hidden: bool,
 }
 
@@ -196,9 +198,6 @@ pub struct Notch {
     tasks: Tasks,
     task_line: Line,
     on: Option<u32>,
-    /// The first day of the month that the calendar shows, the day a week starts on and the names of the days.
-    month: Day,
-    week: (u32, [String; 7]),
     /// Notes, which of them is open, how it is now and how far it is moved up.
     notes: Notes,
     note_line: Line,
@@ -211,7 +210,6 @@ pub struct Notch {
     /// Where both are kept, and whether they have changed since.
     files: [Saved; 2],
     changed: [bool; 2],
-    awake: Option<Awake>,
     /// Where the pointer is on the page.
     over_at: [f32; 2],
     /// The menu, and what it belongs to.
@@ -252,7 +250,7 @@ impl Notch {
         let (tasks, notes) = (shell_core::store::load::<Tasks>(&paths[0]).tidy(), shell_core::store::load::<Notes>(&paths[1]).tidy());
         let theme = draw::own(&l.theme);
         let copies = l.set.clips.then(Copies::watch).flatten();
-        let mut n = Self { g, worker, finder, watch, control, theme, plain: l.theme, set: l.set, bar: l.bar, room: f32::MAX, status: None, lingers: false, stage, mind: Mind::default(), name: String::new(), called: false, along: false, news: None, quiet: String::new(), lit: None, keyboard: false, pressed: None, pointer: Pointer::default(), drag: false, held: None, shelf: Shelf::default(), thumbs: Thumbs::new(), tab: Shown::Home, first: 0, over: false, grab: None, carrying: false, picked: None, pack: Pack::No, clips: Rc::default(), found: vec![], only: 0, line: Line::default(), typing: None, selecting: false, times: Times::default(), ruling: None, tasks, task_line: Line::default(), on: None, month: system::today().month_away(0), week: system::week(), notes, note_line: Line::default(), open: None, pad: Pad::default(), skip: 0., heights: Heights::default(), sure: false, files: paths.map(Saved::new), changed: [false; 2], awake: None, over_at: [0.; 2], menu: None, windows: vec![], flashing: Flashing::default(), asker: 0, agents: Agents::default(), links: Links::default(), view: View::default(), fresh: false, ears: None, seen: None, _shots: shots, _downloads: downloads, _copies: copies, back: 0, out: vec![] };
+        let mut n = Self { g, worker, finder, watch, control, theme, plain: l.theme, set: l.set, bar: l.bar, room: f32::MAX, status: None, lingers: false, stage, mind: Mind::default(), name: String::new(), called: false, along: false, news: None, quiet: String::new(), lit: None, keyboard: false, pressed: None, pointer: Pointer::default(), drag: false, held: None, shelf: Shelf::default(), thumbs: Thumbs::new(), tab: Shown::Home, first: 0, over: false, grab: None, carrying: false, picked: None, pack: Pack::No, clips: Rc::default(), found: vec![], only: 0, line: Line::default(), typing: None, selecting: false, times: Times::default(), ruling: None, tasks, task_line: Line::default(), on: None, notes, note_line: Line::default(), open: None, pad: Pad::default(), skip: 0., heights: Heights::default(), sure: false, files: paths.map(Saved::new), changed: [false; 2], over_at: [0.; 2], menu: None, windows: vec![], flashing: Flashing::default(), asker: 0, agents: Agents::default(), links: Links::default(), view: View::default(), fresh: false, ears: None, seen: None, _shots: shots, _downloads: downloads, _copies: copies, back: 0, out: vec![] };
         n.connect(l.links);
         n.finder.person();
         n.show()?;
@@ -406,8 +404,7 @@ impl Notch {
             (Shown::Named, _) => content::named_after(g, body, &self.name, self.room),
             (Shown::Home, _) => {
                 let today = system::today();
-                let names = [system::written(today, "dddd, d MMMM"), system::written(self.month, "MMMM yyyy")];
-                Home { media: self.media(), now, ticks, times: &self.times, task: self.works_on(), tasks: &self.tasks, today, month: self.month, names: [&names[0], &names[1]], week: &self.week, line: &self.task_line, typing: self.typing == Some(Part::NewTask), awake: Some(self.awake.is_some()) }.page(g)
+                Home { media: self.media(), now, ticks, times: &self.times, task: self.works_on(), tasks: &self.tasks, today, name: &system::written(today, "dddd, d MMMM"), line: &self.task_line, typing: self.typing == Some(Part::NewTask), awake: Some(system::stays_awake()) }.page(g)
             }
             (Shown::Music, _) => content::music(g, self.media(), self.held, now),
             (Shown::Files, _) => Waiting { shelf: &self.shelf, thumbs: &self.thumbs, first: self.first, over: self.over, comes: self.set.shots || self.set.downloads, picked: self.picked.as_ref(), pack: self.pack }.page(g),
@@ -695,7 +692,6 @@ impl Notch {
     fn opened(&mut self) {
         match self.tab {
             Shown::Files => self.check_files(),
-            Shown::Home => self.month = system::today().month_away(0),
             Shown::Notes if self.open.is_none_or(|id| self.notes.get(id).is_none()) => { let first = self.notes.find("").first().map(|n| n.id); self.open_note(first) },
             _ => {}
         }
@@ -756,7 +752,7 @@ impl Notch {
             let charge = |s: &Status| s.battery.map(|b| (b.percent, b.plugged_in));
             if let (Some(a), Some(b)) = (charge(&was), charge(s)) && let Some(n) = power(a, b) {
                 // What keeps the screen on would empty it.
-                if matches!(n, News::Low(_)) { self.awake = None }
+                if matches!(n, News::Low(_)) { system::stay_awake(false) }
                 return self.say(n);
             }
             if let Some(name) = s.headphones.clone().filter(|_| was.headphones != s.headphones) { return self.say(News::Headphones(name)) }
@@ -950,7 +946,7 @@ impl Notch {
             Event::Timer(TIMER_LINGER) => { self.lingers = false; return self.show() }
             // The PC may have slept past the end.
             Event::Timer(TIMER_TIMES) => return self.tick(),
-            Event::ClockChanged => { self.week = system::week(); return self.tick() }
+            Event::ClockChanged => return self.tick(),
             Event::Timer(TIMER_SAVE) => { self.save(); return Ok(()) }
             Event::Copied(ref c) => {
                 // One may still have been on its way when the user turned it off.
@@ -1293,14 +1289,7 @@ impl Notch {
             Part::Check(id) => { self.tasks.check(id); self.keep(0); self.stay(); return self.show() }
             Part::Begin(id) => return self.begin(id),
             Part::More(_) => return self.open_menu(part, self.keyboard),
-            Part::Today => { self.month = system::today().month_away(0); return self.show() }
-            Part::MonthBack | Part::MonthOn => {
-                let to = self.month.month_away(if part == Part::MonthOn { 1 } else { -1 });
-                // Windows can't write the names of others.
-                if (1700..2400).contains(&to.year) { self.month = to }
-                return self.show();
-            }
-            Part::Awake => { self.awake = if self.awake.is_some() { None } else { Awake::new() }; return self.show() }
+            Part::Awake => { system::stay_awake(!system::stays_awake()); return self.show() }
             Part::Note(id) => { self.open_note(Some(id)); return self.show() }
             Part::NewNote => {
                 self.note_line.clear();
@@ -1398,7 +1387,7 @@ impl Notch {
         let own = player::toned(&self.theme, i.tone);
         let (t, s) = (own.as_ref().unwrap_or(&self.theme), self.stage.monitor.scale);
         let ([l, top, w, h], r) = draw::glow(i, self.keyboard, s);
-        glow.SetOffset(v3(l, top))?;
+        glow.SetOffset(v3(l, if tab { top + (self.stage.up * s).round() } else { top }))?;
         glow.SetSize(v2(w, h))?;
         glow.SetBrush(&self.g.draw(w, h, |c| if self.keyboard { paint::ring(c, t, [0., 0., w, h], r, s) } else if i.part == Part::Source { draw::leads(c, t, [0., 0., w, h], self.pressed == Some(i.part), s) } else { paint::lit(c, t, [0., 0., w, h], r, self.pressed == Some(i.part), s) })?)
     }
@@ -1489,7 +1478,7 @@ impl Stage {
         shape.under_rail(g, &own, rail.items[0].area, s)?;
         shape.rail.Children()?.InsertAtTop(&rail.root)?;
         rail.root.SetOpacity(1.)?;
-        Ok(Self { _news: news, access, drops, picture, _scene: scene, input, monitor: l.monitor, shape, layers, rail, all: vec![], region: vec![], shown: None, at: (0., 0.), hidden: true })
+        Ok(Self { _news: news, access, drops, picture, _scene: scene, input, monitor: l.monitor, shape, layers, rail, all: vec![], region: vec![], shown: None, at: (0., 0.), up: 0., tall: false, hidden: true })
     }
 
     /// Width of the page that is shown, at 100% scaling.
@@ -1500,7 +1489,10 @@ impl Stage {
         let (wide, high) = (page.1, page.2);
         let paper = page.0.iter().find(|i| i.look == Look::Player(player::Look::Paper)).and_then(|i| player::toned(t, i.tone));
         self.shape.tint(g, paper.map_or(t.solid, |t| t.solid))?;
-        self.all = page.0.iter().chain(&rail).cloned().collect();
+        self.up = if shown.open() { OPEN[1] - high } else { 0. };
+        self.tall = shown.open() && (self.tall || self.up == 0.);
+        self.all = page.0.clone();
+        self.all.extend(rail.iter().cloned().map(|mut i| { i.area[1] -= self.up; i }));
         // What they lie on, to keep the pointer between them.
         let lies = rail.first().map(|i| i.area);
         if !rail.is_empty() { self.rail.put(g, t, s, rail)? }
@@ -1521,7 +1513,8 @@ impl Stage {
         self.at = (half as f32 - (wide * s / 2.).round(), if away { 0. } else { (top * s).round() });
         // Beside the buttons for the pages, clicks belong to what is behind. The way down to them doesn't, or the notch would close on it.
         let mut parts = vec![Rect::new(0, 0, 2 * half, low)];
-        if let Some([x, y, w, h]) = lies { let x = self.at.0 + x * s; parts.push(Rect::new(x as i32, low, (x + w * s).ceil() as i32, (self.at.1 + (y + h) * s).round() as i32)) }
+        // After a higher page they reach as far down as there: the pointer may still be where it pressed one of them.
+        if let Some([x, y, w, h]) = lies { let (x, up) = (self.at.0 + x * s, if self.tall { 0. } else { self.up }); parts.push(Rect::new(x as i32, low, (x + w * s).ceil() as i32, (self.at.1 + (y + h - up) * s).round() as i32)) }
         let end = parts.last().map_or(low, |p| p.bottom);
         // Limited to less first, the window never takes more than it should.
         if self.region != parts { self.input.region(&parts); self.region = parts }

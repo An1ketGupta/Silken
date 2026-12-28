@@ -105,10 +105,9 @@ fn pictures() {
         t
     };
     let times = |how: u8, now: i64| { let t = clock(how); Clocks { times: &t, now, task: (how == 1).then_some("Send the drafts to Ada") }.page(g) };
-    let week = (0, ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map(String::from));
     let home = |m: Option<&Media>, how: u8, tasks: u8, awake| {
         let (times, tasks) = (clock(how), list(tasks));
-        Home { media: m, now: 0, ticks: 754_000, times: &times, task: None, tasks: &tasks, today: NOW, month: Day { day: 1, ..NOW }, names: ["Monday, 28 December", "December 2026"], week: &week, line: &Line::default(), typing: false, awake: Some(awake) }.page(g)
+        Home { media: m, now: 0, ticks: 754_000, times: &times, task: None, tasks: &tasks, today: NOW, name: "Monday, 28 December", line: &Line::default(), typing: false, awake: Some(awake) }.page(g)
     };
     let heights = Heights::default();
     let notes = |how: u8| {
@@ -146,9 +145,9 @@ fn pictures() {
         let t = own(&Theme::new(&sys, &Settings::default()));
         for (name, page, (items, w, h)) in pages.iter().filter(|p| p.0.starts_with(&only)) {
             let (edge, foot) = (40. * s, 24. * s);
-            let below = if *page == Part::None { vec![] } else { rail(g, *page, [8, 2, 1]) };
+            let below: Vec<Item> = if *page == Part::None { vec![] } else { rail(g, *page, [8, 2, 1]).into_iter().map(|mut i| { i.area[1] -= crate::content::OPEN[1] - h; i }).collect() };
             let (w, h) = (w * s, h * s);
-            let (pw, ph) = ((w + 2. * edge) as u32, (if below.is_empty() { h } else { crate::content::MOST[1] * s } + foot) as u32);
+            let (pw, ph) = ((w + 2. * edge) as u32, (if below.is_empty() { h } else { h + (crate::content::MOST[1] - crate::content::OPEN[1]) * s } + foot) as u32);
             let px = g.pixels(pw, ph, |c| {
                 let behind = [0.45, 0.6, 0.66, 1.];
                 c.fill([0., 0., pw as f32, ph as f32], 0., behind)?;

@@ -34,6 +34,7 @@ pub mod startup;
 pub mod status;
 pub mod system;
 pub mod theme;
+mod toasts;
 pub mod wallpaper;
 mod wifi;
 pub mod window;

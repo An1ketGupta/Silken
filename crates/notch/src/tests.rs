@@ -28,7 +28,7 @@ fn page(g: &Gfx, s: &Status, shown: Shown) -> Page {
             Helpers { agents: &a, links: Links { claude: Link::On, ..Default::default() }, fresh: false, ready: true, view: View::Sessions, first: 0, now: 0 }.page(g)
         }
         Shown::Timer => { let mut t = Times::default(); t.focus.toggle(0); Clocks { times: &t, now: s.media.as_ref().map_or(0, |m| m.title.len() as i64 * 1000), task: None }.page(g) }
-        Shown::Home => Home { media: s.media.as_ref(), now: 0, ticks: 0, times: &Times::default(), task: None, tasks: &some_tasks(), today: content::tests::NOW, month: content::tests::NOW.month_away(0), names: ["Today", "This month"], week: &(0, Default::default()), line: &Line::default(), typing: false, awake: Some(false) }.page(g),
+        Shown::Home => Home { media: s.media.as_ref(), now: 0, ticks: 0, times: &Times::default(), task: None, tasks: &some_tasks(), today: content::tests::NOW, name: "Today", line: &Line::default(), typing: false, awake: Some(false) }.page(g),
         Shown::Tasks => List { tasks: &some_tasks(), today: content::tests::NOW, first: 0, line: &Line::default(), typing: false, on: None, free: true }.page(g),
         Shown::Notes => {
             let mut n = Notes::default();
@@ -64,6 +64,15 @@ fn windows_accepts_the_shape_and_words_fit() {
         let takes = |x: f32, y: f32| st.input.takes((at.0 + x * s) as i32, (at.1 + y * s) as i32);
         let middle = MOST[0] / 2.;
         assert!(takes(5., 300.) && takes(middle, MOST[1] - 39.) && takes(middle, MOST[1] - 5.) && !takes(5., MOST[1] - 5.) && !takes(middle, MOST[1] + 5.));
+        // The first page is lower, and so are its buttons. Only after a higher page the pointer may stay where they were.
+        st.show(&g, &l.theme, &l.set, Shown::Home, page(&g, &laptop(), Shown::Home), below(&g, Shown::Home)).unwrap();
+        let (low, at) = (content::LEAST + content::APART, st.at);
+        let takes = |st: &Stage, y: f32| st.input.takes((at.0 + middle * s) as i32, (at.1 + y * s) as i32);
+        let tab = st.all.iter().find(|i| i.part == Part::Home).unwrap().area;
+        assert!(tab[1] > low && tab[1] + tab[3] < low + content::RAIL, "{tab:?}");
+        assert!(takes(&st, low + 5.) && takes(&st, MOST[1] - 5.));
+        for shown in [Shown::Closed, Shown::Home] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown), below(&g, shown)).unwrap() }
+        assert!(takes(&st, low + 5.) && !takes(&st, low + content::RAIL + 5.));
         // Drawing it again leaves the overview and our panels in front.
         let above = Surface::new(Kind::Panel, "Above").unwrap();
         above.raise();
@@ -339,10 +348,10 @@ fn it_keeps_tasks_notes_and_files(g: &Gfx, control: WinId) {
     // The PC stays awake until that is turned off or the battery is low.
     n.press(Part::Home).unwrap();
     n.press(Part::Awake).unwrap();
-    assert!(n.awake.is_some() && n.items().iter().any(|i| i.part == Part::Awake && i.state == platform::access::State::On(true)));
+    assert!(system::stays_awake() && n.items().iter().any(|i| i.part == Part::Awake && i.state == platform::access::State::On(true)));
     let charge = |percent| Event::Status(Status { battery: Some(platform::status::Battery { percent, plugged_in: false }), ..Default::default() });
     for p in [21, 20] { n.handle(&charge(p)).unwrap() }
-    assert!(n.awake.is_none());
+    assert!(!system::stays_awake());
 
     // Everything on all pages can be reached with the keyboard, and leads back to where it began.
     for (_, part) in PAGES {

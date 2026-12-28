@@ -177,6 +177,22 @@ pub(crate) fn program_of(h: HWND) -> String {
 }
 /// An app that is installed under this id.
 pub(crate) fn by_id(id: &str) -> Option<App> { item(&format!("shell:AppsFolder\\{id}")).and_then(|i| display(&i)).map(|n| App::new(&n, Some(id), None)) }
+/// The apps that registered a class with their shortcut in Start, to hear about their notifications: their id in lower case, and the class.
+pub(crate) fn toast_ears() -> HashMap<String, GUID> {
+    fn links(dir: &std::path::Path, deep: u32, out: &mut Vec<std::path::PathBuf>) {
+        for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = f.path();
+            if f.file_type().is_ok_and(|t| t.is_dir()) { if deep > 0 { links(&path, deep - 1, out) } } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) { out.push(path) }
+        }
+    }
+    let mut all = vec![];
+    for id in [&FOLDERID_CommonPrograms, &FOLDERID_Programs] { if let Some(dir) = unsafe { SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, None) }.ok().and_then(take) { links(dir.as_ref(), 4, &mut all) } }
+    all.iter().filter_map(|path| {
+        let link = item(&path.to_string_lossy())?;
+        let class = unsafe { link.GetCLSID(&PKEY_AppUserModel_ToastActivatorCLSID) }.ok().filter(|c| *c != GUID::zeroed())?;
+        Some((unsafe { link.GetString(&PKEY_AppUserModel_ID) }.ok().and_then(take)?.to_lowercase(), class))
+    }).collect()
+}
 /// The app a process belongs to.
 pub(crate) fn of_process(pid: u32) -> Option<App> {
     let (exe, aumid) = program(pid);
