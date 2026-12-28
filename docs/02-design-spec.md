@@ -253,7 +253,7 @@ Separate groups, 8 px apart:
 - **Behind it** is the dark wallpaper of the theme, whichever side is in use, and white text over a soft shade. Signs, rings and the marked day have the accent. High contrast has no wallpaper.
 - **Scene:** a large light clock at the bottom left, the date, and one line with the battery, the music, the next task, the timer and who waits.
 - **Board:** the clock at the top left, and cards for the month, the battery with headphones and mice, the music and the next three tasks. A card without anything to say isn't there.
-- **Night:** nearly black, with the clock in a ring of light in the accent colour. With "Night look late in the evening" it takes the place of the others from 22:00 to 7:00.
+- **Night:** nearly black, with the clock in a ring of light in the theme's own accent colour, also if the user chose another. With "Night look late in the evening", which is off at first, it takes the place of the others from 22:00 to 7:00. "Show it now" always shows the layout that is chosen.
 - **Everything wanders** by up to 8 pixels, a little each minute, so nothing burns into the screen.
 - **Other monitors** show only the wallpaper, or stay black at night.
 - **It isn't a lock screen,** and Settings says so.
@@ -264,7 +264,9 @@ Separate groups, 8 px apart:
 - **About 90 pixels high** at 100%, at the bottom of the main monitor, near the end of the dock. It stands on the dock where that is and on the edge of the screen elsewhere, and can be dragged. At either end of the dock it takes a step onto it or beside it, so it never covers an icon.
 - **One mood at a time.** What matters most wins: an agent that waits, something just done, asleep, nearly empty, typing, focusing, music, and else it watches the pointer.
 - **It speaks** in a bubble above its head. About an agent that waits, with "Go there" and "Later", until that is answered. About anything else for six seconds. A click makes it say what is next, how full the battery is or what plays.
-- **It moves only in answer to something:** a hop when its mood changes, a nod while typing. With animations off it changes without moving.
+- **It moves like something soft:** it crouches before a jump, stretches on the way up and gives way as it lands, while its shadow stays on the ground. Each mood has a movement of its own: it jumps twice when something is done, waves when an agent waits, sways for a few bars, types with one hand and then the other, takes three breaths and falls asleep, and stretches when it wakes. What it wears moves with it.
+- **It leans a little** to where it looks. Once the pointer has rested for 2 seconds it looks at the user, and blinks four times within 16 seconds. When carried it swings behind the pointer.
+- **It moves only in answer to something, and every movement ends.** With animations off it changes without moving.
 - **It is away** while another app has the whole screen and during ambient mode. It stays out of shared screens if the notch does.
 - **From the keyboard** everything it offers is in Settings, and a waiting agent is in the notch.
 

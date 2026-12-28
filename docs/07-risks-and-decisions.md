@@ -263,5 +263,7 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-28 | A companion in four designs, drawn in code from the accent colour | You asked for 3 or 4 that change with the theme. One drawing then fits all 16 themes, light and dark | Agreed |
 | 2026-12-28 | The companion follows the pointer without a hook, 20 times a second and only while it moves | An exception to "don't poll", with nothing running while the mouse rests. The cost while it moves hasn't been measured | Proposed |
 | 2026-12-28 | The companion notices typing by the text cursor of the app in front | It can't know which key was pressed, in line with the decision about hooks. In apps that don't report it, it won't type along | Proposed |
+| 2026-12-29 | The night look is off at first, has the theme's own colour, and "Show it now" always shows the chosen layout | You saw the same dark screen with every theme: it was after 22:00, and the ring had the accent colour you had chosen for all themes | Proposed |
+| 2026-12-29 | The companion is moved in layers, with a movement for each mood, instead of growing and shrinking as a whole | You didn't like how it moved. The keys are plain lists in `companion\src\moves.rs`, which a test checks for an end and which can be drawn as a strip of film | You asked for it, the movements are proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

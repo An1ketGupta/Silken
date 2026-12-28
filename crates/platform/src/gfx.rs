@@ -242,6 +242,17 @@ impl Canvas<'_> {
             done
         }
     }
+    /// Draws something else wider and higher by these factors, seen from a point.
+    pub fn stretched(&self, [sx, sy]: [f32; 2], [x, y]: [f32; 2], f: impl FnOnce(&Self) -> Result<()>) -> Result<()> {
+        unsafe {
+            let mut old = Matrix3x2::default();
+            self.dc.GetTransform(&mut old);
+            self.dc.SetTransform(&(Matrix3x2 { M11: sx, M12: 0., M21: 0., M22: sy, M31: x - x * sx, M32: y - y * sy } * old));
+            let done = f(self);
+            self.dc.SetTransform(&old);
+            done
+        }
+    }
     /// An outline, written as [`shell_core::path::read`] understands it.
     pub fn path(&self, s: &str) -> Result<Path> {
         use shell_core::path::Step;

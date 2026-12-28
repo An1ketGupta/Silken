@@ -51,6 +51,8 @@ pub fn size(k: f32) -> [f32; 2] { [(PAGE[2] * k).ceil(), (PAGE[3] * k).ceil()] }
 fn stroke(c: &Canvas, s: &str, wide: f32, ink: Rgba) -> Result<()> { c.stroke_path(&c.path(s)?, wide, ink) }
 fn oval(c: &Canvas, [x, y]: [f32; 2], [rx, ry]: [f32; 2], ink: Rgba) -> Result<()> { c.fill([x - rx, y - ry, 2. * rx, 2. * ry], 1000., ink) }
 
+/// Its shadow on the ground.
+pub fn shadow(c: &Canvas) -> Result<()> { oval(c, [100., 203.], [56., 6.], [0., 0., 0., 0.22]) }
 /// Everything but the eyes. `level` is how full it is, from 0 to 1.
 pub fn body(c: &Canvas, who: Friend, p: &Paints, mood: Mood, level: f32) -> Result<()> {
     let b = build(who);
@@ -122,6 +124,15 @@ pub fn pupils(c: &Canvas, who: Friend, p: &Paints, mood: Mood, [gx, gy]: [f32; 2
 /// The middle between the eyes.
 pub fn between(who: Friend) -> [f32; 2] { [100., build(who).eyes] }
 
+/// Where the arm begins, and to which side it is: -1 is left. The cat has its tail on the other side.
+pub fn shoulder(who: Friend) -> ([f32; 2], f32) { let [left, right] = build(who).sides; if who == Friend::Cat { ([left + 3., 140.], -1.) } else { ([right - 3., 140.], 1.) } }
+/// The arm it waves with when somebody waits.
+pub fn arm(c: &Canvas, who: Friend, p: &Paints, mood: Mood) -> Result<()> {
+    if mood != Mood::Calls { return Ok(()) }
+    let ([from, y], way) = shoulder(who);
+    stroke(c, &format!("M{from} {y} C{} {} {} {} {} {}", from + 21. * way, y - 6., from + 31. * way, y - 24., from + 33. * way, y - 44.), 13., p.deep)
+}
+
 /// What it has with it. `note` is the minutes that are left or how full the battery is.
 pub fn extra(c: &Canvas, who: Friend, p: &Paints, mood: Mood, note: &str) -> Result<()> {
     let b = build(who);
@@ -149,9 +160,6 @@ pub fn extra(c: &Canvas, who: Friend, p: &Paints, mood: Mood, note: &str) -> Res
             c.text(note, Font::Bold, if note.len() > 2 { 19. } else { 24. }, [180., 110., 72., 71.], Align::Center, WHITE)
         }
         Mood::Calls => {
-            // The cat has its tail on the other side.
-            let (from, way) = if who == Friend::Cat { (left + 3., -1.) } else { (right - 3., 1.) };
-            stroke(c, &format!("M{from} 140 C{} 134 {} 116 {} 96", from + 21. * way, from + 31. * way, from + 33. * way), 13., p.deep)?;
             c.fill([204., 2., 48., 48.], 24., p.warm)?;
             c.text("!", Font::Title, 34., [204., 1., 48., 47.], Align::Center, p.ink)
         }
@@ -172,6 +180,7 @@ pub fn whole(c: &Canvas, who: Friend, p: &Paints, mood: Mood, level: f32, gaze: 
     body(c, who, p, mood, level)?;
     eyes(c, who, p, mood)?;
     pupils(c, who, p, mood, gaze)?;
+    arm(c, who, p, mood)?;
     extra(c, who, p, mood, note)
 }
 

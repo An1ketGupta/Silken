@@ -764,8 +764,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
         let covered = s.ambient.as_ref().is_some_and(Ambient::is_open);
         let top = s.dock.as_ref().and_then(Dock::top);
         if let Some(c) = &mut s.companion {
-            c.dock(top);
-            let done = c.cover(covered).and_then(|_| glance.as_ref().map_or(Ok(()), |g| c.tell(g.as_ref()))).and_then(|_| c.handle(&e));
+            let done = c.dock(top).and_then(|_| c.cover(covered)).and_then(|_| glance.as_ref().map_or(Ok(()), |g| c.tell(g.as_ref()))).and_then(|_| c.handle(&e));
             for r in c.requests() {
                 match r {
                     companion::Request::Set(n) => wanted = Some(Settings { companion: n, ..s.set.clone() }),

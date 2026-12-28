@@ -335,7 +335,7 @@ Measured on a PC with 8 GB of memory and integrated graphics, using a release bu
 How we meet them:
 
 - Ambient mode has one timer that fires after the time the user chose, looks whether anybody was there, and waits again. While it is seen it draws once a minute. If the time is up but a video or a call needs the screen, it looks again each minute.
-- The companion looks at the pointer 20 times a second while that moves, and not at all while it rests or while the companion can't be seen.
+- The companion looks at the pointer 20 times a second while that moves, and not at all while it rests or while the companion can't be seen. Its movements are lists of keys that the compositor plays. The longest takes 10 seconds, and four single timers let it blink after the pointer has come to rest.
 - React to events. The only regular timer is the clock, once a minute. While the music card is open and something plays, one more moves the time each second. The notch has the same for its music page and its first page, and one for its focus timer and stopwatch: it fires when a time that can be seen changes, and otherwise only at the end.
 - Save tasks and notes 0.7 seconds after the last change and on closing, not with each letter.
 - Decode icons at the size shown, in a cache with a fixed limit.
