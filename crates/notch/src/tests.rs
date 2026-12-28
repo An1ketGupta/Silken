@@ -116,7 +116,7 @@ fn it_hides_until_something_happens(g: &Gfx, control: WinId) {
     n.think(Mind::close).unwrap();
     assert_eq!((n.stage.shown, says(&mut n, None)), (Some(Shown::Closed), Shown::Away));
     // Copied texts and waiting files don't bring it out, but a time that runs does.
-    n.clips.add("Text".into(), 0);
+    Rc::make_mut(&mut n.clips).add("Text".into(), 0);
     n.show().unwrap();
     assert_eq!((n.stage.shown, n.choose_page()), (Some(Shown::Away), Shown::Clips));
     n.times.focus.toggle(system::ticks());
@@ -141,7 +141,7 @@ fn it_shows_the_name(n: &mut Notch) {
     let win = n.stage.input.id();
     let does = |n: &mut Notch, all: &[Event]| { for e in all { n.handle(e).unwrap() } n.stage.shown.unwrap() };
     let (comes, leaves, waits) = (|| Event::Move { win, x: 60, y: 0 }, || Event::Leave { win }, || Event::Timer(TIMER_CALL));
-    (n.clips, n.agents) = (Clips::default(), Agents::default());
+    (n.clips, n.agents) = (Rc::default(), Agents::default());
     // It is still there from before.
     does(n, &[leaves(), waits()]);
     assert_eq!(does(n, &[comes(), waits()]), Shown::Away, "nobody knows the name yet");
@@ -161,7 +161,7 @@ fn it_shows_the_name(n: &mut Notch) {
     n.along(false).unwrap();
     assert_eq!(n.stage.shown, Some(Shown::Away));
     // With something to open it for, resting there does that, too.
-    n.clips.add("Text".into(), 0);
+    Rc::make_mut(&mut n.clips).add("Text".into(), 0);
     assert_eq!(does(n, &[comes(), waits()]), Shown::Named);
     assert_eq!(does(n, &[Event::Timer(TIMER_MIND)]), Shown::Clips);
     assert_eq!(does(n, &[leaves(), Event::Timer(TIMER_MIND)]), Shown::Away);
@@ -179,7 +179,7 @@ fn it_shows_the_name(n: &mut Notch) {
 fn it_says_that_something_was_copied(n: &mut Notch) {
     let copied = |n: &mut Notch, s: Option<&str>| { n.handle(&Event::Copied(s.map(str::to_string))).unwrap(); n.news.clone() };
     n.stage.hidden = false;
-    n.clips = Clips::default();
+    n.clips = Rc::default();
     assert_eq!(copied(n, Some("Text")), None, "the user doesn't want copied texts kept, so nothing is said about them");
     n.set.clips = true;
     assert_eq!((copied(n, Some("Text")), n.stage.shown, n.choose_page()), (Some(News::Copied), Some(Shown::News), Shown::Clips));

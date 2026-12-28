@@ -8,7 +8,7 @@ use platform::shell::Monitor;
 use platform::system;
 use platform::window::{self, Keys, Surface};
 use platform::{Interface, Rect, Result, WinId};
-use shell_core::{apps::App, edit::Line, peek::{Inside, Peek}, search::{Hit, Kind, Open}};
+use shell_core::{apps::App, commands::icon, edit::Line, peek::{Inside, Peek}, search::{Hit, Kind, Open}};
 use std::collections::HashMap;
 use ui::glass::{ROOM as EDGE, rounded};
 use ui::motion::{appear, blink, resize, v2, v3};
@@ -47,7 +47,7 @@ const ROWS: u64 = 10;
 const CHIPS: u64 = 100;
 
 fn heading(h: &Hit) -> &'static str {
-    match h.open { Open::Copy(_) => "Calculator", Open::App(_) => "Apps", Open::Page(_) => "Settings", Open::File { .. } => "Files", Open::Site(_) => "Web address", Open::Web(_) => "Web" }
+    match h.open { Open::Copy(_) => "Calculator", Open::App(_) => "Apps", Open::Page(_) => "Settings", Open::File { .. } => "Files", Open::Window { .. } => "Open windows", Open::Do(_) => "Commands", Open::Clip(_) => "Copied before", Open::Site(_) => "Web address", Open::Web(_) => "Web" }
 }
 
 /// Whether there is more to do with it than opening it.
@@ -111,7 +111,7 @@ fn paint_kinds(c: &Canvas, t: &Theme, chips: &[(f32, f32)], now: Kind, s: f32) -
 
 /// What to ask Windows for a picture of.
 fn subject(h: &Hit) -> Option<App> {
-    match &h.open { Open::App(a) => Some(a.clone()), Open::File { path, .. } => Some(App::new("", None, Some(path))), _ => None }
+    match &h.open { Open::App(a) | Open::Window { app: a, .. } => Some(a.clone()), Open::File { path, .. } => Some(App::new("", None, Some(path))), _ => None }
 }
 
 /// Draws the rows, with the end of the search line at the top.
@@ -123,7 +123,7 @@ fn paint_rows(g: &Gfx, c: &Canvas, t: &Theme, hits: &[Hit], rows: &[(f32, f32, b
         if *new { c.text(if recent { RECENT } else { heading(hit) }, Font::Bold, t.size.small * s, [SIDE * s, y - HEAD * s, w - 40. * s, HEAD * s], Align::Left, t.text2)? }
         let (main, side) = if chosen == Some(i) { (t.on_pick, t.on_pick2) } else { (t.text, t.text2) };
         let sum = matches!(hit.open, Open::Copy(_));
-        let icon = match hit.open { Open::Page(_) => "\u{E713}", Open::Site(_) | Open::Web(_) => "\u{E774}", _ => "" };
+        let icon = match hit.open { Open::Page(_) => "\u{E713}", Open::Site(_) | Open::Web(_) => "\u{E774}", Open::Clip(_) => "\u{E77F}", Open::Do(d) => icon(d), _ => "" };
         if !icon.is_empty() { c.text(icon, Font::Icon, 19. * s, [SIDE * s, y, ICON * s, high], Align::Center, main)? }
         let from = if sum { SIDE } else { SIDE + ICON + 14. } * s;
         let aside = g.text_width(&hit.detail, Font::Text, t.size.small * s).min(200. * s);
@@ -228,6 +228,12 @@ impl Panel {
         let [x, y, _, h] = self.more.and_then(|i| self.rows.get(i)).map_or([0.; 4], |r| more_in(*r));
         let s = self.monitor.scale;
         self.on_screen(((EDGE + x) * s) as i32, ((EDGE + y + h + 4.) * s) as i32)
+    }
+    /// Where a question about a row belongs: below its name.
+    pub fn below_row(&self, i: usize) -> (i32, i32) {
+        let (y, h, _) = self.rows.get(i).copied().unwrap_or_default();
+        let s = self.monitor.scale;
+        self.on_screen(((EDGE + SIDE + ICON) * s) as i32, ((EDGE + y + h) * s) as i32)
     }
     /// Whether this is the button for more. It takes the whole height of the row, so it is easy to hit.
     pub fn on_more(&self, x: i32, y: i32) -> bool {
@@ -535,5 +541,31 @@ mod tests {
         for v in [54 + all.len() as u32, 0, 54, 40, w, (3 * h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend(v.to_le_bytes()) }
         f.extend(all);
         std::fs::write(dir.join("launcher-rows.bmp"), f).unwrap();
+
+        // Everything that isn't opened: windows, commands with their icons, and copied texts.
+        use shell_core::{clips::Clip, commands::{State as Can, offers}};
+        let clip = Clip { text: String::new(), pinned: false, at: 0 };
+        let mut hits = vec![Hit { open: Open::Window { handle: 1, app: App::new("Excel", None, None) }, name: "Budget 2026 with a rather long name that can't fit in the room there is here.xlsx".into(), detail: "Excel".into() }];
+        hits.extend(offers(&Can { dark: false, overview: true, muted: Some(false), track: Some((true, true, true)) }).into_iter().map(|o| Hit { open: Open::Do(o.what), name: o.name, detail: o.detail.into() }));
+        hits.push(Hit { open: Open::Clip(clip), name: "ship to 5 Main Street".into(), detail: "Copied 3 minutes ago".into() });
+        let (rows, height) = layout(&hits, false, true);
+        let h = ((height - FIELD) * s) as u32;
+        let mut both = vec![];
+        for dark in [true, false] {
+            let t = Theme::new(&platform::theme::System { dark, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None }, &Default::default());
+            both.push(g.pixels(w, h, |c| {
+                c.fill([0., 0., w as f32, h as f32], 0., t.solid)?;
+                paint::picked(c, &t, [PAD * s, (rows[1].0 - FIELD) * s, w as f32 - 2. * PAD * s, ROW * s], false, s)?;
+                paint_kinds(c, &t, &chips(&g, t.size.body, s), Kind::All, s)?;
+                paint_rows(&g, c, &t, &hits, &rows, false, Some(1), FIELD, w as f32, s)
+            }).unwrap());
+        }
+        // Side by side.
+        let line = w as usize * 4;
+        let all: Vec<u8> = both[0].chunks(line).zip(both[1].chunks(line)).flat_map(|(a, b)| [a, b].concat()).collect();
+        let mut f = b"BM".to_vec();
+        for v in [54 + all.len() as u32, 0, 54, 40, 2 * w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend(v.to_le_bytes()) }
+        f.extend(all);
+        std::fs::write(dir.join("launcher-commands.bmp"), f).unwrap();
     }
 }

@@ -7,6 +7,7 @@ pub mod calc;
 pub mod calendar;
 pub mod clips;
 pub mod code;
+pub mod commands;
 pub mod crash;
 pub mod edit;
 pub mod fullscreen;

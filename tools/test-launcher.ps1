@@ -28,7 +28,7 @@ function Chosen { # The name of the selected result
 # Files of our own to preview, rename and recycle. Not in the folder for temporary files, because those are left out.
 $own = "$Root\scratch\test-files"; Remove-Item $own -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $own | Out-Null
 "Hello from the launcher's test" | Set-Content "$own\zqlaunchertest.txt" -Encoding ascii
-$script:Shell = Start-Process $Exe "--no-setup --timing --data `"$data`"" -PassThru; [void][Desk]::WaitVisible('Dock picture', 5000); Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000)
+$script:Shell = Start-Process $Exe "--no-setup --timing --only `"Character Map`" --data `"$data`"" -PassThru; [void][Desk]::WaitVisible('Dock picture', 5000); Start-Sleep -Milliseconds 300; [void][Desk]::Calm(8000)
 $before = [Desk]::Front(); $mine = @(Get-Process charmap -ErrorAction SilentlyContinue).Id
 try {
   if (Get-Content "$data\logs\shell.log" | Where-Object { $_ -like "*launcher's shortcut is taken*" }) { throw 'Alt+Space is taken by another app on this PC' }
@@ -98,6 +98,25 @@ try {
   Check 'opens from the bar menu' (Wait-For { Is-Open }); [Desk]::Keys(0x1B)
   Check 'a real list of apps arrives' (Wait-For { @(Select-String -Path "$data\apps.toml" -Pattern '^\[\[apps\]\]').Count -gt 20 } 15000)
   Check 'lists the files of the PC' (Wait-For { Test-Path "$data\index\C.names" } 60000)
+  # Only windows of the test are listed. Restart is only looked at, never chosen.
+  # Its window starts out of sight, so that Enter has to bring it back.
+  $map = Start-Process charmap -PassThru
+  if (Wait-For { $map.Refresh(); $map.MainWindowHandle -ne 0 } 6000) {
+    ([System.Windows.Automation.AutomationElement]::FromHandle($map.MainWindowHandle)).GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).SetWindowVisualState('Minimized')
+    [void](Wait-For { [Desk]::Front() -ne 'Character Map' }); Start-Sleep -Milliseconds 300
+    [void](Open-It); Type-It 'CHARACTER MAP'; $row = { Results | Where-Object Name -eq 'Character Map, Character Map' }
+    Check 'finds an open window' (Wait-For { & $row }) "$(@(Results).Count) results"
+    $n = 0; while ((Chosen) -ne 'Character Map, Character Map' -and $n++ -lt 8) { [Desk]::Keys(0x28) }
+    if ((Chosen) -eq 'Character Map, Character Map') { [Desk]::Keys(0x0D); Check 'Enter switches to it' (Wait-For { [Desk]::Front() -eq 'Character Map' }) ([Desk]::Front()) } else { Check 'the window can be chosen' $false; [Desk]::Keys(0x1B); [Desk]::Keys(0x1B) }
+  } else { Check 'the test has a window to find' $false }
+  Stop-Process $map.Id -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500
+  [void](Open-It); Type-It 'RESTART'; Check 'finds a command' (Wait-For { (Results)[0].Name -eq 'Restart the PC..., Asks first' })
+  [Desk]::Keys(0x1B); Type-It 'DARK LOOK'; $found = Wait-For { (Chosen) -like 'Switch to the * look, Bar, dock and panels' }; Check 'finds the look' $found
+  if ($found) {
+    $to = if ((Chosen) -like '*dark look,*') { 'dark' } else { 'light' }
+    [Desk]::Keys(0x0D); Check 'Enter changes the look' (Wait-For { Select-String -Path "$data\settings.toml" -Pattern "^mode = [`"']$to[`"']" -Quiet }) "$to, $(Select-String -Path "$data\settings.toml" -Pattern '^mode')"
+    Start-Sleep -Milliseconds 1200; [void][Desk]::Calm(5000)
+  } else { [Desk]::Keys(0x1B); [Desk]::Keys(0x1B) }
   # Dragged out, into a window of ours that is there first, so it can't take the keyboard later.
   $drop = Start-Process "$PSHOME\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\drops.ps1`" -Out `"$data\dropped.txt`" -Drag `"$PSCommandPath`"" -PassThru
   [void](Wait-For { [Desk]::FindWindowW([NullString]::Value, 'Drop here') -ne [IntPtr]::Zero } 8000); Start-Sleep -Milliseconds 600

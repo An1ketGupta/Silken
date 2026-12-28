@@ -44,6 +44,12 @@ The first time, listing your files takes from a few seconds to a few minutes. Wh
 
 Type an address such as `github.com` to open it in your browser.
 
+The launcher also finds:
+
+- **Open windows**, by their title or app. `Enter` brings the window to the front.
+- **Texts you copied**, if you turned on the clipboard page of the notch. `Enter` copies the text again, so you can paste it. It looks through the beginning of long texts only.
+- **Commands.** Type `dark mode`, `lock`, `sleep`, `restart`, `shut down`, `sign out`, `mute`, `pause`, `next track`, `show desktop`, `overview` or `settings`. Restarting, shutting down and signing out ask you first. “Dark mode” changes the bar, the dock and our panels, like the switch in the Control Center. Windows and your other apps keep their own look.
+
 ## Doing something with a file
 
 Choose a file or folder in the launcher, then:

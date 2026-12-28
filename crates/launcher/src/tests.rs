@@ -1,5 +1,6 @@
 use super::*;
 use platform::Rect;
+use shell_core::clips::Clips;
 use shell_core::peek::Inside;
 use platform::window::start;
 use shell_core::options::Recent;
@@ -140,10 +141,10 @@ fn what_else_a_result_offers() {
     assert!(!l.carrying && l.open && l.history == History::default());
 
     // Gone from the list once it is in the Recycle Bin, and what comes next is never a web search.
-    l.handle(&Event::Recycled { path: "C:\\else".into(), done: Err(Refused::InUse) }).unwrap();
-    assert_eq!(l.hits.len(), 2);
-    l.open = true;
-    l.handle(&Event::Recycled { path: dir.into(), done: Ok(()) }).unwrap();
+    // Only the list: whether the launcher stays depends on the window in front, which is anyone's here.
+    l.binned("C:\\else", &Err(Refused::InUse)).unwrap();
+    assert!(l.hits.len() == 2 && l.note.as_deref() == Some(Refused::InUse.why()));
+    l.binned(dir, &Ok(())).unwrap();
     assert!(l.hits.is_empty() && l.chosen.is_none() && l.files.is_empty());
 
     // Something of ours that is dragged closes it at the edge that is seen, not at that of the window.
@@ -156,6 +157,40 @@ fn what_else_a_result_offers() {
     assert!(l.open);
     l.handle(&Event::DragOver { win, x: ox, y: oy }).unwrap();
     assert!(!l.open && !l.carrying);
+    l.open = true;
+    l.requests();
+
+    // Windows, commands and copied texts. They are never opened here, and what could lose work asks first.
+    let handle = 77;
+    let window = Window { handle, title: "Zebra plan".into(), app: App::new("Test Painter", Some("test.painter"), None), minimized: false };
+    let mut clips = Clips::default();
+    clips.add("a zebra crossing".into(), system::now_ms());
+    l.lend(Some(Rc::new(clips)));
+    (l.kind, l.line) = (Kind::All, Line::default());
+    l.handle(&Event::Typed { win, text: "zebra".into() }).unwrap();
+    assert_eq!((l.hits.len(), l.chosen), (2, None), "a copied text isn't chosen while files may still turn up");
+    l.handle(&Event::WindowList(vec![window.clone()])).unwrap();
+    assert!(matches!(l.hits[0].open, Open::Window { handle: 77, .. }) && l.chosen == Some(0));
+    assert_eq!(l.hits.iter().map(|h| h.open.is_last()).collect::<Vec<_>>(), [false, true, true]);
+    key(&mut l, Key::Down, with);
+    l.handle(&Event::WindowList(vec![])).unwrap();
+    assert_eq!((l.hits.len(), l.chosen), (3, Some(1)), "the list stays as it is once something is chosen");
+    l.line = Line::default();
+    l.handle(&Event::Typed { win, text: "restart".into() }).unwrap();
+    assert_eq!(l.hits[0].open, Open::Do(Command::Restart));
+    key(&mut l, Key::Enter, with);
+    let ask = l.menu.as_ref().map(|m| m.id()).unwrap();
+    l.handle(&Event::Key { win: ask, key: Key::Enter, with }).unwrap();
+    assert!(l.open && l.menu.is_none(), "Enter twice cancels");
+    l.line = Line::default();
+    l.handle(&Event::Typed { win, text: "dark look".into() }).unwrap();
+    let look = Command::Look(!l.theme.dark);
+    l.requests();
+    assert_eq!(l.hits[0].open, Open::Do(look));
+    key(&mut l, Key::Enter, with);
+    assert!(!l.open && matches!(l.requests()[..], [Request::Do(c)] if c == look));
+    assert_eq!(l.history, History::default());
+    l.lend(None);
     l.open = true;
     l.requests();
 

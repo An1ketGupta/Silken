@@ -158,7 +158,8 @@ pub struct Notch {
     /// Files from here are being dragged.
     carrying: bool,
     /// The text that was copied, and which of it fits what is typed.
-    clips: Clips,
+    /// Lent to the launcher while that is open.
+    clips: Rc<Clips>,
     found: Vec<usize>,
     /// The first text that is shown.
     first_clip: usize,
@@ -194,7 +195,7 @@ impl Notch {
         let stage = Stage::new(&g, &l)?;
         let shots = l.set.shots.then(Shots::watch).flatten();
         let copies = l.set.clips.then(Copies::watch).flatten();
-        let mut n = Self { g, worker, finder, watch, control, theme: l.theme, set: l.set, bar: l.bar, room: f32::MAX, status: None, lingers: false, stage, mind: Mind::default(), name: String::new(), called: false, along: false, news: None, quiet: String::new(), lit: None, keyboard: false, pressed: None, pointer: Pointer::default(), drag: false, held: None, shelf: Shelf::default(), thumbs: Thumbs::new(), tab: Shown::Music, first_file: 0, over: false, grab: None, carrying: false, clips: Clips::default(), found: vec![], first_clip: 0, line: Line::default(), typing: false, selecting: false, times: Times::default(), menu: None, agents: Agents::default(), link: Link::Off, ears: None, seen: None, _shots: shots, _copies: copies, back: 0, out: vec![] };
+        let mut n = Self { g, worker, finder, watch, control, theme: l.theme, set: l.set, bar: l.bar, room: f32::MAX, status: None, lingers: false, stage, mind: Mind::default(), name: String::new(), called: false, along: false, news: None, quiet: String::new(), lit: None, keyboard: false, pressed: None, pointer: Pointer::default(), drag: false, held: None, shelf: Shelf::default(), thumbs: Thumbs::new(), tab: Shown::Music, first_file: 0, over: false, grab: None, carrying: false, clips: Rc::default(), found: vec![], first_clip: 0, line: Line::default(), typing: false, selecting: false, times: Times::default(), menu: None, agents: Agents::default(), link: Link::Off, ears: None, seen: None, _shots: shots, _copies: copies, back: 0, out: vec![] };
         n.connect(l.link);
         n.finder.person();
         n.show()?;
@@ -202,6 +203,8 @@ impl Notch {
         n.raise();
         Ok(n)
     }
+    /// What was copied lately, for the launcher to look through.
+    pub fn copies(&self) -> Rc<Clips> { self.clips.clone() }
     pub fn requests(&mut self) -> Vec<Request> { std::mem::take(&mut self.out) }
 
     /// Call when a setting, the look or the monitors changed.
@@ -220,7 +223,7 @@ impl Notch {
         if self.set.clips != l.set.clips {
             self._copies = l.set.clips.then(Copies::watch).flatten();
             // Turning it off forgets everything, pinned or not.
-            if !l.set.clips { self.clips = Clips::default(); self.line.clear(); self.find() }
+            if !l.set.clips { self.clips = Rc::default(); self.line.clear(); self.find() }
         }
         (self.theme, self.set, self.bar) = (l.theme, l.set, l.bar);
         self.connect(l.link);
@@ -423,7 +426,7 @@ impl Notch {
     fn clip(&self, i: u16) -> Option<usize> { self.found.get(i as usize).copied() }
     fn pin(&mut self, at: usize) -> Result<()> {
         let Some(text) = self.clips.get(at).map(|c| c.text.clone()) else { return Ok(()) };
-        self.clips.pin(at);
+        Rc::make_mut(&mut self.clips).pin(at);
         self.find();
         // Pinned ones come first, so it went somewhere else. The keyboard goes along.
         if self.keyboard && let Some(to) = self.found.iter().position(|i| self.clips.get(*i).is_some_and(|c| c.text == text)) {
@@ -635,7 +638,7 @@ impl Notch {
         }
     }
 
-    fn forget_clip(&mut self, at: Option<usize>) -> Result<()> { if let Some(i) = at { self.clips.remove(i); self.find() } self.show() }
+    fn forget_clip(&mut self, at: Option<usize>) -> Result<()> { if let Some(i) = at { Rc::make_mut(&mut self.clips).remove(i); self.find() } self.show() }
 
     pub fn handle(&mut self, e: &Event) -> Result<()> {
         if let Some((m, _)) = &mut self.menu {
@@ -666,7 +669,7 @@ impl Notch {
             Event::Copied(ref s) => {
                 // One may still have been on its way when the user turned it off.
                 if !self.set.clips { return Ok(()) }
-                if let Some(s) = s { self.clips.add(s.clone(), system::now_ms()); self.find() }
+                if let Some(s) = s { Rc::make_mut(&mut self.clips).add(s.clone(), system::now_ms()); self.find() }
                 if self.mind.is_open() { return if self.tab == Shown::Clips { self.show() } else { Ok(()) } }
                 // Unlike a text that was picked here, this can be turned off. It never takes the place of something else:
                 // a screenshot, for one, is copied and saved at the same time.
@@ -897,7 +900,7 @@ impl Notch {
             Part::Session(i) => if let Some(w) = self.agents.sessions().get(i as usize).map(|s| s.window) { return self.go_to(w) },
             Part::Clip(i) => if let Some(t) = self.clip(i).and_then(|c| self.clips.get(c)).map(|c| c.text.clone()) { return self.copy_text(&t) },
             Part::Pin(i) => if let Some(c) = self.clip(i) { return self.pin(c) },
-            Part::Clear if self.tab == Shown::Clips => { self.clips.clear(); self.find(); return self.show() }
+            Part::Clear if self.tab == Shown::Clips => { Rc::make_mut(&mut self.clips).clear(); self.find(); return self.show() }
             Part::Focus => { self.times.focus.toggle(system::ticks()); return self.show() }
             Part::FocusReset => { self.times.focus.reset(); return self.show() }
             Part::Minutes(n) => { self.times.focus.set(n.into()); return self.show() }

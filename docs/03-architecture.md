@@ -132,6 +132,10 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 - **Left out** is what is in folders such as `node_modules`, `.git`, caches and temporary folders, and in any folder with a `CACHEDIR.TAG`. The folders themselves are found. Files that belong to Windows or to programs come after the user's own.
 - **Links** to other folders aren't followed, and folders that are only in the cloud aren't opened, because that would make their program ask the internet.
 
+### Windows, copied texts and commands in the launcher
+
+The launcher gets the list of windows that the dock and overview also use, and asks for a new one when it opens, because titles change without notice. The notch keeps the copied texts. `app` lends them to the launcher for as long as that is open, so neither crate knows the other. `core::commands` says what can be done and what it is called; the launcher locks, sleeps and shuts down itself, and asks `app` for the rest.
+
 ### Changing files
 
 `platform::changes` is the only place that changes the user's files, and only when they chose it in the launcher.

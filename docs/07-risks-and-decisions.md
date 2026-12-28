@@ -222,5 +222,9 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-28 | Moving to the Recycle Bin is only in the menu, without a key and without asking again | The Delete key belongs to the text. The file can be brought back, and Windows asks when it couldn't | Proposed |
 | 2026-12-28 | Renaming never replaces a file, and main folders can't be renamed or recycled | A search finds folders that people don't expect there | Proposed |
 | 2026-12-28 | A file dragged out of the launcher is copied or linked, never moved | The same as in the notch | Proposed |
+| 2026-12-28 | The launcher finds copied texts only while the clipboard page of the notch is on, and then the same ones | One promise about the clipboard, and one switch for it | Proposed |
+| 2026-12-28 | "Dark mode" in the launcher changes our own look, not that of Windows | The same as in the Control Center. Windows has no supported way for apps to change its own | Proposed |
+| 2026-12-28 | Enter on Restart, Shut down or Sign out asks first, with Cancel chosen. Lock and Sleep don't ask | The first could lose work. The same as in the menu of the bar | Proposed |
+| 2026-12-28 | An app comes before its open windows | Enter after an app's name has always opened the app | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".
