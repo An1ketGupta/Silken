@@ -137,8 +137,11 @@ Separate groups, 8 px apart:
 
 ### Notch
 
-- **Look:** light or dark like the other pieces, in the middle of the top edge of the main monitor. Its dark colour is close to black, darker than that of the panels, so that it seems to belong to the edge of the screen. It hangs from the edge and flares out where it meets it, or floats below it as a pill if the user prefers that. In high contrast it has the system colours and an outline.
+- **Look:** light or dark like the other pieces, at the top edge of the main monitor, in the middle until the user moves it. Its dark colour is close to black, darker than that of the panels, so that it seems to belong to the edge of the screen. It hangs from the edge and flares out where it meets it, or floats below it as a pill if the user prefers that. In high contrast it has the system colours and an outline.
 - **Closed, 38 px high,** in three parts. At the left the cover, or a sign for the timer or an agent. Then the title and artist, or the task that the focus timer is for. At the right what goes on beside it: the agent that waits, the time, how many agents work, and a small sign in the colour of the cover: bars while something plays, or a pause sign. The bars don't move. A thin orange line at the bottom shows how much of the focus timer is over. It gets narrower when the groups of the bar need the room, first without the artist, then without what matters least at the right.
+- **Moving it:** the closed notch can be dragged to the left and right along the top edge, and the open one wherever there is nothing to press. It never leaves the edge. Closed, it stops where the groups of the bar begin, and makes way when they get wider; without the bar it can go to both ends. Open, it only has to stay on the screen, and goes back to its place when it closes. Within 12 px of the middle it goes exactly there. The place is kept as a part of the width, so it also fits another screen. While a new screenshot or download is shown, dragging takes the file instead.
+- **Moving it without dragging:** a right-click where there is nothing else, or the menu key in the open notch, has At the left, In the middle and At the right.
+- **Where the notch is** also means the hidden one: "the middle of the top edge" below is wherever the user put it.
 - **Hidden while it has nothing to show.** It comes when something plays, while the focus timer or the stopwatch runs, while a coding agent waits for an answer, and for news. A paused track stays for ten seconds. Files or copied texts that wait don't bring it out.
 - **Opening it while it is hidden:** a click at the middle of the top edge, dragging files there, or `Ctrl+Alt+N`. Resting there for 1.2 seconds does it too, if there is a track, a file, a copied text, a started timer or a session of a coding agent.
 - **With the user's name:** the pointer resting at the middle of the top edge for 0.18 seconds brings the hidden notch out, together with the bar. It shows only the user's first name, as Windows knows it, or else the name of the account. It also comes when the bar slides in for another reason, and goes away with it, or 0.3 seconds after the pointer has left. With a bar that always stays, only the pointer brings it. One that was sent away with the cross stays away.
@@ -248,9 +251,33 @@ Separate groups, 8 px apart:
 - **If a closing window asks something** in a dialog, the overview steps aside for it.
 - **Only the current virtual desktop's windows** are shown, as in the dock.
 
+### Ambient mode
+
+- **It comes** once nobody has touched the PC for 1, 3, 5, 10 or 30 minutes, and fades in over 0.9 seconds. The first key is swallowed, as with a screen saver. The mouse has to move more than 8 pixels, so a bumped table doesn't count.
+- **Behind it** is the dark wallpaper of the theme, whichever side is in use, and white text over a soft shade. Signs, rings and the marked day have the accent. High contrast has no wallpaper.
+- **Scene:** a large light clock at the bottom left, the date, and one line with the battery, the music, the next task, the timer and who waits.
+- **Board:** the clock at the top left, and cards for the month, the battery with headphones and mice, the music and the next three tasks. A card without anything to say isn't there.
+- **Night:** nearly black, with the clock in a ring of light in the theme's own accent colour, also if the user chose another. With "Night look late in the evening", which is off at first, it takes the place of the others from 22:00 to 7:00. "Show it now" always shows the layout that is chosen.
+- **Everything wanders** by up to 8 pixels, a little each minute, so nothing burns into the screen.
+- **Other monitors** show only the wallpaper, or stay black at night.
+- **Notifications** don't pop up over it. They are in the list afterwards.
+- **It isn't a lock screen,** and Settings says so.
+
+### Companion
+
+- **Four to choose from:** Drop, Cat, Ghost and Robot. Each is filled up to the level of the battery, like water in a glass, in the accent colour of the theme. Colours that are too dark or too light for a face are brought nearer to the middle.
+- **About 90 pixels high** at 100%, at the bottom of the main monitor, near the end of the dock. It stands on the dock where that is and on the edge of the screen elsewhere, and can be dragged. At either end of the dock it takes a step onto it or beside it, so it never covers an icon.
+- **One mood at a time.** What matters most wins: an agent that waits, something just done, asleep, nearly empty, typing, focusing, music, and else it watches the pointer.
+- **It speaks** in a bubble above its head. About an agent that waits, with "Go there" and "Later", until that is answered. About anything else for six seconds. A click makes it say what is next, how full the battery is or what plays.
+- **It moves like something soft:** it crouches before a jump, stretches on the way up and gives way as it lands, while its shadow stays on the ground. Each mood has a movement of its own: it jumps twice when something is done, waves when an agent waits, sways for a few bars, types with one hand and then the other, takes three breaths and falls asleep, and stretches when it wakes. What it wears moves with it.
+- **It leans a little** to where it looks. Once the pointer has rested for 2 seconds it looks at the user, and blinks four times within 16 seconds. When carried it swings behind the pointer.
+- **It moves only in answer to something, and every movement ends.** With animations off it changes without moving.
+- **It is away** while another app has the whole screen and during ambient mode. It stays out of shared screens if the notch does.
+- **From the keyboard** everything it offers is in Settings, and a waiting agent is in the notch.
+
 ### Settings
 
-One window with these pages: General, Dock, Top bar, Notch, Launcher, Appearance, Privacy and About. Changes apply immediately, with no Save button.
+One window with these pages: General, Dock, Top bar, Notch, Launcher, Ambient mode, Companion, Appearance, Privacy and About. Changes apply immediately, with no Save button.
 
 It is an ordinary window with a title bar, and is in the dock like any other app. It opens from the bar's menu, the dock's menu, or by starting the program again. The last piece that is on can't be turned off.
 

@@ -9,7 +9,7 @@ use ui::motion::{follow, jump, spring, v2, v3};
 use ui::Theme;
 use crate::content::{HIGH, LEAST, OPEN, RAIL};
 
-/// Width, height, corner radius and distance from the top edge, in physical pixels.
+/// Width, height, corner radius and distance from the top edge, in physical pixels. Where along the edge it is comes separately.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Form { pub w: f32, pub h: f32, pub r: f32, pub top: f32 }
 
@@ -19,17 +19,20 @@ pub const EAR: f32 = 9.;
 const SHADOW: [f32; 2] = [56., 150.];
 
 pub struct Shape {
-    /// Its corner is the middle of the top edge.
+    /// Its corner is at the top edge, where the middle of the shape is.
     pub root: ContainerVisual,
     /// As large as the shape, which cuts off what is on it.
     body: ContainerVisual,
-    /// The size now as `w`, `h`, `r` and `top`.
+    /// The size now as `w`, `h`, `r` and `top`, and its place along the edge as `x`.
     p: CompositionPropertySet,
     /// Holds the buttons for the pages. It follows the lower edge, and can only be seen when the shape is nearly open.
     pub rail: ContainerVisual,
     form: Cell<Option<Form>>,
     /// It has been animated, and may still be moving.
     moved: Cell<bool>,
+    /// The same two for its place along the edge.
+    x: Cell<Option<f32>>,
+    slid: Cell<bool>,
     /// The left and the right flare, if it has any, with their size.
     ears: Vec<SpriteVisual>,
     ear: u32,
@@ -40,10 +43,11 @@ impl Shape {
     pub fn new(g: &Gfx, t: &Theme, floating: bool, s: f32) -> Result<Self> {
         let c = &g.comp;
         let p = c.CreatePropertySet()?;
-        for n in [h!("w"), h!("h"), h!("r"), h!("top")] { p.InsertScalar(n, 0.)? }
+        for n in [h!("w"), h!("h"), h!("r"), h!("top"), h!("x")] { p.InsertScalar(n, 0.)? }
         let props: CompositionObject = p.cast()?;
         let o = [("p", &props)];
         let root = c.CreateContainerVisual()?;
+        follow(c, &root, "Offset", "Vector3(Round(p.x), 0, 0)", &o, &[])?;
 
         // The same amount on both sides of the middle, and on whole pixels.
         let body = c.CreateContainerVisual()?;
@@ -102,7 +106,7 @@ impl Shape {
         all.InsertAtTop(&body)?;
         // The thin border lies on the fill, and is empty inside. Where the notch hangs from the edge, it would cut off the flares.
         if t.contrast || floating { for v in &frames { all.Remove(v)?; all.InsertAtTop(v)? } }
-        Ok(Self { root, body, p, rail, form: Cell::new(None), moved: Cell::new(false), ears, ear: n as u32, colour: Cell::new(t.solid) })
+        Ok(Self { root, body, p, rail, form: Cell::new(None), moved: Cell::new(false), x: Cell::new(None), slid: Cell::new(false), ears, ear: n as u32, colour: Cell::new(t.solid) })
     }
 
     /// The flares belong to what is on the shape, which may have the colours of a cover.
@@ -139,6 +143,13 @@ impl Shape {
             if moved && !animate { jump(&g.comp, &self.p, n, to)? } else { spring(&g.comp, &self.p, n, to, t.springs.notch, animate)? }
         }
         Ok(())
+    }
+    /// Puts its middle at `x` pixels from the left end of the edge. Under the pointer that moves it, it is there at once.
+    pub fn slide(&self, g: &Gfx, t: &Theme, x: f32, at_once: bool) -> Result<()> {
+        let was = self.x.replace(Some(x));
+        if was == Some(x) { return Ok(()) }
+        let animate = t.animate && !at_once && was.is_some();
+        if self.slid.replace(self.slid.get() || animate) && !animate { jump(&g.comp, &self.p, "x", x) } else { spring(&g.comp, &self.p, "x", x, t.springs.notch, animate) }
     }
 }
 

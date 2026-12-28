@@ -63,10 +63,10 @@ pub fn time_of(seconds: i64) -> String {
 pub fn day_of(seconds: i64) -> Day { let [year, month, day, ..] = local(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds.max(0) as u64)); Day { year: year as i32, month, day } }
 
 /// Keeps the PC and its screens on for as long as someone holds it. Windows ends it with our program, however that ends.
-struct Awake(HANDLE);
+pub struct Awake(HANDLE);
 unsafe impl Send for Awake {}
 impl Awake {
-    fn new() -> Option<Self> {
+    pub fn new() -> Option<Self> {
         use windows::Win32::System::Power::*;
         let mut why = crate::wide("The user keeps this PC awake");
         let r = REASON_CONTEXT { Version: 0, Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING, Reason: REASON_CONTEXT_0 { SimpleReasonString: PWSTR(why.as_mut_ptr()) } };

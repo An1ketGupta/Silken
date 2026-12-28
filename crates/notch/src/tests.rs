@@ -55,6 +55,7 @@ fn windows_accepts_the_shape_and_words_fit() {
     content::tests::it_follows_the_keyboard_from_left_to_right(&g);
     it_hides_until_something_happens(&g, _session.id());
     it_keeps_tasks_notes_and_files(&g, _session.id());
+    it_can_be_moved_along_the_edge(&g, _session.id());
     content::tests::only_what_shows_whole_can_be_allowed(&g);
     for floating in [false, true] {
         let (mut st, l) = stage(&g, &Set { floating, ..Default::default() }, true);
@@ -250,6 +251,97 @@ fn it_says_that_something_was_copied(n: &mut Notch) {
     n.mind.hide();
     assert_eq!(copied(n, Some("Text")), None, "sent away");
     n.mind.back();
+}
+
+/// Dragged closed and open, stopped by what is on the bar and by the screen, and moved from the keyboard.
+fn it_can_be_moved_along_the_edge(g: &Gfx, control: WinId) {
+    let dir = std::env::temp_dir().join(format!("notch-moves-{}", std::process::id()));
+    let l = stage(g, &Set { shots: false, downloads: false, ..Default::default() }, true).1;
+    let mut n = Notch::new(Rc::new(Gfx::new().unwrap()), Worker::start(&dir), Finder::start(), Watch::start(), control, &dir, l.clone()).unwrap();
+    n.stage.hidden = false;
+    let (win, s, long) = (n.stage.input.id(), n.stage.monitor.scale, n.stage.long());
+    let left = n.stage.monitor.free.left;
+    let free = [150. * s, long - 250. * s];
+    n.beside(free).unwrap();
+    // From and to where its input window reaches, and the middle of that.
+    let area = |n: &Notch| { let a = n.stage.input.area(); [a.left - left, (a.left + a.right) / 2 - left, a.right - left].map(|x| x as f32) };
+    let places = |n: &mut Notch| n.requests().into_iter().filter_map(|r| if let Request::Place(at) = r { Some(at) } else { None }).collect::<Vec<_>>();
+    // Takes it at this place in the window, moves the pointer by so many pixels in a few steps, and lets go.
+    let drag = |n: &mut Notch, [x, y]: [i32; 2], by: f32| {
+        n.handle(&Event::Move { win, x, y }).unwrap();
+        n.handle(&Event::Down { win, x, y }).unwrap();
+        let before = n.stage.input.area();
+        for i in 1..=4 { n.handle(&Event::Move { win, x: x + (by * i as f32 / 4.) as i32, y }).unwrap() }
+        assert_eq!(n.stage.input.area(), before, "the window has to stay under the pointer");
+        n.handle(&Event::Up { win, x: x + by as i32, y }).unwrap();
+    };
+    let middle = (long / 2.).floor();
+    n.handle(&Event::Status(laptop())).unwrap();
+    assert_eq!((n.stage.shown, area(&n)[1], n.set.at), (Some(Shown::Closed), middle, None));
+
+    // It goes along with the pointer, stays closed, and is remembered once.
+    drag(&mut n, [40, 10], -200. * s);
+    assert!((area(&n)[1] - (middle - 200. * s)).abs() <= 2. && n.stage.shown == Some(Shown::Closed), "{:?}", area(&n));
+    assert_eq!(places(&mut n), [n.set.at]);
+    n.handle(&Event::Timer(TIMER_NEWS)).unwrap();
+    // Settings come back with it, and other changes leave it there.
+    let was = area(&n);
+    n.update(Looks { set: Set { at: n.set.at, sound: false, ..l.set.clone() }, ..l.clone() }).unwrap();
+    n.beside(free).unwrap();
+    assert_eq!(area(&n), was);
+    // It stops at what is on the bar, on both sides.
+    drag(&mut n, [40, 10], -long);
+    assert!(area(&n)[0] >= free[0] - 1. && area(&n)[0] <= free[0] + 3. && n.set.at == Some(0.), "{:?}", area(&n));
+    drag(&mut n, [40, 10], 2. * long);
+    assert!(area(&n)[2] <= free[1] + 1. && area(&n)[2] >= free[1] - 3. && n.set.at == Some(1.), "{:?}", area(&n));
+    // The bar says more, so it makes way.
+    n.beside([free[0], free[1] - 100. * s]).unwrap();
+    assert!(area(&n)[2] <= free[1] - 100. * s + 1.);
+    n.beside(free).unwrap();
+    places(&mut n);
+
+    // A click opens it, inside the screen, and moves nothing. A tremble isn't a drag.
+    n.handle(&Event::Down { win, x: 40, y: 10 }).unwrap();
+    n.handle(&Event::Move { win, x: 42, y: 10 }).unwrap();
+    n.handle(&Event::Up { win, x: 42, y: 10 }).unwrap();
+    assert!(n.stage.shown.is_some_and(Shown::open) && area(&n)[2] <= long && places(&mut n).is_empty(), "{:?}", area(&n));
+    // Open, it can be taken where there is nothing to press, but not by a button.
+    n.press(Part::Tasks).unwrap();
+    let empty = |n: &Notch| (4..200).map(|i| [i * 3, (n.stage.at.1 + 16. * s) as i32]).find(|[x, y]| n.at(*x, *y).is_none()).expect("nowhere to take it");
+    let spot = empty(&n);
+    let was = area(&n)[1];
+    drag(&mut n, spot, -150. * s);
+    assert!((area(&n)[1] - (was - 150. * s)).abs() <= 2. && n.stage.shown == Some(Shown::Tasks), "{:?}", area(&n));
+    assert_eq!(places(&mut n), [n.set.at]);
+    let i = n.items().iter().find(|i| i.part == Part::Notes).unwrap().area;
+    let button = [n.stage.at.0 + (i[0] + i[2] / 2.) * s, n.stage.at.1 + (i[1] + i[3] / 2.) * s].map(|v| v as i32);
+    drag(&mut n, button, -60. * s);
+    assert!(places(&mut n).is_empty() && n.stage.slide.is_none());
+    // The pointer went on where the notch had to stop, so it has left, and the closed one goes on to there.
+    let spot = empty(&n);
+    drag(&mut n, spot, -2. * long);
+    assert!(area(&n)[0] >= 0. && !n.mind.inside(), "{:?}", area(&n));
+    n.handle(&Event::Timer(TIMER_MIND)).unwrap();
+    assert!(n.stage.shown == Some(Shown::Closed) && area(&n)[0] <= free[0] + 3., "{:?}", area(&n));
+    // Near the middle it goes exactly there.
+    let by = middle - area(&n)[1] + 5. * s;
+    drag(&mut n, [40, 10], by);
+    assert_eq!((area(&n)[1], n.set.at), (middle, None));
+    places(&mut n);
+
+    // The menu does the same without dragging.
+    for at in [Some(0.), Some(1.), None] {
+        n.act(Act::Place(at), Of::Notch).unwrap();
+        assert_eq!((n.set.at, places(&mut n)), (at, vec![at]));
+    }
+    // An app in full screen ends it, and nothing is lost.
+    n.handle(&Event::Down { win, x: 40, y: 10 }).unwrap();
+    n.handle(&Event::Move { win, x: 40 + (100. * s) as i32, y: 10 }).unwrap();
+    n.forget();
+    assert!(n.stage.slide.is_none() && n.set.at.is_some());
+    assert_eq!(places(&mut n), [n.set.at]);
+    drop(n);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Tasks, notes, files and the timer, from what is pressed and typed to what is saved.

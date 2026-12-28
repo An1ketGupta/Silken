@@ -1,7 +1,8 @@
 //! What the hooks of Claude Code and Codex tell us. They start our program for each, which passes it on to the running copy
 //! through a pipe that only this user can open. For a request it then waits for the answer.
 use crate::{apps, events::{Event, post}, window::ours};
-use shell_core::agents::{Agent, Said, What, answer, line, noted, read, transcript};
+use shell_core::agents::{Agent, Said, What, answer, folder, line, noted, read, transcript};
+use shell_core::whose::{self, Program, Programs, Shown, Typed};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -222,11 +223,16 @@ pub fn hook(agent: Agent) {
     let Some(mut said) = read(agent, &text) else { return };
     // Codex notes in its session how much of the plan is used.
     if agent == Agent::Codex && said.what == What::Done && let Some(l) = transcript(&text).and_then(|f| end_of(&f)).and_then(|t| noted(&t, crate::system::now() as i64)) {
-        tell(&pipe(), &Said { agent, session: String::new(), project: String::new(), window: 0, what: What::Used(l) });
+        tell(&pipe(), &Said { agent, session: String::new(), project: String::new(), window: 0, sure: false, what: What::Used(l) });
     }
+    let folders = whose::folders(&folder(&text).unwrap_or_default());
     drop(text);
-    let above = above();
-    if !matches!(said.what, What::Did(_) | What::Ended) { said.window = window(&above) }
+    let all = programs();
+    let above = whose::above(&all, std::process::id(), began);
+    if !matches!(said.what, What::Did(_) | What::Ended) {
+        let typed = Typed((said.what == What::Began).then(|| apps::main_window(apps::foreground())));
+        (said.window, said.sure) = window(agent, &all, &above, &folders, typed);
+    }
     // Codex has PowerShell between itself and us, which may stay a little longer.
     for p in above.iter().take(if agent == Agent::Codex { 2 } else { 1 }).filter(|_| matches!(said.what, What::Ask(_))) {
         // Nobody is left to hear the answer.
@@ -255,43 +261,61 @@ pub fn status_line() {
     if let Some(s) = said { tell(&pipe(), &s); }
 }
 
-/// The programs that started this one, the nearest first, up to Explorer.
-fn above() -> Vec<u32> {
-    let mut all = HashMap::new();
+fn programs() -> Programs {
+    let mut all = Programs::new();
     unsafe {
-        let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).map(own) else { return vec![] };
+        let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).map(own) else { return all };
         let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         let mut more = Process32FirstW(raw(&s), &mut e).is_ok();
-        while more { all.insert(e.th32ProcessID, (e.th32ParentProcessID, crate::text(&e.szExeFile).to_lowercase())); more = Process32NextW(raw(&s), &mut e).is_ok() }
+        while more { all.insert(e.th32ProcessID, Program { parent: e.th32ParentProcessID, exe: crate::text(&e.szExeFile).to_lowercase() }); more = Process32NextW(raw(&s), &mut e).is_ok() }
     }
-    let (mut at, mut found) = (std::process::id(), vec![]);
-    while let Some((p, _)) = all.get(&at) {
-        if found.contains(p) || found.len() == 16 || !all.get(p).is_some_and(|(_, exe)| exe != "explorer.exe") { break }
-        found.push(*p); at = *p;
-    }
-    found
+    all
+}
+/// When a program was started, if Windows tells us.
+fn began(id: u32) -> Option<u64> {
+    let mut t = [FILETIME::default(); 4];
+    let [made, ended, kernel, user] = &mut t;
+    unsafe { let p = own(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id).ok()?); GetProcessTimes(raw(&p), made, ended, kernel, user).ok()?; }
+    Some((made.dwHighDateTime as u64) << 32 | made.dwLowDateTime as u64)
 }
 
-/// The window that the nearest of these programs shows.
-fn window(above: &[u32]) -> isize {
+/// The windows that are shown, from the front to the back.
+fn shown() -> Vec<Shown> {
     unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
-        let all = unsafe { &mut *(l.0 as *mut Vec<(u32, isize)>) };
-        let mut pid = 0;
-        unsafe { GetWindowThreadProcessId(h, Some(&mut pid)); }
-        if apps::main_window(h.0 as _) == h.0 as isize && !apps::title(h.0 as _).is_empty() && unsafe { IsWindowVisible(h).as_bool() } { all.push((pid, h.0 as _)) }
+        let all = unsafe { &mut *(l.0 as *mut Vec<Shown>) };
+        let mut program = 0;
+        unsafe { GetWindowThreadProcessId(h, Some(&mut program)); }
+        if apps::main_window(h.0 as _) == h.0 as isize && unsafe { IsWindowVisible(h).as_bool() } { let title = apps::title(h.0 as _); if !title.is_empty() { all.push(Shown { program, window: h.0 as _, title }) } }
         true.into()
     }
-    let mut all: Vec<(u32, isize)> = vec![];
+    let mut all: Vec<Shown> = vec![];
     unsafe { let _ = EnumWindows(Some(each), LPARAM(&raw mut all as _)); }
-    if let Some(w) = above.iter().find_map(|p| all.iter().find(|(q, _)| q == p)) { return w.1 }
-    // Windows Terminal isn't above a program that it only took over. The console it gave that program belongs to its window.
-    // The nearest may have one that nobody sees.
+    all
+}
+/// Windows Terminal isn't above a program that it only took over. The console it gave that program belongs to its window.
+/// The nearest may have one that nobody sees.
+fn console(above: &[u32]) -> Option<isize> {
     above.iter().take(6).find_map(|p| unsafe {
         AttachConsole(*p).ok()?;
         let h = GetAncestor(GetConsoleWindow(), GA_ROOTOWNER);
         let _ = FreeConsole();
         IsWindowVisible(h).as_bool().then_some(h.0 as isize)
-    }).unwrap_or(0)
+    })
+}
+/// The window that an agent works in, or 0, and whether that is certain.
+fn window(agent: Agent, all: &Programs, above: &[u32], folders: &[String], typed: Typed) -> (isize, bool) {
+    let mut shown = shown();
+    if let Some(w) = whose::own(above, &shown, folders, typed) { return w }
+    if let Some(w) = console(above) { return (w, true) }
+    if agent != Agent::Codex { return (0, false) }
+    // Codex may work in the background, started by nobody who is still there. Then another Codex shows it, in a terminal or an editor.
+    let mut lines = vec![];
+    for id in all.iter().filter(|(id, p)| p.exe == "codex.exe" && !above.contains(id)).map(|(id, _)| *id) {
+        let line: Vec<u32> = std::iter::once(id).chain(whose::above(all, id, began)).collect();
+        if !line.iter().any(|p| shown.iter().any(|s| s.program == *p)) && let Some(w) = console(&line) { shown.push(Shown { program: id, window: w, title: apps::title(w as _) }) }
+        lines.push(line);
+    }
+    whose::others(&lines, &shown, folders, typed).unwrap_or((0, false))
 }
 /// Whether the window is still there.
 pub fn there(window: isize) -> bool { window != 0 && unsafe { IsWindow(Some(HWND(window as _))).as_bool() } }
@@ -303,7 +327,7 @@ mod tests {
     use std::sync::mpsc::{Receiver, channel};
     use std::time::Duration;
 
-    fn said(what: What) -> Said { Said { agent: Agent::Claude, session: "s".into(), project: "p".into(), window: 0, what } }
+    fn said(what: What) -> Said { Said { agent: Agent::Claude, session: "s".into(), project: "p".into(), window: 0, sure: false, what } }
     fn ask() -> What { What::Ask(Ask { title: "Run a command?".into(), text: "ls".into(), yes_or_no: true, whole: true, did: String::new() }) }
     fn start(name: &str) -> (HSTRING, Agents, Receiver<Event>) {
         let (name, (tx, rx)) = (HSTRING::from(format!(r"\\.\pipe\ShellLayer.Test.{name}.{}", std::process::id())), channel());
@@ -383,5 +407,21 @@ mod tests {
         }
     }
     #[test]
-    fn knows_who_started_it() { assert!(!above().is_empty() && !above().contains(&std::process::id())) }
+    fn knows_who_started_it() {
+        let me = std::process::id();
+        let above = whose::above(&programs(), me, began);
+        assert!(!above.is_empty() && !above.contains(&me));
+        assert!(began(me).unwrap() >= began(above[0]).unwrap() && began(0).is_none());
+    }
+    /// Where a Codex that works in the background would be found for the folders in `$env:SHELL_FOLDERS`, with ; between them.
+    #[test]
+    #[ignore = "looks at the windows that are open"]
+    fn live_windows() {
+        let all = programs();
+        for f in std::env::var("SHELL_FOLDERS").unwrap_or_default().split(';') {
+            let began = std::time::Instant::now();
+            let (w, sure) = window(Agent::Codex, &all, &[], &whose::folders(f), Typed(None));
+            println!("window {w}, sure: {sure}, in {} ms", began.elapsed().as_millis());
+        }
+    }
 }

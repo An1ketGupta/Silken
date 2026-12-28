@@ -35,6 +35,24 @@ pub fn jump(c: &Compositor, p: &CompositionPropertySet, name: &str, to: f32) -> 
     a.SetDuration(ms(1))?;
     p.StartAnimation(&HSTRING::from(name), &a)
 }
+/// How a number gets from one key to the next: as something thrown up does, as it falls, or softly at both ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ease { Rise, Fall, Soft }
+impl Ease {
+    /// The two points of its curve.
+    pub fn curve(self) -> [(f32, f32); 2] { match self { Self::Rise => [(0.2, 0.65), (0.45, 1.)], Self::Fall => [(0.55, 0.), (0.85, 0.4)], Self::Soft => [(0.4, 0.), (0.6, 1.)] } }
+    pub fn of(self, c: &Compositor) -> Result<CubicBezierEasingFunction> { let [a, b] = self.curve(); c.CreateCubicBezierEasingFunction(v2(a.0, a.1), v2(b.0, b.1)) }
+}
+/// Moves a number through some keys, each when, as a part of the time, what, and how. It starts from where it is, unless
+/// the first key is at 0. It always ends after so many `times`.
+pub fn keys(c: &Compositor, p: &CompositionPropertySet, name: &str, all: &[(f32, f32, Ease)], time: u32, times: i32) -> Result<()> {
+    let a = c.CreateScalarKeyFrameAnimation()?;
+    for (at, to, how) in all { a.InsertKeyFrameWithEasingFunction(*at, *to, &how.of(c)?)? }
+    a.SetDuration(ms(time))?;
+    a.SetIterationBehavior(AnimationIterationBehavior::Count)?;
+    a.SetIterationCount(times.max(1))?;
+    p.StartAnimation(&HSTRING::from(name), &a)
+}
 /// Lets a visual settle at its full size, starting from `from`. Its own property `s` holds how large it is.
 pub fn settle(c: &Compositor, v: &Visual, from: f32, s: Spring) -> Result<()> {
     let p = v.Properties()?;

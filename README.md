@@ -48,6 +48,8 @@ Each has a wallpaper to go with it, if you want it.
 | **Launcher** | Open an app, find any file on your PC, a word in a document or a setting, or work out a sum. Preview, rename or drag out what you found, switch to an open window, or type a command such as `lock` |
 | **Control Center** | Wi-Fi, Bluetooth, brightness, the volume of each app, music, and a calendar with your notifications |
 | **Overview** | Every open window at once, as live pictures |
+| **Ambient mode** | While you're away: a clock, your theme's wallpaper, and your music, tasks or battery at a glance |
+| **Companion** | A small friend at the bottom of the screen that watches the pointer, types along and tells you when Claude Code or Codex waits |
 
 Use all of them, or only the ones you like. Everything works from the keyboard, and follows your Windows settings for dark mode, contrast, transparency and animations.
 

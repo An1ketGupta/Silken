@@ -23,6 +23,8 @@ use control_center::{ControlCenter, Place, View};
 use dock::Dock;
 use launcher::Launcher;
 use notch::Notch;
+use ambient::Ambient;
+use companion::Companion;
 use overview::Overview;
 use platform::finder::Finder;
 use platform::shell::{Guard, Monitor, Native, StartWatch, Watcher, give_to, here, native, taskbar};
@@ -178,6 +180,8 @@ struct Shell<'a> {
     bar: Option<Bar>,
     panel: Option<ControlCenter>,
     overview: Option<Overview>,
+    ambient: Option<Ambient>,
+    companion: Option<Companion>,
     launcher: Option<Launcher>,
     notch: Option<Notch>,
     /// How things stand with Claude Code and Codex.
@@ -217,6 +221,7 @@ impl Shell<'_> {
     fn build(&mut self) -> Result<()> {
         if self.safe {
             (self.bar, self.dock, self.panel, self.overview, self.launcher, self.notch, self.start) = (None, None, None, None, None, None, None);
+            (self.ambient, self.companion) = (None, None);
             return self.refresh();
         }
         // Nothing would be left to turn it off with.
@@ -256,6 +261,17 @@ impl Shell<'_> {
             (_, false) => self.overview = None,
             (None, true) => {}
         }
+        let (night, look) = self.night();
+        match (&mut self.ambient, self.set.ambient.enabled) {
+            (Some(a), true) => a.update(night, look, self.set.ambient.clone(), &self.screens),
+            (_, false) => self.ambient = None,
+            (None, true) => {}
+        }
+        match (&mut self.companion, self.set.companion.enabled) {
+            (Some(c), true) => c.update(Theme::new(&self.system, &self.set), self.set.companion.clone(), self.set.notch.private, main)?,
+            (_, false) => self.companion = None,
+            (None, true) => {}
+        }
         match (&mut self.launcher, self.set.launcher.enabled) {
             (Some(l), true) => l.update(Theme::new(&self.system, &self.set), self.set.clone(), &self.screens)?,
             (_, false) => self.launcher = None,
@@ -272,8 +288,10 @@ impl Shell<'_> {
         timer(self.control, TIMER_RESERVE, 30);
         Ok(())
     }
+    /// The dark side of the user's theme, for the ambient screen.
+    fn night(&self) -> (Theme, &'static ui::look::Look) { let look = ui::themes::find(&self.set.theme); (Theme::of(look, &self.system, &Settings { mode: Mode::Dark, ..self.set.clone() }), look) }
     /// Keeps the closed notch clear of what the bar says at its sides.
-    fn beside(&mut self) -> Result<()> { match (&self.bar, &mut self.notch) { (Some(b), Some(n)) => n.beside(b.middle()), _ => Ok(()) } }
+    fn beside(&mut self) -> Result<()> { match (&self.bar, &mut self.notch) { (Some(b), Some(n)) => b.free().map_or(Ok(()), |f| n.beside(f)), _ => Ok(()) } }
     /// Shows the latest in the settings window, if it is open.
     fn refresh(&mut self) -> Result<()> {
         let known = self.known();
@@ -281,7 +299,7 @@ impl Shell<'_> {
     }
     fn known(&self) -> Known {
         let report = self.set.crash_reports.then(|| std::fs::read_to_string(self.dir.join(LAST_CRASH)).ok()).flatten();
-        Known { store: platform::package::installed(), safe: self.safe, agents: self.links, aside: !taskbar::at_bottom(), flashes: self.flashes, above_tab: above_tab().map(|k| k.1), problem: self.problem.clone(), report, wall: self.fixed_wall.then_some("Your wallpaper changes by itself, so we couldn't put it back. Choose a picture in Windows first") }
+        Known { screens_off: platform::idle::screens_off_after(), on_battery: !platform::idle::plugged_in(), store: platform::package::installed(), safe: self.safe, agents: self.links, aside: !taskbar::at_bottom(), flashes: self.flashes, above_tab: above_tab().map(|k| k.1), problem: self.problem.clone(), report, wall: self.fixed_wall.then_some("Your wallpaper changes by itself, so we couldn't put it back. Choose a picture in Windows first") }
     }
     /// The parts that can wait until the dock and bar are visible.
     fn finish(&mut self) -> Result<()> {
@@ -294,6 +312,13 @@ impl Shell<'_> {
         }
         if self.set.overview.enabled && self.overview.is_none() {
             self.overview = Some(Overview::new(self.g.clone(), self.worker.clone(), self.control, Theme::new(&self.system, &self.set), &self.screens));
+        }
+        if self.set.ambient.enabled && self.ambient.is_none() {
+            let (night, look) = self.night();
+            self.ambient = Some(Ambient::new(self.g.clone(), self.worker.clone(), self.watch.clone(), self.control, night, look, self.set.ambient.clone(), &self.screens));
+        }
+        if self.set.companion.enabled && self.companion.is_none() && let Some(main) = self.screens.first().copied() {
+            self.companion = Some(Companion::new(self.g.clone(), self.watch.clone(), self.control, Theme::new(&self.system, &self.set), self.set.companion.clone(), self.set.notch.private, main)?);
         }
         if self.set.launcher.enabled && self.launcher.is_none() {
             let (apps, history) = (store::load::<Installed>(&self.dir.join("apps.toml")).apps, store::load::<History>(&self.dir.join("history.toml")));
@@ -533,7 +558,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     step("settings read");
     let g = Rc::new(Gfx::new()?);
     step("graphics ready");
-    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), links, system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, launcher: None, notch: None, start: None, finder: Finder::start(), start_watch: StartWatch::new().ok(), instead: None, win_key: None, recording: false, taskbar_asked: false, asks: 0, window: None, dir: dir.into(), problem: String::new(), guard: Guard::default(), safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), note };
+    let mut s = Shell { g, worker: Worker::start(dir), watch: Watch::start(), listener: Listener::start(), notes: Notes::Off, control: session.id(), links, system: platform::theme::System { wall: store::load::<WallColour>(&dir.join(WALL_COLOUR)).colour, ..look() }, screens: monitors(), set, pins, dock: None, bar: None, panel: None, overview: None, ambient: None, companion: None, launcher: None, notch: None, start: None, finder: Finder::start(), start_watch: StartWatch::new().ok(), instead: None, win_key: None, recording: false, taskbar_asked: false, asks: 0, window: None, dir: dir.into(), problem: String::new(), guard: Guard::default(), safe, low: taskbar::at_bottom(), fixed_wall: false, flashes: taskbar::shows_flashing(), note };
     s.build()?;
     if s.set.control_center.listens() { s.listen() }
     step("on screen");
@@ -617,7 +642,8 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             }
             Event::Hotkey(control_center::HOTKEY) => if let Some(m) = s.screens.first().copied() { s.toggle_panel(View::Panel, m, true, platform::apps::front().map_or(0, |f| f.0), None) },
             Event::Notes(n) => s.notes = n.clone(),
-            Event::Arrived(n, calm) => if s.set.control_center.pop.shows(*calm) && let Some(m) = s.screens.first().copied() { s.pop(m, n.clone()) },
+            // Nor over the ambient screen, where whoever walks past could read it. It is in the list.
+            Event::Arrived(n, calm) => if !s.ambient.as_ref().is_some_and(Ambient::is_open) && s.set.control_center.pop.shows(*calm) && let Some(m) = s.screens.first().copied() { s.pop(m, n.clone()) },
             // The desktop has it when nothing is open.
             Event::NobodyLeft => give_to(0, session.id()),
             Event::Timer(TIMER_TASKBAR) => if s.reveal_again() { step("the taskbar didn't come, asked again") },
@@ -692,6 +718,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     notch::Request::KeepCopies => { let mut n = s.set.clone(); n.notch.clips = true; wanted = Some(n) }
                     notch::Request::Connect(a) => { let mut n = s.set.clone(); match a { Agent::Claude => n.notch.agents = true, Agent::Codex => n.notch.codex = true } wanted = Some(n) }
                     notch::Request::ShowLimits => { let mut n = s.set.clone(); n.notch.limits = true; wanted = Some(n) }
+                    notch::Request::Place(at) => { let mut n = s.set.clone(); n.notch.at = at; wanted = Some(n) }
                     notch::Request::Sound(keyboard, back) => sound = Some((keyboard, back)),
                 }
             }
@@ -735,6 +762,26 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             if last_pressed() != pressed { pressed = last_pressed(); step(&format!("asked for the front at {pressed}")) }
             step(&format!("start toggled in {:.1} ms", began.elapsed().as_secs_f32() * 1000.));
             s.check("start", r);
+        }
+        let mut page = Page::General;
+        // The pointer and the keys come often, and change nothing that the notch knows.
+        let knows = !matches!(e, Event::Pointer(..) | Event::Typing | Event::Move { .. } | Event::Leave { .. }) && (s.companion.is_some() || s.ambient.as_ref().is_some_and(Ambient::is_open));
+        let glance = knows.then(|| s.notch.as_ref().map(Notch::known));
+        if let Some(a) = &mut s.ambient {
+            let done = glance.as_ref().map_or(Ok(()), |g| a.tell(&g.clone().unwrap_or_default())).and_then(|_| a.handle(&e));
+            s.check("ambient", done);
+        }
+        let covered = s.ambient.as_ref().is_some_and(Ambient::is_open);
+        let top = s.dock.as_ref().and_then(Dock::top);
+        if let Some(c) = &mut s.companion {
+            let done = c.dock(top).and_then(|_| c.cover(covered)).and_then(|_| glance.as_ref().map_or(Ok(()), |g| c.tell(g.as_ref()))).and_then(|_| c.handle(&e));
+            for r in c.requests() {
+                match r {
+                    companion::Request::Set(n) => wanted = Some(Settings { companion: n, ..s.set.clone() }),
+                    companion::Request::OpenSettings => (show, page) = (true, Page::Companion),
+                }
+            }
+            s.check("companion", done);
         }
         let mut asked = vec![];
         if let Some(x) = &mut s.start {
@@ -788,7 +835,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 Command::Desktop | Command::Lock | Command::Sleep | Command::SignOut | Command::Restart | Command::ShutDown => {}
             }
         }
-        let mut news = false;
+        let (mut news, mut ambient_now) = (false, false);
         if let Some(w) = &mut s.window {
             let done = w.handle(&e);
             for r in w.requests() {
@@ -817,6 +864,8 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                     }
                     settings::Request::Exit => return false,
                     settings::Request::Uninstall => { leaving = Some(Leaving::Asked); return false }
+                    settings::Request::Ambient => ambient_now = true,
+                    settings::Request::ScreenTimes => s.worker.send(Job::Open("ms-settings:powersleep".into())),
                     settings::Request::Source => s.worker.send(Job::Open(product::SOURCE.into())),
                     settings::Request::Form(f) => s.worker.send(Job::Open(product::form(f))),
                     settings::Request::Read(p) => s.worker.send(Job::Open(product::page(p))),
@@ -829,8 +878,9 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             }
             s.check("settings", done);
         }
+        if ambient_now && let Some(a) = &mut s.ambient { let r = a.show_now(); s.check("ambient", r) }
         if news { let r = s.refresh(); s.check("settings", r) }
-        if show { let r = s.open(Start::Page(Page::General)); s.check("settings", r) }
+        if show { let r = s.open(Start::Page(page)); s.check("settings", r) }
         if let Some(n) = wanted {
             let mut n = n.tidy();
             n.welcomed |= s.set.welcomed;

@@ -18,7 +18,6 @@ use platform::window::{Kind, Surface, cancel_timer, timer};
 use platform::worker::{Job, Worker};
 use platform::{Event, Interface, Key, Rect, Result, WinId, apps};
 use shell_core::apps::{Handle, Window};
-use shell_core::notch::room;
 use shell_core::settings::Settings;
 use std::rc::Rc;
 use ui::menu::From;
@@ -202,14 +201,14 @@ impl Bar {
         Ok(())
     }
 
-    /// How wide something in the middle of the main screen can be without touching the groups at its sides, in pixels.
-    pub fn middle(&self) -> f32 {
-        let Some(s) = self.strips.first() else { return f32::MAX };
+    /// From where to where the main screen's bar is free between the groups at its sides, in pixels from its left end.
+    pub fn free(&self) -> Option<[f32; 2]> {
+        let s = self.strips.first()?;
         let (full, gap) = (s.monitor.free.width() as f32, MARGIN * s.monitor.scale);
         let end = |side: fn(Side) -> bool| s.groups.iter().filter(move |g| side(g.side) && !g.empty);
         let left = end(|s| s == Side::Left).map(|g| g.left + g.width).fold(0., f32::max);
         let right = end(|s| !matches!(s, Side::Left | Side::Middle)).map(|g| g.left).fold(full, f32::min);
-        room(full, left, right, gap)
+        Some([left + gap, right - gap])
     }
 
     fn refresh_fullscreen(&mut self) {

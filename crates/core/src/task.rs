@@ -81,6 +81,8 @@ impl Tasks {
     /// In the order they are shown: what is due first, then what has no day, and what is done at the end.
     pub fn all(&self) -> Vec<&Task> { let mut v: Vec<&Task> = self.tasks.iter().collect(); v.sort_by_key(|t| (t.done, t.due.is_none(), t.due)); v }
     pub fn open(&self) -> usize { self.tasks.iter().filter(|t| !t.done).count() }
+    /// The one that was done last.
+    pub fn latest(&self) -> Option<u32> { self.tasks.iter().rfind(|t| t.done).map(|t| t.id) }
     pub fn is_empty(&self) -> bool { self.tasks.is_empty() }
     /// Those that are due today or should have been done before.
     pub fn pressing(&self, today: Day) -> usize { self.tasks.iter().filter(|t| !t.done && t.due.is_some_and(|d| d <= today)).count() }

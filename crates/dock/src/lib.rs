@@ -318,6 +318,12 @@ impl Dock {
         let (at, from) = self.beside(self.rest.centers[n], 0.);
         Some((self.monitor, at, from))
     }
+    /// Its upper side, for the companion to stand on: left, right and top. None while there is nothing at the bottom.
+    pub fn top(&self) -> Option<[f32; 3]> {
+        if self.set.dock.edge != Edge::Bottom || self.tucked || self.fullscreen { return None }
+        let r = self.resting();
+        Some([r.left as f32, r.right as f32, r.top as f32 - self.raised() as f32])
+    }
     /// The Start panel opened or closed. The dock stays while it is open.
     pub fn started(&mut self, on: bool) -> Result<()> {
         self.started = on;

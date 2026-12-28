@@ -87,6 +87,7 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | N10 | Tasks with a day and a length, which the focus timer can work on, and notes with headings and checklists. Both stay on this PC | Should |
 | N11 | Show how much of the plan of Claude Code and Codex is used, as far as they tell | Could |
 | N12 | Keep the PC awake as long as the user wants | Could |
+| N13 | Move the notch to the left or right along the top bar, by dragging or from a menu, and keep it there | Should |
 
 ### Launcher
 
@@ -108,6 +109,27 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | L14 | Copy, rename, drag out and recycle a file that was found, without ever replacing or losing one | Should |
 | L15 | Find open windows, and texts that were copied while the user has the clipboard page on | Should |
 | L16 | Carry out commands such as dark look, lock, mute and restart, and ask before anything that could lose work | Should |
+
+### Ambient mode
+
+| ID | Requirement | Priority |
+|---|---|---|
+| A1 | While nobody uses the PC, for as long as the user chooses, show the time and what they want to see on every monitor. Off until they turn it on | Must |
+| A2 | The first key, click or real movement of the mouse brings the desktop back, with the keyboard where it was | Must |
+| A3 | Never over a video, a call, a fullscreen app or the lock screen | Must |
+| A4 | Three layouts, in the wallpaper and the colours of each of the 16 themes, and a dark one late in the evening | Must |
+| A5 | Choose what is shown: battery, music, tasks, calendar, timer and agents | Must |
+| A6 | Say so when Windows turns the screen off before it would come | Should |
+
+### Companion
+
+| ID | Requirement | Priority |
+|---|---|---|
+| K1 | A small figure at the bottom of the main screen, one of four, in the colour of the theme. Off until the user turns it on | Must |
+| K2 | It shows what goes on: it watches the pointer, types along, listens to music, focuses, calls when an agent waits, runs dry with the battery, is glad about what is done, and sleeps | Must |
+| K3 | It says who waits and goes there with a click, and can be told not to speak | Must |
+| K4 | It can be dragged along the bottom, and stands on the dock where that is | Should |
+| K5 | It knows that something is typed, never what, and costs nothing while nothing happens | Must |
 
 ### Settings
 
