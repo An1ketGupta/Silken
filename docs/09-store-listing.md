@@ -150,13 +150,13 @@ Silken is free software under the GNU General Public License, version 3: https:/
 
 **Publishing hold:** "Don't publish this submission until I select Publish now". Microsoft can then check it while we test, and it goes live only when you choose **Publish now**.
 
-**Why it needs `runFullTrust`**
+**Why it needs `runFullTrust`**, at most 500 characters
 
 ```text
-Silken is a classic desktop app (Win32, written in Rust). It shows a dock, a top bar and a launcher beside the user's other apps. For that it lists the open windows and switches between them, starts installed desktop apps, finds the user's files by name, and reserves space at the screen edge with the documented app bar functions (SHAppBarMessage). These functions are only available to an app with full trust. It never asks for administrator rights, installs no driver or service, and puts no code into other programs.
+Silken is a classic desktop app (Win32, written in Rust). It shows a dock, a top bar and a launcher beside the user's other apps. For that it lists the open windows and switches between them, starts installed desktop apps, finds the user's files by name, and reserves space at the screen edge with the documented SHAppBarMessage. This is only available to an app with full trust. It never asks for administrator rights, installs no driver or service, and puts no code into other programs.
 ```
 
-**Notes for certification**
+**Notes for certification**, on a page of their own: *Supplemental info*, *Additional Testing Information*
 
 ```text
 No account or sign-in is needed, and nothing has to be online.
