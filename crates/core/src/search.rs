@@ -1,7 +1,8 @@
 //! What the launcher finds, and in which order.
-use crate::{apps::App, calc, calendar::long_ago, pages::PAGES};
+use crate::{apps::{App, Handle, Window}, calc, clips::{Clip, Clips}, commands::{self, Command}, calendar::long_ago, pages::PAGES};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Open {
@@ -9,6 +10,11 @@ pub enum Open {
     App(App),
     Page(&'static str),
     File { path: String, folder: bool },
+    /// An open window.
+    Window { handle: Handle, app: App },
+    Do(Command),
+    /// A text that was copied before.
+    Clip(Clip),
     /// A web address that was typed.
     Site(String),
     Web(String),
@@ -48,6 +54,8 @@ fn day(at: u64) -> u32 { (at / 86400) as u32 + 25569 }
 
 impl Hit { pub fn id(&self) -> String { self.open.id() } }
 impl Open {
+    /// Whether files are listed above it, because something is only offered in case nothing else was meant.
+    pub fn is_last(&self) -> bool { matches!(self, Open::Clip(_) | Open::Web(_)) }
     /// Stays the same while the list around it changes.
     pub fn id(&self) -> String {
         match self {
@@ -55,6 +63,9 @@ impl Open {
             Open::App(a) => format!("app:{}", a.key),
             Open::Page(p) => (*p).into(),
             Open::File { path, .. } => format!("file:{}", path.to_lowercase()),
+            Open::Window { handle, .. } => format!("win:{handle}"),
+            Open::Do(c) => format!("do:{c:?}"),
+            Open::Clip(c) => { let mut h = DefaultHasher::new(); c.text.hash(&mut h); format!("clip:{:x}", h.finish()) }
             Open::Site(_) => "site".into(),
             Open::Web(_) => "web".into(),
         }
@@ -89,9 +100,9 @@ impl History {
     fn now(&self, id: &str, day: u32) -> f32 {
         self.used.get(id).filter(|u| u.score.is_finite()).map_or(0., |u| u.score * 0.5f32.powf(day.saturating_sub(u.day) as f32 / HALF))
     }
-    /// Notes that something was opened, at a time in seconds since 1970. Searches and answers aren't kept.
+    /// Notes that something was opened, at a time in seconds since 1970. Searches, answers, windows, commands and copied texts aren't kept.
     pub fn note(&mut self, open: &Open, at: u64) {
-        let path = match open { Open::App(_) | Open::Page(_) => String::new(), Open::File { path, .. } => path.clone(), Open::Copy(_) | Open::Site(_) | Open::Web(_) => return };
+        let path = match open { Open::App(_) | Open::Page(_) => String::new(), Open::File { path, .. } => path.clone(), _ => return };
         let (id, day) = (open.id(), day(at));
         let score = self.now(&id, day) + 1.;
         self.used.insert(id, Use { score, day, at, path });
@@ -214,6 +225,15 @@ impl Query {
 /// Most results of each kind. The calculator and web search add one each.
 const APPS: usize = 4;
 const SETTINGS: usize = 2;
+const WINDOWS: usize = 3;
+const COMMANDS: usize = 2;
+const CLIPS: usize = 2;
+/// From here on, a name has what was typed. Below it are guesses at a typing mistake.
+const SURE: f32 = 40.;
+
+/// What is going on besides the installed apps.
+#[derive(Default)]
+pub struct Now<'a> { pub windows: &'a [Window], /** The window the user comes from. */ pub back: Handle, pub clips: Option<&'a Clips>, /** None offers no commands. */ pub state: Option<commands::State>, /** In milliseconds since 1970. */ pub at: i64 }
 
 fn best<T>(all: impl Iterator<Item = (f32, T)>, most: usize) -> Vec<T> {
     let mut v: Vec<_> = all.collect();
@@ -263,21 +283,70 @@ pub fn nothing(look: &Look) -> Vec<Hit> {
     page.map(|p| Hit { name: "Choose the folders that Windows reads".into(), detail: "Windows settings".into(), open: Open::Page(p.address) }).into_iter().chain([web(text)]).collect()
 }
 
+/// The open windows that fit by their title or app, and how well the best one does.
+fn windows_for(query: &Query, now: &Now) -> (Vec<Hit>, f32) {
+    let all: Vec<(f32, Hit)> = now.windows.iter().filter_map(|w| {
+        // A title has many words, so guessing at mistakes would find far too much.
+        let sure = |s: Option<f32>| s.filter(|s| *s >= SURE);
+        let s = sure(query.score(&w.title)).or_else(|| Some(sure(query.score(&format!("{} {}", w.app.name, w.title)))? - 15.))?;
+        // The user hardly looks for the window they were just in.
+        let s = s - if w.handle == now.back { 20. } else { 0. };
+        let name = if w.title.trim().is_empty() { &w.app.name } else { &w.title };
+        Some((s, Hit { name: name.clone(), detail: w.app.name.clone(), open: Open::Window { handle: w.handle, app: w.app.clone() } }))
+    }).collect();
+    let top = all.iter().map(|x| x.0).fold(0., f32::max);
+    (best(all.into_iter(), WINDOWS), top)
+}
+/// The commands that fit, and whether the first was called by its name.
+fn commands_for(query: &Query, state: &commands::State) -> (Vec<Hit>, bool) {
+    let long = query.whole.chars().count();
+    let called = |o: &commands::Offer| long > 3 && o.calls.iter().any(|c| c.starts_with(&query.whole));
+    let all: Vec<(f32, bool, commands::Offer)> = commands::offers(state).into_iter().filter_map(|o| {
+        let extra = || (long > 2 && !query.words.is_empty() && query.words.iter().all(|w| o.words.split(' ').chain(o.name.split(' ')).any(|x| fold(x).starts_with(w)))).then_some(35.);
+        let c = called(&o);
+        let s = c.then_some(100.).or_else(|| query.score(&o.name).filter(|s| *s >= SURE || long > 5)).or_else(extra)?;
+        Some((s, c, o))
+    }).collect();
+    let first = all.iter().any(|x| x.1);
+    (best(all.into_iter().map(|(s, _, o)| (s, Hit { name: o.name, detail: o.detail.into(), open: Open::Do(o.what) })), COMMANDS), first)
+}
+
+/// Takes the last of the longest group away, or of the last one if all are as long. False if nothing but the answer, the
+/// address, the web search and `keep` is left.
+pub fn fewer(hits: &mut Vec<Hit>, keep: Option<&str>) -> bool {
+    let group = |o: &Open| match o { Open::App(_) => 1, Open::Window { .. } => 2, Open::Do(_) => 3, Open::Page(_) => 4, Open::File { .. } => 5, Open::Clip(_) => 6, _ => 0 };
+    let count = |g: i32| hits.iter().filter(|h| group(&h.open) == g).count();
+    let at = hits.iter().enumerate().filter(|(_, h)| group(&h.open) > 0 && keep != Some(h.id().as_str())).max_by_key(|(i, h)| (count(group(&h.open)), *i)).map(|x| x.0);
+    if let Some(i) = at { hits.remove(i); }
+    at.is_some()
+}
+
 /// Everything that is known at once, before the file index answers.
-pub fn instant(q: &str, apps: &[App], history: &History, day: u32) -> Vec<Hit> {
+pub fn instant(q: &str, apps: &[App], history: &History, day: u32, now: &Now) -> Vec<Hit> {
     let text = q.trim();
     if text.is_empty() { return vec![] }
     let query = Query::new(text);
     let mut out = vec![];
     if let Some(a) = calc::answer(text) { out.push(Hit { open: Open::Copy(a.copy), name: format!("= {}", a.shown), detail: "Enter to copy".into() }) }
     if let Some(a) = address(text) { out.push(Hit { name: format!("Open {text}"), detail: "Default browser".into(), open: Open::Site(a) }) }
-    out.extend(apps_for(&query, apps, history, day, APPS));
+    // One letter fits nearly everything.
+    let some = text.chars().filter(|c| c.is_alphanumeric()).count() > 1;
+    let (windows, fits) = if some { windows_for(&query, now) } else { (vec![], 0.) };
+    let (commands, called) = now.state.filter(|_| some).map_or((vec![], false), |s| commands_for(&query, &s));
+    // An app stays first, so that Enter opens it as always, unless its name fits much worse.
+    let app = if fits >= 70. || called { apps.iter().filter_map(|a| query.score(&a.name)).fold(0., f32::max) } else { 90. };
+    let (before, after) = if called && app < 70. { (commands, vec![]) } else { (vec![], commands) };
+    out.extend(before);
+    let apps = apps_for(&query, apps, history, day, APPS);
+    if fits >= 70. && app < 60. { out.extend(windows); out.extend(apps) } else { out.extend(apps); out.extend(windows) }
+    out.extend(after);
     out.extend(best(PAGES.iter().filter_map(|p| {
         // Extra words count for less than the page's own name, and need three letters.
         let extra = || (query.whole.len() > 2 && query.words.iter().all(|w| p.words.split(' ').chain(p.name.split(' ')).any(|x| fold(x).starts_with(w)))).then_some(35.);
         let s = query.score(p.name).filter(|s| *s > 50. || query.whole.len() > 3).or_else(extra)?;
         Some((s + history.bonus(p.address, day), Hit { name: p.name.into(), detail: "Windows settings".into(), open: Open::Page(p.address) }))
     }), SETTINGS));
+    if let Some(c) = now.clips.filter(|_| some) { out.extend(c.search(text, CLIPS).into_iter().map(|(c, line)| Hit { name: line, detail: format!("Copied {}", long_ago((now.at - c.at) / 1000).to_lowercase()), open: Open::Clip(c.clone()) })) }
     out.push(web(text));
     out
 }
@@ -288,8 +357,8 @@ fn file(f: &Found) -> Hit { Hit { name: f.name.clone(), detail: folder_of(&f.pat
 /// Files in the order they were found in, for a list that has only those.
 pub fn listed(files: &[Found], most: usize) -> Vec<Hit> { files.iter().take(most).map(file).collect() }
 
-/// Adds up to `most` files. They go below everything but the web search, or below that too
-/// if it is `chosen`, so the result the user is on never moves.
+/// Adds up to `most` files. They go below everything but copied texts and the web search, or below those too
+/// if one of them is `chosen`, so the result the user is on never moves.
 pub fn with_files(q: &str, mut hits: Vec<Hit>, files: &[Found], history: &History, day: u32, chosen: Option<&str>, most: usize) -> Vec<Hit> {
     let query = Query::new(q);
     let more = best(files.iter().filter_map(|f| {
@@ -297,8 +366,9 @@ pub fn with_files(q: &str, mut hits: Vec<Hit>, files: &[Found], history: &Histor
         let h = file(f);
         Some((s + history.bonus(&h.id(), day) + 10. * 0.5f32.powf(f.age.max(0.) / HALF) - if f.far { 50. } else { 0. }, h))
     }), most);
-    let web = hits.iter().position(|h| matches!(h.open, Open::Web(_))).unwrap_or(hits.len());
-    let at = if chosen == Some("web") { hits.len() } else { web };
+    let on = chosen.and_then(|c| hits.iter().position(|h| h.id() == c)).filter(|i| hits[*i].open.is_last());
+    let to = |last: fn(&Open) -> bool| hits.iter().position(|h| last(&h.open)).unwrap_or(hits.len());
+    let at = match on { None => to(Open::is_last), Some(i) if matches!(hits[i].open, Open::Web(_)) => hits.len(), Some(_) => to(|o| matches!(o, Open::Web(_))) };
     hits.splice(at..at, more);
     hits
 }
@@ -309,7 +379,7 @@ mod tests {
     fn apps() -> Vec<App> {
         ["Google Chrome", "Visual Studio Code", "Notepad", "Notepad++", "Paint", "OneNote", "Calculator", "Word", "WordPad", "Café Player", "Settings", "Windows Terminal"].iter().map(|n| App::new(n, Some(n), None)).collect()
     }
-    fn names(q: &str, h: &History) -> Vec<String> { instant(q, &apps(), h, 40_100).into_iter().filter(|x| matches!(x.open, Open::App(_))).map(|x| x.name).collect() }
+    fn names(q: &str, h: &History) -> Vec<String> { instant(q, &apps(), h, 40_100, &Now::default()).into_iter().filter(|x| matches!(x.open, Open::App(_))).map(|x| x.name).collect() }
     fn first(q: &str) -> String { names(q, &History::default()).first().cloned().unwrap_or_default() }
 
     /// A time on a day.
@@ -370,12 +440,66 @@ mod tests {
     #[test]
     fn order_and_the_web_as_a_last_resort() {
         let h = History::default();
-        let kinds = |q| instant(q, &apps(), &h, 0).iter().map(|x| match x.open { Open::Copy(_) => 'c', Open::App(_) => 'a', Open::Page(_) => 'p', Open::File { .. } => 'f', Open::Site(_) => 's', Open::Web(_) => 'w' }).collect::<String>();
+        let kinds = |q| instant(q, &apps(), &h, 0, &Now::default()).iter().map(|x| match x.open { Open::Copy(_) => 'c', Open::App(_) => 'a', Open::Page(_) => 'p', Open::File { .. } => 'f', Open::Site(_) => 's', Open::Web(_) => 'w', _ => 'x' }).collect::<String>();
         assert_eq!(kinds("2+2"), "cw");
         assert_eq!(kinds("qqqq"), "w");
         assert_eq!(kinds("  "), "");
         assert_eq!(kinds("blu"), "ppw");
         assert_eq!(kinds("github.com"), "sw");
+    }
+    fn window(handle: Handle, title: &str, app: &str) -> Window { Window { handle, title: title.into(), app: App::new(app, Some(app), None), minimized: false } }
+    #[test]
+    fn finds_windows_commands_and_copies() {
+        let windows = [window(1, "Budget 2026.xlsx - Excel", "Excel"), window(2, "Plan the holiday - Google Chrome", "Google Chrome"), window(3, "Inbox - Google Chrome", "Google Chrome"), window(4, "node server", "Windows Terminal")];
+        let mut clips = Clips::default();
+        for (i, t) in ["ship to 5 Main Street", "holiday list\nsun cream", "x"].iter().enumerate() { clips.add(t.to_string(), i as i64 * 60_000) }
+        let state = commands::State { dark: false, overview: true, muted: Some(false), track: None };
+        let h = History::default();
+        let now = Now { windows: &windows, back: 2, clips: Some(&clips), state: Some(state), at: 180_000 };
+        let ids = |q: &str| instant(q, &apps(), &h, 0, &now).iter().map(|x| match &x.open { Open::Window { handle, .. } => format!("w{handle}"), Open::Do(c) => format!("{c:?}"), Open::Clip(c) => format!("c{}", c.at / 60_000), Open::App(a) => a.name.clone(), Open::Page(_) => "page".into(), o => o.id() }).collect::<Vec<_>>();
+        // The app first, as ever, and the window the user is in last.
+        assert_eq!(ids("chrome"), ["Google Chrome", "w3", "w2", "web"]);
+        assert_eq!(ids("budget"), ["w1", "web"]);
+        assert_eq!(ids("holiday"), ["w2", "c1", "web"]);
+        assert_eq!(ids("excel budget"), ["w1", "web"]);
+        assert_eq!(ids("code"), ["Visual Studio Code", "page", "web"], "a guess doesn't find a window called node");
+        assert_eq!(ids("x"), ["web"]);
+        for (q, c) in [("dark mode", "Look(true)"), ("dark", "Look(true)"), ("lock", "Lock"), ("restart", "Restart"), ("mute", "Mute(false)"), ("shutdown", "ShutDown"), ("log out", "SignOut"), ("reboot", "Restart"), ("show desktop", "Desktop"), ("overview", "Overview")] { assert_eq!(ids(q)[0], c, "{q}") }
+        assert!(ids("dark mode").contains(&"page".into()));
+        let all = |q: &str| ids(q).join(" ");
+        assert!(!all("look at").contains("Lock") && !all("pause").contains("Play") && all("paint").starts_with("Paint") && all("settings").starts_with("Settings"));
+        // Only what is called by its name comes before an app.
+        let mut with = apps();
+        with.push(App::new("Clock", None, None));
+        assert_eq!(instant("lock", &with, &h, 0, &now)[0].id(), "do:Lock");
+        with.push(App::new("Lockbox", None, None));
+        assert_eq!(instant("lock", &with, &h, 0, &now)[0].name, "Lockbox");
+        let copied = instant("street", &[], &h, 0, &now);
+        assert_eq!((copied[0].name.as_str(), copied[0].detail.as_str()), ("ship to 5 Main Street", "Copied 3 minutes ago"));
+
+        // Files go above the copies, unless the user is on one.
+        let files = [Found { path: "C:\\holiday.txt".into(), name: "holiday.txt".into(), ..Default::default() }];
+        let base = instant("holiday", &[], &h, 0, &now);
+        let order = |chosen: Option<&str>| with_files("holiday", base.clone(), &files, &h, 0, chosen, 4).iter().map(|x| x.id()[..3].to_string()).collect::<Vec<_>>();
+        assert_eq!(order(None), ["win", "fil", "cli", "web"]);
+        assert_eq!(order(Some(&base[1].id())), ["win", "cli", "fil", "web"]);
+        assert_eq!(order(Some("web")), ["win", "cli", "web", "fil"]);
+        // None of it is remembered.
+        let mut kept = History::default();
+        for x in &base { kept.note(&x.open, 1000) }
+        assert_eq!(kept, History::default());
+    }
+    #[test]
+    fn a_low_screen_gets_fewer_of_the_longest_group() {
+        let hit = |open: Open| Hit { name: String::new(), detail: String::new(), open };
+        let app = |n: &str| hit(Open::App(App::new(n, None, None)));
+        let mut v = vec![app("a"), app("b"), app("c"), hit(Open::Do(Command::Lock)), hit(Open::Page("p")), hit(Open::Web("x".into()))];
+        let mut left = |keep: Option<&str>| { let more = fewer(&mut v, keep); (more, v.iter().map(Hit::id).collect::<Vec<_>>().join(" ")) };
+        assert_eq!(left(Some("app:c")), (true, "app:a app:c do:Lock p web".into()));
+        assert_eq!(left(None), (true, "app:a do:Lock p web".into()));
+        assert_eq!(left(Some("p")), (true, "app:a p web".into()));
+        assert_eq!(left(Some("p")), (true, "p web".into()));
+        assert_eq!(left(Some("p")), (false, "p web".into()));
     }
     #[test]
     fn web_addresses_open_and_file_names_do_not() {
@@ -405,7 +529,7 @@ mod tests {
     }
     #[test]
     fn settings_pages_by_name_and_by_meaning() {
-        let page = |q: &str| instant(q, &[], &History::default(), 0)[0].name.clone();
+        let page = |q: &str| instant(q, &[], &History::default(), 0, &Now::default())[0].name.clone();
         for (q, p) in [("wifi", "Wi-Fi"), ("wi-fi", "Wi-Fi"), ("brightness", "Display"), ("uninstall", "Installed apps"), ("dark mode", "Colours"), ("blutooth", "Bluetooth and devices"), ("update", "Windows Update")] { assert_eq!(page(q), p, "{q}") }
     }
     #[test]
@@ -413,13 +537,13 @@ mod tests {
         let h = History::default();
         let f = |n: &str, age| Found { path: format!("C:\\Work\\{n}"), name: n.into(), folder: false, age, far: false };
         let files = [f("old report.txt", 900.), f("report.docx", 1.), f("unrelated.txt", 0.)];
-        let base = instant("report", &apps(), &h, 0);
+        let base = instant("report", &apps(), &h, 0, &Now::default());
         let names = |v: Vec<Hit>| v.into_iter().map(|x| x.name).collect::<Vec<_>>();
         assert_eq!(names(with_files("report", base.clone(), &files, &h, 0, None, 4))[..2], ["report.docx", "old report.txt"]);
         // Any part of a name, but what belongs to a program comes last.
         let odd = [Found { far: true, ..f("report.log", 0.) }, f("myreport-final.pdf", 400.)];
         assert_eq!(names(with_files("report", base.clone(), &odd, &h, 0, None, 4))[0], "myreport-final.pdf");
-        assert_eq!(names(with_files("eport nal", instant("eport nal", &[], &h, 0), &odd, &h, 0, None, 4))[0], "myreport-final.pdf");
+        assert_eq!(names(with_files("eport nal", instant("eport nal", &[], &h, 0, &Now::default()), &odd, &h, 0, None, 4))[0], "myreport-final.pdf");
         let web = with_files("report", base, &files, &h, 0, Some("web"), 1);
         assert!(web.len() == 2 && web[0].id() == "web" && web[1].detail == "Work");
     }
@@ -428,7 +552,7 @@ mod tests {
         let many: Vec<App> = (0..1000).map(|i| App::new(&format!("Some Application Number {i}"), None, None)).collect();
         let run = || {
             let t = std::time::Instant::now();
-            for q in ["a", "aplication", "number 77", "zzzzzzzz"] { instant(q, &many, &History::default(), 0); }
+            for q in ["a", "aplication", "number 77", "zzzzzzzz"] { instant(q, &many, &History::default(), 0, &Now::default()); }
             t.elapsed()
         };
         // The best of a few, because another program can take the processor during any one of them.

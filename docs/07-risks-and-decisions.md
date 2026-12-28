@@ -232,5 +232,9 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-28 | Also in the Microsoft Store, as an MSIX package. The setup program on GitHub stays | It is the only free way to install without a Windows warning now. SignPath turns small projects down | Agreed |
 | 2026-12-28 | The package has an Uninstall button in Settings, which puts everything back before Windows removes it. Windows' own signal is only a second net | A package can't run anything when it is removed, and Windows promises no time after the signal | Agreed |
 | 2026-12-28 | The Store calls it "Silken Desktop". The app, GitHub and the setup program stay "Silken" | "Silken" is taken in the Store, though no published app there has the name. You wanted to keep it and add a word | Proposed |
+| 2026-12-28 | The launcher finds copied texts only while the clipboard page of the notch is on, and then the same ones | One promise about the clipboard, and one switch for it | Proposed |
+| 2026-12-28 | "Dark mode" in the launcher changes our own look, not that of Windows | The same as in the Control Center. Windows has no supported way for apps to change its own | Proposed |
+| 2026-12-28 | Enter on Restart, Shut down or Sign out asks first, with Cancel chosen. Lock and Sleep don't ask | The first could lose work. The same as in the menu of the bar | Proposed |
+| 2026-12-28 | An app comes before its open windows | Enter after an app's name has always opened the app | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

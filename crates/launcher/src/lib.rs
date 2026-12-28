@@ -9,13 +9,16 @@ use platform::gfx::Gfx;
 use platform::shell::{Monitor, here, native};
 use platform::worker::{Job, Worker};
 use platform::window::timer;
+use platform::system::{Power, power};
 use platform::{Event, Key, Result, Value, WinId, With, apps, clipboard, files, system};
-use shell_core::apps::{App, Handle};
+use shell_core::apps::{App, Handle, Window};
+use shell_core::clips::Clips;
+use shell_core::commands::{Command, State};
 use shell_core::edit::Line;
 use shell_core::options::{self, Offer, Options, Verb, is_program};
 use shell_core::peek::{self, Peek, Refused, new_name, stem};
 use shell_core::pointer::Pointer;
-use shell_core::search::{Found, History, Hit, Kind, Look, Open, encode, instant, listed, nothing, only_apps, with_files};
+use shell_core::search::{Found, History, Hit, Kind, Look, Now, Open, encode, fewer, instant, listed, nothing, only_apps, with_files};
 use shell_core::settings::Settings;
 use shell_core::winkey::{Instead, Left};
 use std::rc::Rc;
@@ -29,6 +32,8 @@ const TIMER_FIT: usize = 60;
 /// How long an app list counts as fresh, in milliseconds.
 const FRESH: u64 = 60_000;
 const FILES: usize = 4;
+/// So many always have room.
+const ROOM: usize = 2;
 /// Results when only one kind is asked for.
 const ONLY: usize = 8;
 /// Things opened lately, shown before anything is typed.
@@ -44,10 +49,12 @@ pub enum Request {
     History(History),
     /// Pin this to Start.
     Pin(App),
+    /// What the launcher can't do by itself.
+    Do(Command),
 }
 
 #[derive(Clone)]
-enum Act { Open(Hit), Show(Hit), Take(Offer, Open), Pin(App), Dock(App), Uninstall, Peek, Copy(String), CopyPath(String), Rename(String, bool), Recycle(String) }
+enum Act { Open(Hit), Show(Hit), Take(Offer, Open), Pin(App), Dock(App), Uninstall, Peek, Copy(String), CopyPath(String), Rename(String, bool), Recycle(String), Power(Power), Nothing }
 
 /// The menu of an app waits for Windows to say what the app offers.
 struct Waiting { key: String, at: Option<(i32, i32)>, keyboard: bool }
@@ -64,6 +71,11 @@ pub struct Launcher {
     set: Settings,
     screens: Vec<Monitor>,
     apps: Vec<App>,
+    windows: Vec<Window>,
+    /// The texts that were copied lately, while it is open.
+    clips: Option<Rc<Clips>>,
+    /// What can be done with the sound and the music now.
+    state: State,
     listed: Option<u64>,
     history: History,
     panel: Option<Panel>,
@@ -108,7 +120,7 @@ impl Launcher {
     #[allow(clippy::too_many_arguments)]
     pub fn new(g: Rc<Gfx>, worker: Worker, finder: Finder, control: WinId, theme: Theme, set: Settings, screens: &[Monitor], apps: Vec<App>, history: History) -> Result<Self> {
         let mut l = Self {
-            g, worker, control, finder, theme, set, screens: screens.to_vec(), apps, listed: None, history, panel: None, open: false, back: 0, line: Line::default(), kind: Kind::All, hits: vec![], files: vec![],
+            g, worker, control, finder, theme, set, screens: screens.to_vec(), apps, windows: vec![], clips: None, state: State::default(), listed: None, history, panel: None, open: false, back: 0, line: Line::default(), kind: Kind::All, hits: vec![], files: vec![],
             waiting: false, eager: false, chosen: None, moved: false, pointer: Pointer::default(), dragging: false, press: None, carrying: false, peeking: false, peek: None, naming: None, binning: false, note: None, asked: None, menu: None, left: Left::default(), instead: Instead::default(), out: vec![],
         };
         l.refresh_apps();
@@ -124,6 +136,8 @@ impl Launcher {
         self.prepare(screens.first().copied())
     }
     pub fn is_open(&self) -> bool { self.open }
+    /// Call before each event with what was copied, or with nothing once it is closed.
+    pub fn lend(&mut self, clips: Option<Rc<Clips>>) { self.clips = clips }
     /// Whether it closed a moment ago because something else came to the front.
     pub fn just_left(&self) -> bool { self.left.just(system::age()) }
     /// Call with whether Windows' own Start or Search is in front, whenever that may have changed.
@@ -174,6 +188,8 @@ impl Launcher {
         self.prepare(m)?;
         self.look_back();
         self.finder.wake();
+        // Titles change without a word.
+        self.worker.send(Job::ListWindows);
         self.kind = Kind::All;
         (self.open, self.pointer, self.dragging, self.left, self.instead) = (true, Pointer::default(), false, Left::default(), Instead::default());
         self.typed()?;
@@ -228,8 +244,8 @@ impl Launcher {
             self.chosen = (real && !(self.kind == Kind::Inside && self.waiting)).then_some(0);
             return;
         }
-        let only_web = self.hits.first().is_some_and(|h| matches!(h.open, Open::Web(_)));
-        self.chosen = (!self.hits.is_empty() && !(only_web && self.waiting)).then_some(0);
+        let last = self.hits.first().is_some_and(|h| h.open.is_last());
+        self.chosen = (!self.hits.is_empty() && !(last && self.waiting)).then_some(0);
     }
     fn list(&mut self, q: &str) {
         if self.recent() {
@@ -254,7 +270,13 @@ impl Launcher {
             if let Some(id) = chosen { self.chosen = self.hits.iter().position(|h| h.id() == id) }
             return;
         }
-        let base = instant(q, &self.apps, &self.history, day);
+        let state = State { dark: self.theme.dark, overview: self.set.overview.enabled, ..self.state };
+        let now = Now { windows: &self.windows, back: self.back, clips: self.clips.as_deref(), state: Some(state), at: system::now_ms() };
+        let mut base = instant(q, &self.apps, &self.history, day, &now);
+        // On a low screen there is less of everything, but always room for two files, so nothing moves when they turn up.
+        let spare = [(); ROOM].map(|_| Found::default());
+        let spare = if self.set.launcher.files && q.chars().filter(|c| c.is_alphanumeric()).count() > 1 { &spare[..] } else { &[] };
+        while self.panel.as_ref().is_some_and(|p| !p.fits(&with_room(&base, spare), false, kinds)) && fewer(&mut base, chosen.as_deref()) {}
         // Files take the room that is left, so the panel always fits the screen.
         let fits = |n: &usize| self.panel.as_ref().is_some_and(|p| p.fits(&with_files(q, base.clone(), &self.files, &self.history, day, chosen.as_deref(), *n), false, kinds));
         let most = (0..=FILES).rev().find(fits).unwrap_or(0);
@@ -345,6 +367,13 @@ impl Launcher {
             if self.history.drop_files(&gone) { self.out.push(Request::History(self.history.clone())) }
         }
         if !self.open { return Ok(()) }
+        self.binned(path, done)?;
+        // Windows may have asked something in a window of its own, and the user gone somewhere else since.
+        if self.panel.as_ref().is_some_and(|p| p.id() == apps::foreground()) || native().is_none() && apps::front().is_none() { self.resume(); return Ok(()) }
+        self.leave()
+    }
+    /// Takes what is gone off the list, and says how it went.
+    fn binned(&mut self, path: &str, done: &std::result::Result<(), Refused>) -> Result<()> {
         if done.is_ok() {
             let stays = |p: &str| !peek::holds(path, p);
             self.files.retain(|f| stays(&f.path));
@@ -352,10 +381,7 @@ impl Launcher {
             // The next one takes its place, but only a file. Enter mustn't start a web search now.
             self.chosen = self.chosen.filter(|_| !self.hits.is_empty()).map(|i| i.min(self.hits.len() - 1)).filter(|i| has_more(&self.hits[*i]));
         }
-        self.say(match done { Ok(()) => format!("\u{201C}{}\u{201D} is in the Recycle Bin", peek::name(path)), Err(why) => why.why().into() })?;
-        // Windows may have asked something in a window of its own, and the user gone somewhere else since.
-        if self.panel.as_ref().is_some_and(|p| p.id() == apps::foreground()) || native().is_none() && apps::front().is_none() { self.resume(); return Ok(()) }
-        self.leave()
+        self.say(match done { Ok(()) => format!("\u{201C}{}\u{201D} is in the Recycle Bin", peek::name(path)), Err(why) => why.why().into() })
     }
 
     fn step(&mut self, by: isize) -> Result<()> {
@@ -373,9 +399,14 @@ impl Launcher {
     /// Opens a result, or the folder it is in.
     fn go(&mut self, h: Hit, folder: bool) -> Result<()> {
         if matches!(h.open, Open::App(_) | Open::Page(_) | Open::File { .. }) { self.opened(&h.open) }
-        let back = matches!(h.open, Open::Copy(_));
+        if let Open::Do(c) = h.open { return self.carry_out(c) }
+        let back = matches!(h.open, Open::Copy(_) | Open::Clip(_));
         match h.open {
             Open::Copy(s) => { clipboard::copy(&s); }
+            Open::Clip(c) => { clipboard::copy(&c.text); }
+            // It has to be out of the way before another window can come to the front.
+            Open::Window { handle, .. } => { self.close(false)?; apps::focus(handle); return Ok(()) }
+            Open::Do(_) => {}
             Open::App(a) => self.worker.send(Job::Launch(a)),
             Open::Page(p) => self.worker.send(Job::Open(p.into())),
             Open::File { path, .. } if folder => self.finder.show(&path),
@@ -384,6 +415,29 @@ impl Launcher {
             Open::Web(q) => self.worker.send(Job::Open(format!("{}{}", self.set.launcher.engine.address(), encode(&q)))),
         }
         self.close(back)
+    }
+
+    fn carry_out(&mut self, c: Command) -> Result<()> {
+        // Work could be lost. "Cancel" comes first, so pressing Enter twice does nothing.
+        let ask = |l: &mut Self, title, now, p| {
+            l.moved = true;
+            let at = l.panel.as_ref().and_then(|p| Some(p.below_row(l.chosen?)));
+            l.open_menu(title, at, vec![Row::new("Cancel", Act::Nothing), Row::new(now, Act::Power(p))], true)
+        };
+        match c {
+            Command::SignOut => return ask(self, "Sign out?", "Sign out now", Power::SignOut),
+            Command::Restart => return ask(self, "Restart this PC?", "Restart now", Power::Restart),
+            Command::ShutDown => return ask(self, "Shut down this PC?", "Shut down now", Power::ShutDown),
+            _ => {}
+        }
+        // Windows gives the keyboard to whatever comes next.
+        self.close(!matches!(c, Command::Desktop | Command::Overview | Command::Settings))?;
+        match c {
+            Command::Lock => power(Power::Lock),
+            Command::Sleep => power(Power::Sleep),
+            Command::Desktop => { self.worker.send(Job::Desktop); Ok(()) }
+            _ => { self.out.push(Request::Do(c)); Ok(()) }
+        }
     }
 
     /// Shows what else can be done with the chosen result, at a point on the screen or at its button.
@@ -437,6 +491,8 @@ impl Launcher {
             Act::Take(o, what) => self.take_up(o, &what),
             Act::Pin(a) => { self.out.push(Request::Pin(a)); self.resume(); Ok(()) }
             Act::Dock(a) => { self.worker.send(Job::PinToDock(a)); self.resume(); Ok(()) }
+            Act::Power(p) => { self.close(true)?; power(p) }
+            Act::Nothing => { self.resume(); Ok(()) }
             Act::Peek => { self.resume(); self.turn_peek() }
             Act::Copy(p) => self.copy(p, false),
             Act::CopyPath(p) => self.copy(p, true),
@@ -503,6 +559,19 @@ impl Launcher {
                 }
                 return Ok(());
             }
+            Event::WindowList(all) => {
+                if *all == self.windows { return Ok(()) }
+                self.windows = all.clone();
+                // Whoever has chosen something already keeps the list as it is.
+                if !self.open || self.moved || self.menu.is_some() || self.kind != Kind::All || self.recent() { return Ok(()) }
+                self.list(&self.look().text);
+                self.choose_first();
+                return self.draw();
+            }
+            Event::Status(s) => {
+                (self.state.muted, self.state.track) = (s.volume.map(|v| v.muted), s.media.as_ref().map(|m| (m.playing, m.previous, m.next)));
+                return Ok(());
+            }
             Event::Missing(gone) => {
                 if !self.history.drop_files(gone) { return Ok(()) }
                 self.out.push(Request::History(self.history.clone()));
@@ -522,7 +591,7 @@ impl Launcher {
                 self.list(&look.text);
                 if self.chosen.is_none() || !self.moved { self.choose_first() }
                 // The early Enter was for an app or a file. A web search has to be picked.
-                let web = self.chosen.and_then(|i| self.hits.get(i)).is_none_or(|h| matches!(h.open, Open::Web(_)));
+                let web = self.chosen.and_then(|i| self.hits.get(i)).is_none_or(|h| h.open.is_last());
                 if std::mem::take(&mut self.eager) && !web { return self.enter(false) }
                 return self.draw();
             }
@@ -641,6 +710,14 @@ impl Launcher {
         };
         if changed { self.typed() } else { self.draw() }
     }
+}
+
+/// The list with some made-up files, to see whether they would fit.
+fn with_room(hits: &[Hit], files: &[Found]) -> Vec<Hit> {
+    let mut all = hits.to_vec();
+    let at = all.iter().position(|h| h.open.is_last()).unwrap_or(all.len());
+    all.splice(at..at, listed(files, files.len()));
+    all
 }
 
 #[cfg(test)]

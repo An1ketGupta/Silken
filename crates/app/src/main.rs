@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 use platform::wallpaper::{self, Ask, Wall};
 use settings::{Known, Page, Start};
 use shell_core::winkey::is_start;
-use shell_core::{agents::{Agent, Link, Links}, apps::{App, Handle}, layout::ask_again, product, runs::Runs, search::History, settings::{Mode, Settings, WALL_ACCENT}, shortcut::Shortcut, store};
+use shell_core::{agents::{Agent, Link, Links}, apps::{App, Handle}, commands::Command, layout::ask_again, product, runs::Runs, search::History, settings::{Mode, Settings, WALL_ACCENT}, shortcut::Shortcut, store};
 use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
 use ui::Theme;
 
@@ -294,6 +294,8 @@ impl Shell<'_> {
         }
         if self.set.launcher.enabled && self.launcher.is_none() {
             let (apps, history) = (store::load::<Installed>(&self.dir.join("apps.toml")).apps, store::load::<History>(&self.dir.join("history.toml")));
+            // It wants to know about the sound, which the others have heard already.
+            self.watch.resend();
             self.launcher = Some(Launcher::new(self.g.clone(), self.worker.clone(), self.finder.clone(), self.control, Theme::new(&self.system, &self.set), self.set.clone(), &self.screens, apps, history)?);
         }
         if self.set.start.enabled && self.start.is_none() {
@@ -640,11 +642,9 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             }
             s.check("control center", done)
         }
+        let fewer = match (&e, &only) { (Event::WindowList(w), Some(t)) => Some(Event::WindowList(w.iter().filter(|w| w.title.starts_with(t)).cloned().collect())), _ => None };
         if let Some(o) = &mut s.overview {
-            let done = match (&e, &only) {
-                (Event::WindowList(w), Some(t)) => o.handle(&Event::WindowList(w.iter().filter(|w| w.title.starts_with(t)).cloned().collect())),
-                _ => o.handle(&e),
-            };
+            let done = o.handle(fewer.as_ref().unwrap_or(&e));
             s.check("overview", done)
         }
         if matches!(e, Event::Hotkey(overview::HOTKEY)) { all = Some(true) }
@@ -739,10 +739,13 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             };
             s.check("start", done);
         }
+        let mut tasks = vec![];
         if let Some(l) = &mut s.launcher {
             let began = std::time::Instant::now();
             let was = l.is_open();
-            let done = if search { l.toggle() } else { l.handle(&e) };
+            l.lend(s.notch.as_ref().map(Notch::copies));
+            let done = if search { l.toggle() } else { l.handle(fewer.as_ref().unwrap_or(&e)) };
+            if !l.is_open() { l.lend(None) }
             if timing && was && matches!(e, Event::Deactivated { .. }) { step(if l.is_open() { "launcher took the keyboard back" } else { "launcher lost the keyboard" }) }
             // Says how long, never what was typed.
             let what = match &e { Event::Hotkey(launcher::HOTKEY) => "launcher toggled", Event::Typed { .. } => "launcher answered", Event::Found { .. } => "launcher added files", _ => "" };
@@ -751,6 +754,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 match r {
                     launcher::Request::Apps(apps) => s.save("apps.toml", &Installed { apps }),
                     launcher::Request::History(h) => s.save("history.toml", &h),
+                    launcher::Request::Do(c) => tasks.push(c),
                     launcher::Request::Pin(app) => {
                         let pins = s.start.as_mut().map_or(Ok(None), |x| x.add(app));
                         if let Ok(Some(pins)) = &pins { s.save("start.toml", &Pins { pins: pins.clone(), chosen: true }) }
@@ -759,6 +763,18 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                 }
             }
             s.check("launcher", done);
+        }
+        for c in tasks {
+            match c {
+                Command::Look(dark) => { let mut n = s.set.clone(); n.mode = mode(dark, s.system.dark); wanted = Some(n) }
+                Command::Overview => s.toggle_overview(true),
+                Command::Settings => show = true,
+                Command::Mute(_) => s.watch.toggle_mute(),
+                Command::Play(_) => s.watch.toggle_play(),
+                Command::Next | Command::Previous => s.watch.skip(c == Command::Next),
+                // The launcher does these itself.
+                Command::Desktop | Command::Lock | Command::Sleep | Command::SignOut | Command::Restart | Command::ShutDown => {}
+            }
         }
         let mut news = false;
         if let Some(w) = &mut s.window {

@@ -102,6 +102,8 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 | L12 | Open a web address that was typed | Should |
 | L13 | Show what is in the chosen file or folder | Should |
 | L14 | Copy, rename, drag out and recycle a file that was found, without ever replacing or losing one | Should |
+| L15 | Find open windows, and texts that were copied while the user has the clipboard page on | Should |
+| L16 | Carry out commands such as dark look, lock, mute and restart, and ask before anything that could lose work | Should |
 
 ### Settings
 
