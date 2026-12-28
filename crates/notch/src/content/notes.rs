@@ -95,7 +95,7 @@ pub struct Written<'a> {
     /// Deleting was pressed once. The second time it happens.
     pub sure: bool,
 }
-pub const FIT: usize = 5;
+pub const FIT: usize = 4;
 
 impl Written<'_> {
     pub fn page(&self, g: &Gfx) -> Page {
@@ -104,10 +104,10 @@ impl Written<'_> {
         if n == 0 {
             let (title, more) = ("Write something down", "Notes stay on this PC, in a file of their own.");
             s.add(Item::plain([PAD, HEAD, WIDE, TALL], Look::Tile));
-            s.add(Item::plain([PAD, HEAD + 56., WIDE, 32.], Look::Icon("\u{E70B}", 24., Ink::Quiet)));
-            for (i, y, t, px, ink) in [(2, 96., title, 16., Ink::Strong), (3, 122., more, 12., Ink::Quiet)] { let w = g.text_width(t, Font::Title, px).ceil() + 6.; s.add(Item::new(Part::Said(i), [((OPEN[0] - w) / 2.).round(), HEAD + y, w, 24.], text(t, if i == 2 { Font::Title } else { Font::Text }, px, ink), t)) }
+            s.add(Item::plain([PAD, HEAD + 32., WIDE, 32.], Look::Icon("\u{E70B}", 24., Ink::Quiet)));
+            for (i, y, t, px, ink) in [(2, 70., title, 16., Ink::Strong), (3, 95., more, 12., Ink::Quiet)] { let w = g.text_width(t, Font::Title, px).ceil() + 6.; s.add(Item::new(Part::Said(i), [((OPEN[0] - w) / 2.).round(), HEAD + y, w, 24.], text(t, if i == 2 { Font::Title } else { Font::Text }, px, ink), t)) }
             let w = s.wide("New note") + 12.;
-            s.add(Item::new(Part::NewNote, [((OPEN[0] - w) / 2.).round(), HEAD + 158., w, 32.], Look::Chip("New note", true), "New note"));
+            s.add(Item::new(Part::NewNote, [((OPEN[0] - w) / 2.).round(), HEAD + 132., w, 32.], Look::Chip("New note", true), "New note"));
             return s.page();
         }
         s.chip(Part::NewNote, "New note", true, "");
@@ -128,7 +128,7 @@ impl Written<'_> {
         s.add(field(Part::Find, [PAD, HEAD, LIST, 28.], "\u{E721}", self.line, "Find a note", self.typing == Some(Part::Find)));
         let all = self.notes.find(self.line.text());
         const TOP: f32 = HEAD + 34.;
-        const EACH: f32 = (FOOT - TOP - 4. * 4.) / FIT as f32;
+        const EACH: f32 = (FOOT - TOP - 3. * 4.) / FIT as f32;
         for (at, i) in rows(self.first, all.len(), FIT, 1).enumerate() {
             let note = all[i];
             let on = self.open.is_some_and(|o| o.0 == note.id);

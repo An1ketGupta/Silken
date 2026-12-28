@@ -9,7 +9,7 @@ mod content;
 mod draw;
 mod shape;
 
-use content::{Clocks, Closed, Copied, FIELD, Heights, Helpers, Home, Item, List, Look, MINUTE, MOST, OPEN, Pack, Page, Part, SHEET, THUMB, Thumb, Thumbs, View, Waiting, Written, rows};
+use content::{Clocks, Closed, Copied, FIELD, Heights, Helpers, Home, Item, List, Look, MINUTE, MOST, Pack, Page, Part, SHEET, THUMB, Thumb, Thumbs, View, Waiting, Written, rows};
 use platform::agents;
 use platform::access::{Access, Control, Role};
 use platform::clipboard::{self, Copies};
@@ -128,10 +128,6 @@ struct Stage {
     region: Vec<Rect>,
     /// Where the page begins inside the input window, in pixels.
     at: (f32, f32),
-    /// So much lower than the others is the open page, at 100% scaling. The buttons for the pages are higher by that.
-    up: f32,
-    /// A page of the full height was there since the notch opened.
-    tall: bool,
     /// Where the middle of the shape is, in pixels from the left end of the edge.
     mid: f32,
     /// What the bar leaves of the edge, from and to, in the same pixels. Without a bar that is all of it.
@@ -1470,7 +1466,7 @@ impl Notch {
         let own = player::toned(&self.theme, i.tone);
         let (t, s) = (own.as_ref().unwrap_or(&self.theme), self.stage.monitor.scale);
         let ([l, top, w, h], r) = draw::glow(i, self.keyboard, s);
-        glow.SetOffset(v3(l, if tab { top + (self.stage.up * s).round() } else { top }))?;
+        glow.SetOffset(v3(l, top))?;
         glow.SetSize(v2(w, h))?;
         glow.SetBrush(&self.g.draw(w, h, |c| if self.keyboard { paint::ring(c, t, [0., 0., w, h], r, s) } else if i.part == Part::Source { draw::leads(c, t, [0., 0., w, h], self.pressed == Some(i.part), s) } else { paint::lit(c, t, [0., 0., w, h], r, self.pressed == Some(i.part), s) })?)
     }
@@ -1559,7 +1555,7 @@ impl Stage {
         shape.under_rail(g, &own, rail.items[0].area, s)?;
         shape.rail.Children()?.InsertAtTop(&rail.root)?;
         rail.root.SetOpacity(1.)?;
-        Ok(Self { _news: news, access, drops, picture, _scene: scene, input, monitor: l.monitor, shape, layers, rail, all: vec![], region: vec![], shown: None, at: (0., 0.), up: 0., tall: false, mid: 0., free: [0., r.width() as f32], slide: None, hidden: true })
+        Ok(Self { _news: news, access, drops, picture, _scene: scene, input, monitor: l.monitor, shape, layers, rail, all: vec![], region: vec![], shown: None, at: (0., 0.), mid: 0., free: [0., r.width() as f32], slide: None, hidden: true })
     }
 
     /// Width of the page that is shown, at 100% scaling.
@@ -1578,10 +1574,8 @@ impl Stage {
         let (wide, high) = (page.1, page.2);
         let paper = page.0.iter().find(|i| i.look == Look::Player(player::Look::Paper)).and_then(|i| player::toned(t, i.tone));
         self.shape.tint(g, paper.map_or(t.solid, |t| t.solid))?;
-        self.up = if shown.open() { OPEN[1] - high } else { 0. };
-        self.tall = shown.open() && (self.tall || self.up == 0.);
         self.all = page.0.clone();
-        self.all.extend(rail.iter().cloned().map(|mut i| { i.area[1] -= self.up; i }));
+        self.all.extend(rail.iter().cloned());
         // What they lie on, to keep the pointer between them.
         let lies = rail.first().map(|i| i.area);
         if !rail.is_empty() { self.rail.put(g, t, s, rail)? }
@@ -1605,8 +1599,7 @@ impl Stage {
         self.at = (half as f32 - (wide * s / 2.).round(), if away { 0. } else { (top * s).round() });
         // Beside the buttons for the pages, clicks belong to what is behind. The way down to them doesn't, or the notch would close on it.
         let mut parts = vec![Rect::new(0, 0, 2 * half, low)];
-        // After a higher page they reach as far down as there: the pointer may still be where it pressed one of them.
-        if let Some([x, y, w, h]) = lies { let (x, up) = (self.at.0 + x * s, if self.tall { 0. } else { self.up }); parts.push(Rect::new(x as i32, low, (x + w * s).ceil() as i32, (self.at.1 + (y + h - up) * s).round() as i32)) }
+        if let Some([x, y, w, h]) = lies { let x = self.at.0 + x * s; parts.push(Rect::new(x as i32, low, (x + w * s).ceil() as i32, (self.at.1 + (y + h) * s).round() as i32)) }
         let end = parts.last().map_or(low, |p| p.bottom);
         // Limited to less first, the window never takes more than it should.
         if self.slide.is_none() {

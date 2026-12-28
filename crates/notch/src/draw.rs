@@ -172,7 +172,7 @@ pub fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
         Look::File { thumb: p, name, picked } => {
             card(c, t, all, TILE * s, s)?;
             if *picked == Some(true) { outline(c, all, TILE * s, 2. * s, t.accent)? }
-            thumb(c, t, p, [(w - THUMB * s) / 2., 11. * s, THUMB * s, THUMB * s], "\u{E8A5}", 32., s)?;
+            thumb(c, t, p, [(w - THUMB * s) / 2., 10. * s, THUMB * s, THUMB * s], "\u{E8A5}", 28., s)?;
             c.text(name, Font::Text, 11. * s, [6. * s, h - 27. * s, w - 12. * s, 18. * s], Align::Center, t.text)?;
             let Some(on) = *picked else { return Ok(()) };
             let d = (20. * s).round();

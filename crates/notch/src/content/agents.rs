@@ -23,7 +23,7 @@ pub struct Helpers<'a> {
 pub const SESSIONS: usize = 8;
 pub const ALERTS: usize = 6;
 /// What is asked, and the space around the text inside.
-const ASKED: [f32; 4] = [PAD, HEAD, WIDE, 216.];
+const ASKED: [f32; 4] = [PAD, HEAD, WIDE, 164.];
 pub const ASKED_ROOM: [f32; 2] = [14., 12.];
 pub const ASKED_TEXT: f32 = 12.5;
 /// All of it can be read, so it may be allowed.
@@ -61,12 +61,12 @@ impl Helpers<'_> {
             else { "When one asks for permission, you can answer here instead of going to its window. Connecting adds hooks to its settings on this PC. You can take them out again in our settings. Nothing leaves this PC.".into() };
         let mut s = Sheet::new(g, "Agents", "");
         s.add(Item::plain([PAD, HEAD, WIDE, TALL], Look::Tile));
-        s.add(Item::plain([PAD + 24., HEAD + 34., 32., 32.], Look::Icon(AGENT, 26., Ink::Quiet)));
-        s.add(Item::new(Part::Said(2), [PAD + 24., HEAD + 78., WIDE - 48., 28.], text(title, Font::Title, 18., Ink::Strong), title));
-        s.add(Item { state: if there.is_empty() || failed.is_some() { State::Live } else { State::None }, ..Item::new(Part::Said(3), [PAD + 24., HEAD + 110., 490., 60.], Look::Lines(more.clone()), more) });
+        s.add(Item::plain([PAD + 24., HEAD + 20., 32., 32.], Look::Icon(AGENT, 26., Ink::Quiet)));
+        s.add(Item::new(Part::Said(2), [PAD + 24., HEAD + 60., WIDE - 48., 28.], text(title, Font::Title, 18., Ink::Strong), title));
+        s.add(Item { state: if there.is_empty() || failed.is_some() { State::Live } else { State::None }, ..Item::new(Part::Said(3), [PAD + 24., HEAD + 90., 490., 60.], Look::Lines(more.clone()), more) });
         let mut x = PAD + 24.;
-        for a in &there { let ((part, name, help), first) = (connect(*a), x == PAD + 24.); let wide = s.wide(name) + 6.; s.add(Item { help, ..Item::new(part, [x, HEAD + 184., wide, 32.], Look::Chip(name, first), name) }); x += wide + 8. }
-        if there.is_empty() { s.add(Item::new(Part::Connect, [x, HEAD + 184., 96., 32.], Look::Chip("Try again", true), "Try again")) }
+        for a in &there { let ((part, name, help), first) = (connect(*a), x == PAD + 24.); let wide = s.wide(name) + 6.; s.add(Item { help, ..Item::new(part, [x, HEAD + 158., wide, 32.], Look::Chip(name, first), name) }); x += wide + 8. }
+        if there.is_empty() { s.add(Item::new(Part::Connect, [x, HEAD + 158., 96., 32.], Look::Chip("Try again", true), "Try again")) }
         s.page()
     }
     /// Someone waits, and that has the page for itself.
@@ -114,7 +114,7 @@ impl Helpers<'_> {
             return;
         }
         // Few of them get the whole width.
-        const EACH: f32 = 57.;
+        const EACH: f32 = 46.;
         let (columns, fit) = (if all.len() > 3 { 2 } else { 1 }, if foot < FOOT { SESSIONS - 2 } else { SESSIONS });
         let wide = (WIDE - GAP * (columns - 1) as f32) / columns as f32;
         for (at, i) in rows(self.first, all.len(), fit, 2).enumerate() {
@@ -149,19 +149,19 @@ impl Helpers<'_> {
                     (_, Link::Failed | Link::Missing) => ("That didn't work. Claude Code's settings were left as they are.", true),
                     (_, Link::Off) => ("Claude Code only tells this to its status line. Turning it on adds a short one to its settings, which shows the same there.", true),
                 };
-                s.add(Item { state: if self.links.line == Link::Off { State::None } else { State::Live }, ..Item::new(Part::Said(id + 1), [x + 16., HEAD + 52., wide - 32., 84.], Look::Lines(more.into()), more) });
-                if turn { let w = s.wide("Turn on") + 6.; s.add(Item { help: "Adds a status line to Claude Code's settings file", ..Item::new(Part::Limits, [x + 16., HEAD + 150., w, 30.], Look::Chip("Turn on", true), "Turn on") }) }
+                s.add(Item { state: if self.links.line == Link::Off { State::None } else { State::Live }, ..Item::new(Part::Said(id + 1), [x + 16., HEAD + 48., wide - 32., 84.], Look::Lines(more.into()), more) });
+                if turn { let w = s.wide("Turn on") + 6.; s.add(Item { help: "Adds a status line to Claude Code's settings file", ..Item::new(Part::Limits, [x + 16., HEAD + 146., w, 30.], Look::Chip("Turn on", true), "Turn on") }) }
                 continue;
             }
-            const DIAL: f32 = 84.;
+            const DIAL: f32 = 68.;
             for (k, (name, l)) in [("Session", l.session), ("Week", l.week)].into_iter().filter_map(|(n, l)| Some((n, l?))).enumerate() {
-                let y = HEAD + 52. + k as f32 * (DIAL + 16.);
+                let y = HEAD + 46. + k as f32 * (DIAL + 12.);
                 let ink = if l.used >= 80 { Ink::Alert } else { Ink::Accent };
                 let when = afresh(l, self.now);
                 s.add(Item::plain([x + 16., y, DIAL, DIAL], Look::Dial { used: l.used, ink }));
                 let left = x + 16. + DIAL + 16.;
-                s.add(Item::new(Part::Said(id + 2 + k as u8), [left, y + 18., x + wide - left - 8., 24.], text(name, Font::Bold, 14., Ink::Strong), format!("{name}, {}% used. {when}", l.used)));
-                s.add(Item::plain([left, y + 42., x + wide - left - 8., 20.], text(&when, Font::Text, 12., Ink::Quiet)));
+                s.add(Item::new(Part::Said(id + 2 + k as u8), [left, y + 12., x + wide - left - 8., 24.], text(name, Font::Bold, 14., Ink::Strong), format!("{name}, {}% used. {when}", l.used)));
+                s.add(Item::plain([left, y + 35., x + wide - left - 8., 20.], text(&when, Font::Text, 12., Ink::Quiet)));
             }
         }
     }

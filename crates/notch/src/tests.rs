@@ -64,16 +64,13 @@ fn windows_accepts_the_shape_and_words_fit() {
         let (s, at) = (st.monitor.scale, st.at);
         let takes = |x: f32, y: f32| st.input.takes((at.0 + x * s) as i32, (at.1 + y * s) as i32);
         let middle = MOST[0] / 2.;
-        assert!(takes(5., 300.) && takes(middle, MOST[1] - 39.) && takes(middle, MOST[1] - 5.) && !takes(5., MOST[1] - 5.) && !takes(middle, MOST[1] + 5.));
-        // The first page is lower, and so are its buttons. Only after a higher page the pointer may stay where they were.
-        st.show(&g, &l.theme, &l.set, Shown::Home, page(&g, &laptop(), Shown::Home), below(&g, Shown::Home)).unwrap();
-        let (low, at) = (content::LEAST + content::APART, st.at);
-        let takes = |st: &Stage, y: f32| st.input.takes((at.0 + middle * s) as i32, (at.1 + y * s) as i32);
-        let tab = st.all.iter().find(|i| i.part == Part::Home).unwrap().area;
-        assert!(tab[1] > low && tab[1] + tab[3] < low + content::RAIL, "{tab:?}");
-        assert!(takes(&st, low + 5.) && takes(&st, MOST[1] - 5.));
-        for shown in [Shown::Closed, Shown::Home] { st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown), below(&g, shown)).unwrap() }
-        assert!(takes(&st, low + 5.) && !takes(&st, low + content::RAIL + 5.));
+        assert!(takes(5., 250.) && takes(middle, MOST[1] - 39.) && takes(middle, MOST[1] - 5.) && !takes(5., MOST[1] - 5.) && !takes(middle, MOST[1] + 5.));
+        // Every page is as high, so the buttons stay where they were pressed.
+        for shown in PAGES.map(|p| p.0) {
+            st.show(&g, &l.theme, &l.set, shown, page(&g, &laptop(), shown), below(&g, shown)).unwrap();
+            let tab = st.all.iter().find(|i| i.part == Part::Home).unwrap().area;
+            assert!(tab[1] > content::OPEN[1] + content::APART && tab[1] + tab[3] < MOST[1], "{shown:?} {tab:?}");
+        }
         // Drawing it again leaves the overview and our panels in front.
         let above = Surface::new(Kind::Panel, "Above").unwrap();
         above.raise();

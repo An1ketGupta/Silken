@@ -13,7 +13,7 @@ use std::sync::Arc;
 /// Of the tall card, at 100% scaling.
 pub const SIZE: [f32; 2] = [372., 452.];
 /// And of the wide one, below the title of its page.
-pub const WIDE: [f32; 2] = [596., 278.];
+pub const WIDE: [f32; 2] = [596., 222.];
 /// The cover of a video on the wide card is this wide.
 const WIDEST: f32 = 224.;
 /// Corners of the cover on the wide card.
@@ -120,9 +120,9 @@ pub fn pieces(m: &Media, held: Option<u8>, now: i64) -> Vec<Piece> {
 /// The same on the wide card: the cover at the left, and beside it the title, the track and one row of buttons.
 pub fn wide(m: &Media, held: Option<u8>, now: i64) -> Vec<Piece> {
     const PAD: f32 = 24.;
-    const TOP: f32 = 14.;
+    const TOP: f32 = 6.;
     /// A square cover is as high as everything beside it.
-    const COVER: f32 = 224.;
+    const COVER: f32 = 192.;
     /// The buttons end where that does.
     const HIGH: f32 = 44.;
     const ROW: f32 = TOP + COVER - HIGH;
@@ -134,7 +134,7 @@ pub fn wide(m: &Media, held: Option<u8>, now: i64) -> Vec<Piece> {
     let long = WIDE[0] - PAD - x;
     let at = position(m, held, now);
     // Without a position, a long title gets its room.
-    let (high, sizes) = if at.is_some() { (104., [28., 24., 20., 15.]) } else { (160., [30., 26., 23., 16.]) };
+    let (high, sizes) = if at.is_some() { (100., [28., 24., 20., 15.]) } else { (138., [30., 26., 23., 16.]) };
     let mut v = vec![
         piece(None, [0., 0., WIDE[0], WIDE[1]], Look::Paper, ""),
         piece(None, [PAD, TOP + (COVER - tall) / 2., art, tall], Look::Art(m.cover.clone()), ""),
@@ -143,7 +143,7 @@ pub fn wide(m: &Media, held: Option<u8>, now: i64) -> Vec<Piece> {
     if let Some((part, [past, left], shown)) = at {
         // Hours take more room. By the length, so nothing moves while it plays.
         let side = if m.time.is_some_and(|t| t.length >= 3_600_000) { 58. } else { 42. };
-        const Y: f32 = 134.;
+        const Y: f32 = 114.;
         v.push(piece(None, [x, Y, side, 26.], Look::Time { text: past, right: false }, ""));
         v.push(seek(m, [x + side - HANDLE, Y, long - 2. * side + 2. * HANDLE, 26.], Look::Track { part, handle: m.seek }, part, shown));
         v.push(piece(None, [x + long - side, Y, side, 26.], Look::Time { text: left, right: true }, ""));

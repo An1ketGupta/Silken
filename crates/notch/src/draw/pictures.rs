@@ -140,12 +140,16 @@ fn pictures() {
         ("c-asks", Part::None, news(g, 13., &News::Waits(Agent::Codex, "garden".into()), None)), ("c-finished", Part::None, news(g, 13., &News::Finished(Agent::Claude, "holiday-planner".into()), None)), ("c-attention", Part::None, news(g, 13., &News::Attention("WhatsApp".into()), None)),
     ];
     let only = std::env::var("SHELL_ONLY").unwrap_or_default();
+    // For the README, in the colours of another theme.
+    let theme = std::env::var("SHELL_THEME").ok();
+    let set = Settings { theme: theme.clone().unwrap_or(Settings::default().theme), ..Settings::default() };
+    let theme = theme.map_or(String::new(), |t| format!("-{t}"));
     let sys = System { dark: true, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None };
     for (mode, sys) in [("-dark", sys.clone()), ("-light", System { dark: false, ..sys.clone() }), ("-contrast", System { contrast: Some([[0; 3], [255; 3], [26, 235, 255], [0; 3]]), ..sys })] {
-        let t = own(&Theme::new(&sys, &Settings::default()));
+        let t = own(&Theme::new(&sys, &set));
         for (name, page, (items, w, h)) in pages.iter().filter(|p| p.0.starts_with(&only)) {
             let (edge, foot) = (40. * s, 24. * s);
-            let below: Vec<Item> = if *page == Part::None { vec![] } else { rail(g, *page, [8, 2, 1]).into_iter().map(|mut i| { i.area[1] -= crate::content::OPEN[1] - h; i }).collect() };
+            let below: Vec<Item> = if *page == Part::None { vec![] } else { rail(g, *page, [8, 2, 1]) };
             let (w, h) = (w * s, h * s);
             let (pw, ph) = ((w + 2. * edge) as u32, (if below.is_empty() { h } else { h + (crate::content::MOST[1] - crate::content::OPEN[1]) * s } + foot) as u32);
             let px = g.pixels(pw, ph, |c| {
@@ -172,7 +176,7 @@ fn pictures() {
             let mut f = b"BM".to_vec();
             for v in [54 + px.len() as u32, 0, 54, 40, pw, (ph as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend(v.to_le_bytes()) }
             f.extend(px);
-            std::fs::write(dir.join(format!("Notch-{name}{mode}.bmp")), f).unwrap();
+            std::fs::write(dir.join(format!("Notch-{name}{theme}{mode}.bmp")), f).unwrap();
         }
     }
 }

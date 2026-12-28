@@ -107,7 +107,7 @@ fn at(keys: moves::Keys, t: f32) -> f32 {
 /// Each movement as a strip of film: cargo test -p companion pictures -- --ignored
 #[test]
 #[ignore = "makes pictures to look at"]
-fn pictures_of_movements() {
+fn drawn_movements() {
     use moves::{ALL, Part};
     let _s = platform::window::start().unwrap().expect("another copy is running");
     let g = Gfx::new().unwrap();

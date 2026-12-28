@@ -17,7 +17,7 @@ pub fn laptop() -> Status {
 }
 fn overlap(a: [f32; 4], b: [f32; 4]) -> bool { a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3] }
 fn fits(what: &str, (v, w, h): Page) {
-    assert_eq!([w, h], [OPEN[0], if what == "home" { LEAST } else { OPEN[1] }], "{what}: all pages but the first are as large");
+    assert_eq!([w, h], OPEN, "{what}: all pages are as large");
     for (n, i) in v.iter().enumerate() {
         let [x, y, iw, ih] = i.area;
         assert!(x >= 0. && y >= 0. && x + iw <= w + 0.01 && y + ih <= h + 0.01 && iw > 0. && ih > 0., "{what}: {:?} {:?}", i.part, i.area);

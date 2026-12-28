@@ -50,10 +50,10 @@ impl Copied<'_> {
             let (title, more) = ("Keep what you copy", "The last texts, links, files and pictures you copied, to find and copy again. They stay in this PC's memory until you exit, and are never saved or sent. What apps mark as private, as most password managers do, is left out.");
             let mut s = Sheet::new(g, "Clipboard", "");
             s.add(Item::plain([PAD, HEAD, WIDE, TALL], Look::Tile));
-            s.add(Item::plain([PAD + 24., HEAD + 34., 32., 32.], Look::Icon(CLIPBOARD, 26., Ink::Quiet)));
-            s.add(Item::new(Part::Said(2), [PAD + 24., HEAD + 78., WIDE - 48., 28.], text(title, Font::Title, 18., Ink::Strong), title));
-            s.add(Item::new(Part::Said(3), [PAD + 24., HEAD + 110., 480., 60.], Look::Lines(more.into()), more));
-            s.add(Item { help: "Keeps what you copy from now on", ..Item::new(Part::TurnOn, [PAD + 24., HEAD + 184., 92., 32.], Look::Chip("Turn on", true), "Turn on") });
+            s.add(Item::plain([PAD + 24., HEAD + 20., 32., 32.], Look::Icon(CLIPBOARD, 26., Ink::Quiet)));
+            s.add(Item::new(Part::Said(2), [PAD + 24., HEAD + 60., WIDE - 48., 28.], text(title, Font::Title, 18., Ink::Strong), title));
+            s.add(Item::new(Part::Said(3), [PAD + 24., HEAD + 90., 480., 60.], Look::Lines(more.into()), more));
+            s.add(Item { help: "Keeps what you copy from now on", ..Item::new(Part::TurnOn, [PAD + 24., HEAD + 158., 92., 32.], Look::Chip("Turn on", true), "Turn on") });
             return s.page();
         }
         if self.clips.is_empty() {

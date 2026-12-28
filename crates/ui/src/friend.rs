@@ -202,7 +202,7 @@ mod tests {
     /// All of them in every mood, and each in the colours of every theme: cargo test -p ui pictures -- --ignored
     #[test]
     #[ignore = "makes pictures to look at"]
-    fn pictures_of_companions() {
+    fn drawn_companions() {
         let _s = platform::window::start().unwrap().expect("another copy is running");
         let g = platform::gfx::Gfx::new().unwrap();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");

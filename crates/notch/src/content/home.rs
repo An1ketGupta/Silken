@@ -64,7 +64,7 @@ impl Home<'_> {
 
         // Below both, the timer from the left to the right.
         const TOP: f32 = HEAD + MUSIC + GAP;
-        const LOW: f32 = LEAST - 14. - TOP;
+        const LOW: f32 = FOOT - TOP;
         const RULER: f32 = PAD + 168.;
         let f = &self.times.focus;
         s.add(Item::plain([PAD, TOP, WIDE, LOW], Look::Tile));
@@ -75,6 +75,6 @@ impl Home<'_> {
         s.add(super::timer::length(f, self.ticks, [RULER, TOP + (LOW - 56.) / 2., RIGHT - 104. - RULER, 56.]));
         if f.started() && !f.over() { s.add(super::timer::reset([RIGHT - 94., TOP + (LOW - 36.) / 2., 36., 36.])) }
         s.add(super::timer::focus(f, [RIGHT - 54., TOP + (LOW - 40.) / 2., 40., 40.]));
-        s.page_of(LEAST)
+        s.page()
     }
 }

@@ -49,9 +49,9 @@ impl List<'_> {
             s.add(Item::new(Part::Said(9), [PAD, TOP, WIDE, FOOT - TOP], Look::Drop { over: false, icon: "\u{E9D5}", title, more }, format!("{title}. {more}")));
             return s.page();
         }
-        const EACH: f32 = (FOOT - TOP - 4. * 6.) / FIT as f32;
+        const EACH: f32 = (FOOT - TOP - 4. * 4.) / FIT as f32;
         for (at, i) in shown.enumerate() {
-            let (t, y) = (all[i], TOP + at as f32 * (EACH + 6.));
+            let (t, y) = (all[i], TOP + at as f32 * (EACH + 4.));
             let (due, ink) = due(t, self.today);
             s.add(Item::plain([PAD, y, WIDE, EACH], Look::Task { title: t.title.clone(), due, ink, plan: plan(t), done: t.done, small: false }));
             s.add(check(t, self.today, [PAD + 6., y + (EACH - 30.) / 2., 30., 30.]));

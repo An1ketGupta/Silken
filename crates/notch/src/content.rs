@@ -33,10 +33,8 @@ pub use ui::player::HANDLE;
 pub const HIGH: f32 = 38.;
 /// One with nothing to show is hidden. This much of the top edge still feels the pointer.
 pub const AWAY: f32 = 124.;
-/// The open notch, whatever it shows but the first page.
+/// The open notch, whatever it shows.
 pub const OPEN: [f32; 2] = [player::WIDE[0], player::WIDE[1] + HEAD];
-/// The first page is lower, as it has little to show. The buttons for the pages follow its lower edge.
-pub const LEAST: f32 = 268.;
 /// The title of a page, and what can be done there.
 const HEAD: f32 = 46.;
 /// The buttons for the pages float this far below the notch, and are this high.
@@ -200,7 +198,7 @@ pub enum Look {
 pub struct Thumb { pub size: (u32, u32), pub pixels: Vec<u8> }
 pub type Thumbs = HashMap<String, Arc<Thumb>>;
 /// The most a picture of a file takes, in both directions.
-pub const THUMB: f32 = 80.;
+pub const THUMB: f32 = 58.;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
@@ -276,11 +274,10 @@ impl<'a> Sheet<'a> {
         self.sign(Part::Earlier, "\u{E70E}", what[0], "").disabled = shown.start == 0;
     }
     fn add(&mut self, i: Item) { self.v.push(i) }
-    fn page(self) -> Page { self.page_of(OPEN[1]) }
-    fn page_of(mut self, high: f32) -> Page {
+    fn page(mut self) -> Page {
         // A long title ends before the first button.
         for i in &mut self.v[..self.head] { i.area[2] = i.area[2].min(self.right - i.area[0]).max(1.) }
-        (self.v, OPEN[0], high)
+        (self.v, OPEN[0], OPEN[1])
     }
 }
 fn chip_wide(g: &Gfx, name: &str) -> f32 { g.text_width(name, Font::Bold, 12.).ceil() + 26. }
@@ -296,7 +293,6 @@ fn waits(a: Agent) -> String { format!("{} waits", a.short()) }
 const TABS: [(Part, &str, &str); 8] = [(Part::Home, "\u{E80F}", "Home"), (Part::Music, "\u{E8D6}", "Music"), (Part::Files, "\u{E8B7}", "Files"), (Part::Clips, CLIPBOARD, "Clipboard"), (Part::Timer, WATCH, "Timer"), (Part::Tasks, "\u{E9D5}", "Tasks"), (Part::Notes, "\u{E70B}", "Notes"), (Part::Agents, AGENT, "Agents")];
 /// The buttons for the pages, which float below the notch. `counts` says how many files, tasks that are due and agents there are.
 /// The first item is what they lie on. That is always as wide, so the button that was pressed stays under the pointer.
-/// These are the places below a page of the full height.
 pub fn rail(g: &Gfx, on: Part, counts: [usize; 3]) -> Vec<Item> {
     const IN: f32 = 4.;
     const ONE: f32 = 34.;

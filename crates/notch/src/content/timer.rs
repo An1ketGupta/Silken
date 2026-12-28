@@ -39,18 +39,18 @@ impl Clocks<'_> {
         let about = if f.over() { if f.rests() { "Break's over" } else { "Time's up" } } else if f.rests() { "" } else { self.task.unwrap_or_default() };
         if !about.is_empty() { s.add(Item { state: if f.over() { State::Live } else { State::None }, ..Item::new(Part::Said(2), [x + 8., HEAD + 14., PAD + LEFT - x - 22., 26.], at_right(about, 12., if f.over() { Ink::Warm } else { Ink::Quiet }), about) }) }
         let left = down(f.left(self.now));
-        s.add(Item::new(Part::Said(3), [PAD + 18., HEAD + 62., 210., 76.], text(&left, Font::Title, if left.len() > 5 { 48. } else { 60. }, ink(f)), format!("{left} left")));
-        s.add(focus(f, [PAD + LEFT - 18. - 52., HEAD + 74., 52., 52.]));
-        if f.started() && !f.over() { s.add(reset([PAD + LEFT - 18. - 52. - 48., HEAD + 80., 40., 40.])) }
-        s.add(length(f, self.now, [PAD + 10., HEAD + 168., LEFT - 20., 76.]));
+        s.add(Item::new(Part::Said(3), [PAD + 18., HEAD + 48., 210., 76.], text(&left, Font::Title, if left.len() > 5 { 48. } else { 60. }, ink(f)), format!("{left} left")));
+        s.add(focus(f, [PAD + LEFT - 18. - 52., HEAD + 60., 52., 52.]));
+        if f.started() && !f.over() { s.add(reset([PAD + LEFT - 18. - 52. - 48., HEAD + 66., 40., 40.])) }
+        s.add(length(f, self.now, [PAD + 10., HEAD + 138., LEFT - 20., 60.]));
 
         s.add(Item::plain([X, HEAD, SIDE, TALL], Look::Tile));
         s.add(Item::new(Part::Said(5), [X + 18., HEAD + 14., SIDE - 36., 26.], text("Stopwatch", Font::Text, 13., Ink::Quiet), "Stopwatch"));
         let time = clock(w.time(self.now));
-        s.add(Item::new(Part::Said(6), [X + 18., HEAD + 72., SIDE - 36., 56.], text(&time, Font::Title, if time.len() > 5 { 34. } else { 42. }, if w.started() { Ink::Warm } else { Ink::Strong }), time.clone()));
+        s.add(Item::new(Part::Said(6), [X + 18., HEAD + 58., SIDE - 36., 56.], text(&time, Font::Title, if time.len() > 5 { 34. } else { 42. }, if w.started() { Ink::Warm } else { Ink::Strong }), time.clone()));
         let (icon, does) = goes(w.runs());
-        s.add(Item::new(Part::Watch, [X + 18., HEAD + 186., 44., 44.], Look::Round(icon), format!("{does} stopwatch")));
-        if w.started() { s.add(Item::new(Part::WatchReset, [X + 72., HEAD + 188., 40., 40.], Look::Icon("\u{E72C}", 16., Ink::Strong), "Reset stopwatch")) }
+        s.add(Item::new(Part::Watch, [X + 18., HEAD + 146., 44., 44.], Look::Round(icon), format!("{does} stopwatch")));
+        if w.started() { s.add(Item::new(Part::WatchReset, [X + 72., HEAD + 148., 40., 40.], Look::Icon("\u{E72C}", 16., Ink::Strong), "Reset stopwatch")) }
         s.page()
     }
 }
