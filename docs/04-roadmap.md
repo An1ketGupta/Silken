@@ -184,6 +184,8 @@ Both came together on 27 December 2026: the page for Claude Code has its button 
 
 **Changed on 29 December 2026** at your request: all pages of the notch are as high as Home, 268 px. Unit tests, hidden windows and pictures in all looks pass, and opening it again and again leaves no memory behind. The outdated check of `test-notch` is corrected. **Open:** `test-notch` with these pages on a real screen.
 
+**Measured on 29 December 2026** on the installed 1.3.0, a few minutes after starting and with the dock, bar, launcher, notch and ambient mode on: 32 MB (private working set) and 0.1% of one core while the PC was in use. The README said 13 MB, which was the dock and the bar alone. `test-setup` passes all 17 checks with this version.
+
 ### After the notch: ambient mode and the companion
 
 Built on 28 December 2026 at your request, on the branch `notch-desktop-fixes`, after you approved the drawings (A1 to A6, K1 to K5). Unit tests, hidden windows and pictures of everything pass: the ambient screen in all 16 themes and three layouts, and the companion in four designs, eight moods and all themes. Opening the ambient screen 120 times leaves no memory behind. `tools\test-ambient.ps1` ran on the real screen the same day, with all 15 checks passing. Its pictures and results still showed two flaws: the companion covered the last icon of the dock, and took mouse use for typing while a terminal printed text. Both are corrected, and the repeated test passes all 18 checks, three of them new. You tried it on your PC that evening and approved it. **Open:** several real monitors, typing in different apps, and the cost of following the pointer.

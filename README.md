@@ -78,7 +78,7 @@ It is native Rust, with no Electron and no web view. It reacts to events instead
 | | |
 |---|---|
 | Download | About 4 MB |
-| Memory at rest | About 13 MB |
+| Memory at rest, with everything on but the companion | About 32 MB |
 | Processor at rest | 0% |
 | Launcher, from the shortcut to the screen | 5 to 15 ms |
 | Dock, from starting the app to the screen | 0.2 to 0.5 s |
