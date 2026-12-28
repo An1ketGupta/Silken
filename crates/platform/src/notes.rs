@@ -38,7 +38,7 @@ fn read(n: &UserNotification, icons: &mut HashMap<String, Option<Arc<Cover>>>) -
     let id = info.AppUserModelId()?.to_string();
     let icon = icons.entry(id.clone()).or_insert_with(|| {
         let get = || -> Result<Vec<u8>> { let s = show.GetLogo(Size { Width: ICON as f32, Height: ICON as f32 })?.OpenReadAsync()?.join()?; crate::picture::decode(&unsafe { CreateStreamOverRandomAccessStream::<_, IStream>(&s)? }, (ICON, ICON)) };
-        get().ok().map(|pixels| Arc::new(Cover { size: ICON, pixels }))
+        get().ok().map(|pixels| Arc::new(Cover { size: (ICON, ICON), pixels }))
     }).clone();
     let clean = |s: HSTRING| s.to_string().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MOST).collect::<String>();
     let mut words = n.Notification()?.Visual()?.GetBinding(&KnownNotificationBindings::ToastGeneric()?)?.GetTextElements()?.into_iter().filter_map(|t| t.Text().ok()).map(clean).filter(|t| !t.is_empty());

@@ -303,7 +303,7 @@ impl ControlCenter {
             }
             Event::Notes(ref n) => { self.notes = n.clone(); return self.refresh() }
             Event::Icon { ref app, size, ref pixels, dressed: None } if self.asked.contains(&app.key) => {
-                self.icons.insert(app.key.clone(), Arc::new(Cover { size, pixels: pixels.clone() }));
+                self.icons.insert(app.key.clone(), Arc::new(Cover { size: (size, size), pixels: pixels.clone() }));
                 return self.refresh();
             }
             Event::ClockChanged | Event::Timer(TIMER_SECOND) => return self.refresh(),
@@ -742,7 +742,7 @@ mod leaks {
         let (g, control) = (Gfx::new().unwrap(), session.id());
         let theme = Theme::new(&platform::theme::read(), &Default::default());
         let place = Place { view: View::Panel, monitor: platform::shell::monitors()[0], top: 8., keyboard: false, back: 0, from: None };
-        let cover = Arc::new(Cover { size: 96, pixels: [40, 120, 220, 255].repeat(96 * 96) });
+        let cover = Arc::new(Cover { size: (96, 96), pixels: [40, 120, 220, 255].repeat(96 * 96) });
         let fill = |p: &mut Panel, n: u32| {
             let mut s = laptop();
             s.brightness = Some((n % 100) as u8);

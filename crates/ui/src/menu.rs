@@ -32,7 +32,7 @@ impl<A> Row<A> {
         let Row::Item { label, before, .. } = self else { return Ok(()) };
         match before {
             Before::Check => c.text("\u{E73E}", Font::Icon, 12. * s, [x + 8. * s, y, 20. * s, ROW * s], Align::Left, colour)?,
-            Before::Picture(Some(p)) => { let d = PICTURE * s; c.picture(&p.1, p.0, [(x + 6. * s).round(), (y + (ROW * s - d) / 2.).round(), d], 0.)? }
+            Before::Picture(Some(p)) => { let d = PICTURE * s; c.picture(&p.1, (p.0, p.0), [(x + 6. * s).round(), (y + (ROW * s - d) / 2.).round(), d, d], 0.)? }
             Before::Picture(None) | Before::Nothing => {}
         }
         c.text(label, Font::Text, 13. * s, [x + indent, y, w - indent, ROW * s], Align::Left, colour)

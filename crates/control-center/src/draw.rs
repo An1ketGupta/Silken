@@ -89,7 +89,7 @@ fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
             let from = match pic {
                 Pic::Glyph(what) => { icon(c, what, 16., room, ink)?; 46. }
                 Pic::Strong(what) => { icon(c, what, 16., room, t.accent)?; 46. }
-                Pic::App(p) => { let d = (28. * s).round(); if let Some(p) = p { c.picture(&p.pixels, p.size, [(11. * s).round(), ((h - d) / 2.).round(), d], 0.)? } else { soft(c, t, [11. * s, (h - d) / 2., d, d], t.radius.small * s, t.fill, s)? } 50. }
+                Pic::App(p) => { let d = (28. * s).round(); if let Some(p) = p { c.picture(&p.pixels, p.size, [(11. * s).round(), ((h - d) / 2.).round(), d, d], 0.)? } else { soft(c, t, [11. * s, (h - d) / 2., d, d], t.radius.small * s, t.fill, s)? } 50. }
             };
             let used = match end { End::Nothing => 14., End::Arrow => 32., End::Check => 46., End::Lock => 40. } + if aside.is_empty() { 0. } else { 44. };
             lines(c, from, wide - from - used, name, detail)?;
@@ -122,7 +122,7 @@ fn paint(g: &Gfx, t: &Theme, i: &Item, s: f32, c: &Canvas) -> Result<()> {
         }
         Look::Note { icon: p, title, text, when } => {
             let d = (32. * s).round();
-            if let Some(p) = p { c.picture(&p.pixels, p.size, [(13. * s).round(), (11. * s).round(), d], t.radius.small * s)? } else { soft(c, t, [13. * s, 11. * s, d, d], t.radius.small * s, t.fill, s)?; icon(c, "\u{E7E7}", 14., [13. * s, 11. * s, d, d], ink2)? }
+            if let Some(p) = p { c.picture(&p.pixels, p.size, [(13. * s).round(), (11. * s).round(), d, d], t.radius.small * s)? } else { soft(c, t, [13. * s, 11. * s, d, d], t.radius.small * s, t.fill, s)?; icon(c, "\u{E7E7}", 14., [13. * s, 11. * s, d, d], ink2)? }
             line(c, title, Font::Bold, t.size.body, [58., 9., wide - 58. - 56., 18.], ink)?;
             c.text(when, Font::Text, t.size.small * s, [w - 54. * s, 9. * s, 50. * s, 18. * s], Align::Right, ink2)?;
             c.paragraph(text, Font::Text, t.size.small * s, [58. * s, 27. * s, w - 62. * s, 34. * s], ink2)
@@ -182,7 +182,7 @@ mod tests {
         // Something like a cover: a warm sky over water.
         let n = 352;
         let art: Vec<u8> = (0..n * n).flat_map(|i| { let (x, y) = ((i % n) as f32 / n as f32, (i / n) as f32 / n as f32); let sun = (((x - 0.55).powi(2) + (y - 0.42).powi(2)).sqrt() < 0.2) as u8 as f32; let sea = (y > 0.62) as u8 as f32; [40. + 60. * sea, 70. + 110. * sun * (1. - sea), 214. + 40. * sun - 90. * sea, 255.].map(|v: f32| v as u8) }).collect();
-        let cover = std::sync::Arc::new(Cover { size: n, pixels: art });
+        let cover = std::sync::Arc::new(Cover { size: (n, n), pixels: art });
         for dark in [true, false] {
             let sys = System { dark, accent: [0, 120, 212], transparency: false, animations: true, energy_saver: false, contrast: None, wall: None };
             let t = Theme::new(&sys, &Settings::default());

@@ -24,11 +24,11 @@ pub enum Network { #[default] Offline, Wired, Wifi { bars: u8 } }
 pub struct Battery { pub percent: u8, pub plugged_in: bool }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Volume { pub percent: u8, pub muted: bool }
-/// The picture of an album or video, square, as premultiplied BGRA pixels.
+/// The picture of an album or video in its own shape, or an icon, as premultiplied BGRA pixels.
 #[derive(PartialEq, Eq)]
-pub struct Cover { pub size: u32, pub pixels: Vec<u8> }
-impl std::fmt::Debug for Cover { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { write!(f, "Cover({})", self.size) } }
-/// For the bar and small rows, and for the music card.
+pub struct Cover { pub size: (u32, u32), pub pixels: Vec<u8> }
+impl std::fmt::Debug for Cover { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { write!(f, "Cover({} x {})", self.size.0, self.size.1) } }
+/// The most pixels of the shorter side, for the bar and small rows, and for the music card.
 const COVER: u32 = 96;
 const LARGE: u32 = 352;
 
@@ -173,12 +173,13 @@ impl Player {
     fn look_again(&self) { *self.look.borrow_mut() = true }
     fn cover(&self, p: &GlobalSystemMediaTransportControlsSessionMediaProperties) -> Option<Arc<Cover>> {
         if self.look.replace(false) {
-            let size = if self.card.get().is_some() { LARGE } else { COVER };
-            let read = || -> Result<Vec<u8>> {
+            let most = if self.card.get().is_some() { LARGE } else { COVER };
+            let read = || -> Result<Cover> {
                 let s = p.Thumbnail()?.OpenReadAsync()?.join()?;
-                crate::picture::decode(&unsafe { CreateStreamOverRandomAccessStream::<_, IStream>(&s)? }, (size, size))
+                let (size, pixels) = crate::picture::whole(&unsafe { CreateStreamOverRandomAccessStream::<_, IStream>(&s)? }, most)?;
+                Ok(Cover { size, pixels })
             };
-            let new = read().ok().map(|pixels| Arc::new(Cover { size, pixels }));
+            let new = read().ok().map(Arc::new);
             if new != *self.cover.borrow() { *self.cover.borrow_mut() = new }
         }
         self.cover.borrow().clone()
