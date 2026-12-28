@@ -179,7 +179,7 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-27 | The notch says "Copied" when something is copied, but only while the clipboard page is on | You asked for it. While that page is off, we promise not to look at the clipboard. "Say when something changes" turns it off | Agreed, the condition is proposed |
 | 2026-12-27 | The top bar takes clicks only on its groups, with a click-through picture and an input window like the dock | You couldn't click a browser's tabs between the groups while the bar was out, because its window reached across the whole screen | Agreed |
 | 2026-12-27 | The bar leaves 0.8 seconds after the pointer left its groups, instead of 0.4 | Between the groups the pointer is no longer on the bar, and it takes a moment to go from the middle of the edge to a group | Proposed |
-| 2026-12-27 | Only on GitHub, as a setup program. No Store | Your choice | Agreed. The price is a Windows warning with every version until it is signed |
+| 2026-12-27 | Only on GitHub, as a setup program. No Store | Your choice | Replaced on 28 December: also the Store |
 | 2026-12-27 | No website for now. Help and privacy are HELP.md and PRIVACY.md in the repository | Your choice. The app's buttons open them there | Agreed |
 | 2026-12-27 | GPL-3.0-only instead of MIT | You don't want closed copies | Agreed |
 | 2026-12-27 | The public repository starts with one new commit and GitHub's no-reply address. This one stays private | You don't want your email address to be public, and it is in every earlier commit | Agreed |
@@ -218,5 +218,8 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-28 | Its GitHub token is for this repository only and stays in Windows Credential Manager. The page is only for this PC and needs a key that is new at every start | With the token, someone could answer and close issues in your name | Proposed |
 | 2026-12-28 | An idea's stage and an issue's priority are labels on GitHub. Done and Declined are closed issues | There is no second list to keep, and everyone sees what is planned | Proposed |
 | 2026-12-28 | Settings, About, has "Report a problem" and "Suggest an idea". They open the forms on GitHub with nothing filled in | Few people find the forms through "Source code". Filling in the version would send something that the privacy policy doesn't list | Agreed |
+| 2026-12-28 | Also in the Microsoft Store, as an MSIX package. The setup program on GitHub stays | It is the only free way to install without a Windows warning now. SignPath turns small projects down | Agreed |
+| 2026-12-28 | The package has an Uninstall button in Settings, which puts everything back before Windows removes it. Windows' own signal is only a second net | A package can't run anything when it is removed, and Windows promises no time after the signal | Agreed |
+| 2026-12-28 | The Store calls it "Silken Desktop". The app, GitHub and the setup program stay "Silken" | "Silken" is taken in the Store, though no published app there has the name. You wanted to keep it and add a word | Proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

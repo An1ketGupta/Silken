@@ -24,6 +24,8 @@ A desktop layer for Windows 11 in native Rust, free and open source under the GP
 | The README's pictures, from the ones above | `python tools\make-pictures.py` |
 | Installs, updates and uninstalls a test version; shows nothing on screen and leaves your own copy alone | `tools\test-setup.ps1` |
 | Uninstalling puts the real taskbar and wallpaper back, also after a crash (exit your own copy first) | `tools\test-leave.ps1` |
+| Uninstalling the Microsoft Store package puts the desktop back too: installs a test package and removes it, about a minute (needs Developer Mode; exit your own copy first) | `tools\test-package.ps1` |
+| The package for the Microsoft Store, or `-Test` for the files of a local one | `tools\package.ps1` |
 | The setup program that people download, or `-Test` for a separate test version | `tools\setup.ps1` |
 | What still stands in the way of a release | `tools\check-release.ps1` |
 | The maintainer's page: problems, ideas, downloads and visitors, read from GitHub. `--token`, `--daily` and `--remove` set it up and undo that | `tools\admin.ps1` |

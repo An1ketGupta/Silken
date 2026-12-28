@@ -13,3 +13,11 @@ source = "https://github.com/An1ketGupta/Silken"
 support = ""
 # Who publishes it, as the setup says.
 author = "An1ket Gupta"
+
+# For the Microsoft Store, from Partner Center under Product management, Product identity (docs/08-launch-guide.md).
+# The name reserved there, which the package must have. "Silken" itself was taken. Inside the app it stays "Silken".
+store_name = "Silken Desktop"
+# They become public with the app. Package/Identity/Name, Package/Identity/Publisher and Package/Properties/PublisherDisplayName:
+store_identity = "funnyket.SilkenDesktop"
+store_publisher = "CN=10F1C0DC-310F-4AC8-9564-B61FF5490E1D"
+store_author = "funnyket"

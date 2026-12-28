@@ -20,6 +20,7 @@ mod icons;
 pub mod nearby;
 pub mod notes;
 pub mod notice;
+pub mod package;
 pub mod paired;
 pub mod picture;
 pub mod player;

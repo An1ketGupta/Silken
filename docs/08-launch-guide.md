@@ -65,7 +65,21 @@ Release `1.0.0` as a **pre-release** first. Look for a mix: Intel, AMD and NVIDI
 
 3. After about 15 minutes the release is public, under *Releases*. Download its setup program and try it.
 
-## 6. Afterwards
+## 6. The Microsoft Store
+
+Free, and only you can do it, because it needs your ID. The name in the Store is kept for three months.
+
+1. Make an account as an **individual developer** at [storedeveloper.microsoft.com](https://storedeveloper.microsoft.com), with a personal Microsoft account.
+2. In [Partner Center](https://aka.ms/submitwindowsapp), choose *New product*, *MSIX or PWA app*, and reserve the name. "Silken" is taken there, so it is "Silken Desktop". If you reserve another, put it into `product.toml` as `store_name`: the two must be the same.
+3. Under *Product management*, *Product identity*, copy three values into `product.toml`: `Package/Identity/Name` as `store_identity`, `Package/Identity/Publisher` as `store_publisher`, and `Package/Properties/PublisherDisplayName` as `store_author`.
+4. Turn on Developer Mode, exit your own copy, and run `tools\test-package.ps1`. It must say "0 failed".
+5. `tools\package.ps1` builds the package. Upload it in a new submission.
+6. The privacy policy's address is that of `PRIVACY.md` on GitHub, and the one for support is that of the issues page, so your email stays private.
+7. Under *Submission options*, say why it needs `runFullTrust`: it is a desktop app that shows a dock and a bar, and hides the taskbar only if the user chooses it in the first questions. Exiting puts it back.
+
+A new version needs a higher version number in `Cargo.toml`, a new package and a new submission.
+
+## 7. Afterwards
 
 `tools\admin.ps1` shows what people report and suggest, the downloads and the visitors, on your PC only. Two commands make it complete:
 
@@ -74,4 +88,4 @@ Release `1.0.0` as a **pre-release** first. Look for a mix: Intel, AMD and NVIDI
 
 It can't show who uses the app: the app sends nothing.
 
-Apply to the [SignPath Foundation](https://signpath.org/apply) for free signing. It wants two-factor sign-in on GitHub and SignPath, and a section called "Code signing policy" in the README.
+Once many people know the project, apply to the [SignPath Foundation](https://signpath.org/apply) for free signing of the setup program. It wants two-factor sign-in on GitHub and SignPath, and a section called "Code signing policy" in the README.

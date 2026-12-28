@@ -91,6 +91,8 @@ pub enum Event {
     Displays,
     Theme,
     ExplorerRestarted,
+    /// Windows is removing our package. Only sent while someone holds [`crate::package::Removal`].
+    Removing,
     Fullscreen { win: WinId, on: bool },
     WorkAreaChanged { win: WinId },
     Timer(usize),

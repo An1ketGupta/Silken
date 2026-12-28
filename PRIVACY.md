@@ -56,13 +56,17 @@ Crash reports are off until you turn them on. A report holds the kind of error, 
 
 You get Silken, its help and this page from GitHub, and what you write to us there is public. GitHub sees your internet address and shows us totals, such as the number of downloads. Its own privacy statement applies. Silken opens these pages in your browser only when you choose them, and never looks for new versions by itself.
 
+## Microsoft Store
+
+If you get Silken from the Microsoft Store, Microsoft delivers it and its new versions, and its privacy statement applies. Microsoft shows us totals, such as the number of installs, and what you write in a review. If Windows sends Microsoft diagnostic data, it may also show us where in Silken a crash happened. You choose that in Windows Settings, under Privacy & security.
+
 ## Changed copies
 
 Silken is open source, so others may publish changed versions. This policy covers only the one we publish.
 
 ## Your choices
 
-- Uninstalling Silken deletes what it stored on your PC, and takes its hooks out of Claude Code's settings.
+- Uninstalling Silken deletes what it stored on your PC, and takes its hooks out of Claude Code's settings. The copy from the Microsoft Store needs its own **Uninstall** button for the second part, in Settings under About.
 - We hold nothing about you, except what you write to us. You can ask us to delete that.
 - We don't sell or rent information about you to anyone.
 - If you think we handle your information wrongly, please tell us. You can also complain to the data protection authority where you live.

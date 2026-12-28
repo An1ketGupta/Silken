@@ -23,7 +23,7 @@ fn write(f: &Path, exe: Option<&str>) -> io::Result<()> {
     if read(&f)? != was { return Err(io::ErrorKind::ResourceBusy.into()) }
     store::save_bytes(&f, new.as_bytes())
 }
-fn exe() -> Option<String> { std::env::current_exe().ok()?.to_str().map(str::to_string) }
+fn exe() -> Option<String> { platform::package::program()?.to_str().map(str::to_string) }
 
 /// Connects Claude Code, or takes our hooks out again.
 pub fn set(on: bool) -> Link {

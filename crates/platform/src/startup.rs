@@ -1,5 +1,6 @@
 //! Starting with Windows. Windows itself holds the answer, so we never keep our own copy.
-use crate::wide;
+use crate::{package, wide};
+use windows::ApplicationModel::{StartupTask, StartupTaskState};
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::*;
 use windows::core::*;
@@ -12,6 +13,8 @@ pub enum Startup {
     Blocked,
 }
 
+/// The package's own entry. Must match tools\package\AppxManifest.xml.
+const TASK: PCWSTR = w!("ShellLayerStartup");
 const RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 /// Where Windows notes what the user turned off in Settings or Task Manager. An odd first byte means off.
 const APPROVED: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
@@ -27,8 +30,20 @@ fn blocked(test: bool) -> bool {
     r == ERROR_SUCCESS && n > 0 && b[0] & 1 == 1
 }
 
+/// The same for a package, which has no key of its own that Windows would look at.
+fn task(set: Option<bool>) -> Result<Startup> {
+    let t = StartupTask::GetAsync(&unsafe { TASK.to_hstring() })?.join()?;
+    let now = match set { Some(true) => t.RequestEnableAsync()?.join()?, Some(false) => { t.Disable()?; t.State()? } None => t.State()? };
+    Ok(match now {
+        StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy => Startup::On,
+        StartupTaskState::Disabled => Startup::Off,
+        _ => Startup::Blocked,
+    })
+}
+
 /// Changes the setting if asked, then says what it now is. Slow, so call it from a worker.
 pub fn startup(set: Option<bool>, test: bool) -> Startup {
+    if package::installed() && !test { return task(set).unwrap_or(Startup::Blocked) }
     let key = wide(if test { TEST } else { RUN });
     let key = PCWSTR(key.as_ptr());
     unsafe {

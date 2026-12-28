@@ -13,6 +13,8 @@ If Windows says that Smart App Control blocked it, there is no such button. Turn
 
 Silken never looks for new versions by itself. Settings, About, **See the latest version** opens the page. Run the new setup over the old one: it closes Silken, puts the new version in its place, and your settings stay.
 
+If you got it from the Microsoft Store, the Store brings new versions.
+
 ## Getting started
 
 Start Silken from the Start menu. The dock appears at once, the top bar slides in when you rest the pointer at the top edge of the screen, and a short setup asks which pieces you want. You can skip it and change everything later in Settings.
@@ -120,6 +122,16 @@ Open Windows Settings, then Apps, then Installed apps. Find Silken, open its men
 What you did in Windows with its help stays, such as Wi-Fi networks you joined and devices you paired. If something can't be put back, the uninstaller says what, and how to do it yourself.
 
 If you only delete the program's file, none of this happens. Install Silken again and then uninstall it.
+
+### If you got it from the Microsoft Store
+
+Open Silken's Settings, then About, and choose **Uninstall** at the bottom. That puts back your taskbar and your wallpaper, takes Silken out of Claude Code's settings and closes it. Then the list of apps in Windows opens. Find Silken there and choose **Uninstall**, which deletes everything it stored.
+
+Apps from the Store can't clean up after themselves once Windows removes them. If you uninstalled it another way and something stayed:
+
+- **The taskbar hides itself:** open Windows Settings, Personalisation, Taskbar, Taskbar behaviours, and clear “Automatically hide the taskbar”.
+- **The wallpaper is ours:** choose yours again in Windows Settings, Personalisation, Background.
+- **Claude Code reports a hook that fails:** delete the entries with `--agent-hook` from the file `.claude\settings.json` in your user folder.
 
 ## Problems
 

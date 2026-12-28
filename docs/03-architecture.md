@@ -235,6 +235,7 @@ Files are written to a temporary copy and then swapped in, so a crash can't corr
 | Graphics device is lost | Recreate it and redraw |
 | An app runs as administrator | We can show it, but Windows may block some actions on it |
 | Uninstalled while running, or after a crash | The uninstaller first starts `shell-layer --uninstall`, see [below](#installing-and-uninstalling). If that can't close the running copy, nothing is removed |
+| The Store package is uninstalled while running, or after a crash | Windows starts nothing of ours then, see [below](#the-package-for-the-microsoft-store) |
 
 ## Installing and uninstalling
 
@@ -255,6 +256,27 @@ Files are written to a temporary copy and then swapped in, so a crash can't corr
 Its exit code says what couldn't be put back, and the uninstaller tells the user how to do that by hand. Reserved screen space, shortcuts and the strip over the taskbar's edge end with the program. Wi-Fi networks and paired devices stay, as the user added them to Windows.
 
 `tools\test-setup.ps1` and `tools\test-leave.ps1` check all of this.
+
+### The package for the Microsoft Store
+
+`tools\package.ps1` builds an MSIX package, which the Store signs. Windows installs, updates and removes it, so it has no uninstaller that could start `--uninstall`. `platform::package` holds what is different:
+
+| | Setup program | Package |
+|---|---|---|
+| Files | `%LOCALAPPDATA%\ShellLayer` | The package's `LocalState`, which Windows deletes with it. Explorer can read our wallpaper there, unlike in the rest of a package's AppData |
+| Starting with Windows | The `Run` value | A startup task in the manifest |
+| What Claude Code starts | The program's path | The package's alias, because the program's folder has another name in every version |
+| New versions | The user gets them | The Store brings them |
+
+What we changed goes back in one of these ways:
+
+1. **Exiting** puts the taskbar and wallpaper back, as always.
+2. **Uninstall** in Settings, About, also takes our hooks out of Claude Code's settings, and then opens the list of apps in Windows. This is the way we tell people to use, because nothing can end us halfway.
+3. **Uninstalled in Windows while it runs:** Windows announces it (`PackageCatalog.PackageUninstalling`), and we put everything back and exit. At the same moment it tells our windows that the session ends, so both can ask for the same thing. On 28 December 2026 this worked in four runs out of four and took one to two seconds. Windows doesn't promise any time for it, though, so this is only a second net.
+
+Nothing helps if it is uninstalled after a crash without being started again. The taskbar then stays on auto-hide and the wallpaper stays ours until the user changes them. The help says how.
+
+`tools\test-package.ps1` checks the three ways.
 
 ## Performance limits
 

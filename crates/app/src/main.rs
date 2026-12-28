@@ -101,6 +101,7 @@ fn main() {
     if args.iter().any(|a| a == "--quit") { std::process::exit(!ask_to_quit() as i32) }
     if args.iter().any(|a| a == "--close") { std::process::exit(!platform::window::close_running() as i32) }
     let dir = args.iter().position(|a| a == "--data").and_then(|i| args.get(i + 1)).map(PathBuf::from)
+        .or_else(platform::package::folder)
         .or_else(|| std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("ShellLayer"))).unwrap_or_else(|| PathBuf::from("."));
     // Before anything is written there.
     if args.iter().any(|a| a == "--uninstall") { std::process::exit(leave::undo(&dir)) }
@@ -151,6 +152,10 @@ fn monitors() -> Vec<Monitor> {
 /// What opens once Windows' own Start or Search is gone.
 #[derive(Clone, Copy)]
 enum Instead { /** With the keyboard on something or not. */ Start(bool), Search, Nothing }
+
+/// Why a copy from the Microsoft Store exits for good. The other kind has an uninstaller, which starts `leave.rs`.
+#[derive(Clone, Copy, PartialEq)]
+enum Leaving { /** Windows is removing it already. */ Now, /** The user asked for it in our settings. */ Asked }
 
 /// Everything on screen, and what is needed to build it.
 struct Shell<'a> {
@@ -270,7 +275,7 @@ impl Shell<'_> {
     }
     fn known(&self) -> Known {
         let report = self.set.crash_reports.then(|| std::fs::read_to_string(self.dir.join(LAST_CRASH)).ok()).flatten();
-        Known { safe: self.safe, agents: self.link, aside: !taskbar::at_bottom(), flashes: self.flashes, above_tab: above_tab().map(|k| k.1), problem: self.problem.clone(), report, wall: self.fixed_wall.then_some("Your wallpaper changes by itself, so we couldn't put it back. Choose a picture in Windows first") }
+        Known { store: platform::package::installed(), safe: self.safe, agents: self.link, aside: !taskbar::at_bottom(), flashes: self.flashes, above_tab: above_tab().map(|k| k.1), problem: self.problem.clone(), report, wall: self.fixed_wall.then_some("Your wallpaper changes by itself, so we couldn't put it back. Choose a picture in Windows first") }
     }
     /// The parts that can wait until the dock and bar are visible.
     fn finish(&mut self) -> Result<()> {
@@ -497,7 +502,11 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
 
     let taskbar = Rc::new(RefCell::new(Taskbar::new(dir)));
     taskbar.borrow_mut().hide(set.hide_taskbar && !safe);
-    { let (t, well) = (taskbar.clone(), ended_well.clone()); session.on_end(move || { t.borrow_mut().restore(); well() }); }
+    { let (t, well) = (taskbar.clone(), ended_well.clone()); session.on_end(move || {
+        // Windows also says this while we are putting it back already, as when it removes our package.
+        if let Ok(mut t) = t.try_borrow_mut() { t.restore() }
+        well()
+    }); }
 
     step("settings read");
     let g = Rc::new(Gfx::new()?);
@@ -507,6 +516,8 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     if s.set.control_center.listens() { s.listen() }
     step("on screen");
     let _windows = Watcher::new();
+    let _removal = platform::package::watch();
+    let mut leaving = None;
     if safe { s.open(Start::Page(Page::General))? } else {
         for keys in s.fixed_shortcuts() { note(&format!("{keys} is taken by another app")) }
         s.take_shortcut(None);
@@ -523,6 +534,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
         let mut rebuild = false;
         match &e {
             Event::Quit => return false,
+            Event::Removing => { leaving = Some(Leaving::Now); return false }
             // Windows sends these in bursts. Wait for them to settle.
             Event::WindowsChanged => timer(session.id(), TIMER_WINDOWS, 80),
             Event::Timer(TIMER_WINDOWS) => s.worker.send(Job::ListWindows),
@@ -755,6 +767,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
                         rebuild = true;
                     }
                     settings::Request::Exit => return false,
+                    settings::Request::Uninstall => { leaving = Some(Leaving::Asked); return false }
                     settings::Request::Source => s.worker.send(Job::Open(product::SOURCE.into())),
                     settings::Request::Form(f) => s.worker.send(Job::Open(product::form(f))),
                     settings::Request::Read(p) => s.worker.send(Job::Open(product::page(p))),
@@ -809,11 +822,16 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
         true
     });
     notice::hide(s.control);
+    // Windows may end us at any moment while it removes us, so the quickest goes first.
+    if leaving.is_some() { taskbar.borrow_mut().restore(); claude::set(false); }
     // The desktop goes back to how it was. Whoever chose another wallpaper meanwhile keeps that next time, too.
     let theirs = wallpaper::leave(&s.wallpaper()).is_ok_and(|w| w == Wall::Theirs);
     if s.set.wallpaper && theirs { s.set.wallpaper = false; s.save("settings.toml", &s.set) }
     drop(s);
     taskbar.borrow_mut().restore();
     ended_well();
+    platform::package::done();
+    // Only Windows can remove a package, and only the user should tell it to.
+    if leaving == Some(Leaving::Asked) { platform::apps::open("ms-settings:appsfeatures"); }
     Ok(())
 }

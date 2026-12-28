@@ -62,6 +62,8 @@ pub enum Request {
     Read(&'static str),
     /// Open the page with new versions.
     Releases,
+    /// Put everything back, exit, and open the page where Windows uninstalls apps.
+    Uninstall,
 }
 
 /// What the window opens with.
@@ -373,6 +375,7 @@ impl Window {
             Act::Form(f) => self.out.push(Request::Form(f)),
             Act::Read(p) => self.out.push(Request::Read(p)),
             Act::Releases => self.out.push(Request::Releases),
+            Act::Uninstall => self.out.push(Request::Uninstall),
             Act::Back | Act::Next => {
                 let n = self.step.unwrap_or(0);
                 if a == Act::Next && n + 1 >= STEPS { self.finish(); return Ok(()) }
@@ -873,9 +876,10 @@ mod tests {
         for (theme, dark) in [("tide", false), ("tokyo-night", true), ("phosphor", true), ("blossom", false)] {
             let set = Settings { theme: theme.into(), ..Settings::default() };
             let t = Theme::new(&System { dark, accent: [0, 120, 212], transparency: true, animations: true, energy_saver: false, contrast: None, wall: None }, &set);
-            let known = Known::default();
+            let (known, store) = (Known::default(), Known { store: true, ..Known::default() });
             let facts = Facts { set: &set, startup: None, recording: false, known: &known };
-            for (name, items, step, (w, h)) in [("Appearance", facts.page(Page::Appearance), None, (WIDE - SIDE, HIGH)), ("setup-theme", facts.step(1), Some(1), SETUP), ("setup-look", facts.step(2), Some(2), SETUP)] {
+            let about = Facts { known: &store, ..facts }.page(Page::About);
+            for (name, items, step, (w, h)) in [("About-store", about, None, (WIDE - SIDE, HIGH)), ("Appearance", facts.page(Page::Appearance), None, (WIDE - SIDE, HIGH)), ("setup-theme", facts.step(1), Some(1), SETUP), ("setup-look", facts.step(2), Some(2), SETUP)] {
                 let (mut spots, mut texts) = (vec![], vec![]);
                 let page = lay_out(&g, s, w, h, &items, step.is_some(), step, (find(theme), dark), 0., &mut spots, &mut texts);
                 // Without scrolling, the buttons of setup would be out of sight.

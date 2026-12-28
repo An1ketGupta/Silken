@@ -42,14 +42,14 @@ You use each build for normal work and note anything that feels slow, jumpy or s
 
 ## How users get the app
 
-Only from GitHub since 27 December 2026: a setup program on the releases page of the public repository. `.github/workflows/release.yml` builds it from the tag, so everyone can see which code it came from.
+From GitHub, and from the Microsoft Store once it accepts the app. On GitHub it is a setup program on the releases page of the public repository. `.github/workflows/release.yml` builds it from the tag, so everyone can see which code it came from.
 
 | Path | Cost | What users see | Decision |
 |---|---|---|---|
 | **Setup program from GitHub, not signed** | Free | "Windows protected your PC" on every new version, until enough people have used it. Smart App Control can block it completely | **For the first release.** The README explains the warning |
-| The same, signed through the [SignPath Foundation](https://signpath.org/terms) | Free for open source, if it accepts the project | The foundation as the publisher. Warnings at first, but the reputation carries over to new versions | **Next.** It wants a project that is already released and known, built by GitHub, with two-factor sign-in |
+| The same, signed through the [SignPath Foundation](https://signpath.org/terms) | Free for open source, if it accepts the project | The foundation as the publisher. Warnings at first, but the reputation carries over to new versions | **Later.** It wants a project that is already known. It turned down three small ones in 2026 whose answers we found, for too few users, stars and articles |
 | Signed with an OV certificate | About $150-300 a year | The same early warnings | Not worth it for a free app |
-| MSIX through the Microsoft Store | Free signing | No warning | Not wanted for now. The scripts for it are in the history before 27 December 2026 |
+| MSIX through the Microsoft Store | Free, also the account | No warning | **Next**, beside the setup program. `tools\package.ps1` builds it |
 | Building it from the source code | Free | Needs Rust and the Windows SDK | Always possible |
 
 The app never looks for new versions by itself. "See the latest version" in Settings opens the releases page, and the new setup goes over the old version.
@@ -69,6 +69,7 @@ Nothing is ticked until it has been checked on the version that is released. `to
 - [ ] Every performance limit is met, including the 24-hour run
 - [ ] No known crash, and no bug that leaves the desktop unusable
 - [ ] `tools\test-setup.ps1` and `tools\test-leave.ps1` pass
+- [ ] `tools\test-package.ps1` passes, if the version also goes to the Store
 - [ ] Install, update and uninstall tested on a clean PC, with the file downloaded from GitHub
 - [ ] A fresh clone builds with only the steps in the README
 
@@ -92,4 +93,4 @@ Nothing is ticked until it has been checked on the version that is released. `to
 - [Code signing options](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)
 - [SmartScreen reputation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
 
-Checked 24 December 2026, SignPath and SmartScreen again on 27 December.
+Checked 24 December 2026, SignPath, SmartScreen and the Store again on 28 December.

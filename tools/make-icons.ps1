@@ -1,5 +1,7 @@
 # Draws the logo for the program and its setup, tools\setup\app.ico, and for the README, docs\pictures\logo.png.
 # The files are kept in the repository, so run this only after changing the drawing.
+# -Package draws the ones for the Microsoft Store into that folder instead. tools\package.ps1 does that each time.
+param([string]$Package)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $dir = "$(Split-Path $PSScriptRoot)\docs\pictures"; New-Item -ItemType Directory $dir -Force | Out-Null
@@ -40,6 +42,25 @@ function New-Logo([int]$Size) {
 }
 function Save($bitmap, $name) { $bitmap.Save("$dir\$name.png", [System.Drawing.Imaging.ImageFormat]::Png); $bitmap.Dispose() }
 
+# The logo in the middle of a clear square, as large as that part of it.
+function New-Tile([int]$Size, [double]$Part) {
+  $b = New-Object System.Drawing.Bitmap $Size, $Size; $n = [int]($Size * $Part); $l = New-Logo $n
+  $g = [System.Drawing.Graphics]::FromImage($b); $g.DrawImage($l, [int](($Size - $n) / 2), [int](($Size - $n) / 2), $n, $n); $g.Dispose(); $l.Dispose(); $b
+}
+if ($Package) {
+  $dir = $Package
+  foreach ($scale in 100, 125, 150, 200, 400) {
+    $f = $scale / 100
+    Save (New-Tile ([int](44 * $f)) 0.92) "Square44x44Logo.scale-$scale"
+    Save (New-Tile ([int](150 * $f)) 0.5) "Square150x150Logo.scale-$scale"
+    Save (New-Tile ([int](50 * $f)) 0.92) "StoreLogo.scale-$scale"
+  }
+  # The taskbar and Alt+Tab use these. Without the "unplated" ones, Windows puts a coloured square behind them.
+  foreach ($n in 16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256) {
+    foreach ($kind in '', '_altform-unplated', '_altform-lightunplated') { Save (New-Logo $n) "Square44x44Logo.targetsize-$n$kind" }
+  }
+  return
+}
 Save (New-Logo 300) 'logo'
 
 # The program's own icon, with one picture for each size.
