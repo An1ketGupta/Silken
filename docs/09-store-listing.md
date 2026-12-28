@@ -24,6 +24,7 @@ What goes into each page of a submission in [Partner Center](https://partner.mic
 | Privacy policy | `https://github.com/An1ketGupta/Silken/blob/main/PRIVACY.md` |
 | Website | `https://github.com/An1ketGupta/Silken` |
 | Support contact | `https://github.com/An1ketGupta/Silken/issues` |
+| Backups to OneDrive, and recording clips | Off. The privacy policy says that the data stays on the PC, and clips are for games |
 | Accessibility declaration | Leave it off. We haven't tested against a guideline from start to end |
 | System requirements | Leave them empty. The package itself asks for Windows 11, version 22H2, on x64 |
 
@@ -39,7 +40,7 @@ Choose the group for utilities and other apps that aren't games. The true answer
 
 ## Packages
 
-Upload the `.msix`. Tick only **Windows 10/11 Desktop**.
+Upload the `.msix`. Tick only **Windows 10/11 Desktop**, and not the box for future device families.
 
 ## Store listing, English (United States)
 
@@ -111,7 +112,7 @@ Free and open source
 | `5-settings.png` | Choose a theme, a light or dark look and an accent colour |
 | `6-panels-light.png` | The same panels in the light look |
 
-**Store logos:** `tile-300.png` as the 1:1 app tile icon, and `hero-1920.png` as the 16:9 super hero art.
+**Store logos:** `poster-720x1080.png` as the 9:16 poster art, `box-1080x1080.png` as the 1:1 box art, `tile-300.png` as the 1:1 app tile icon, and `hero-1920.png` as the 16:9 super hero art.
 
 **Short description**
 

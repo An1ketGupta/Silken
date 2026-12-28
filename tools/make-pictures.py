@@ -62,3 +62,8 @@ for i, theme in enumerate(("tide", "tokyo-night", "blossom")):
 page.save(out / "5-settings.png")
 Image.open(root / "docs/pictures/logo.png").save(out / "tile-300.png")
 wall("dark").save(out / "hero-1920.png")
+logo = Image.open(root / "docs/pictures/logo.png").convert("RGBA")
+for name, shape, wide in ("poster-720x1080", (720, 1080), 300), ("box-1080x1080", (1080, 1080), 300):
+    art = ImageOps.fit(wall("dark"), shape, Image.LANCZOS)
+    art.paste(logo, ((shape[0] - wide) // 2, (shape[1] - wide) // 2), logo)
+    art.save(out / f"{name}.png")
