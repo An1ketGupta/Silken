@@ -40,6 +40,43 @@ pub fn chime() {
     let _ = std::thread::Builder::new().name("chime".into()).spawn(|| unsafe { let _ = PlaySoundW(w!("Notification.Reminder"), None, SND_ALIAS | SND_NODEFAULT | SND_SYSTEM | SND_SYNC); });
 }
 
+/// Year, month, day, hour, minute and second of a time on the user's clock.
+pub(crate) fn local(t: std::time::SystemTime) -> [u32; 6] {
+    use windows::Win32::{Foundation::FILETIME, System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime}};
+    // Windows counts in tenths of a microsecond from 1601.
+    let n = t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| (d.as_nanos() / 100) as u64) + 116_444_736_000_000_000;
+    let (mut a, mut b) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    unsafe {
+        let _ = FileTimeToSystemTime(&FILETIME { dwLowDateTime: n as u32, dwHighDateTime: (n >> 32) as u32 }, &mut a);
+        if SystemTimeToTzSpecificLocalTime(None, &a, &mut b).is_err() { b = a }
+    }
+    [b.wYear, b.wMonth, b.wDay, b.wHour, b.wMinute, b.wSecond].map(u32::from)
+}
+/// A time of day on the user's clock, as Windows writes it, from seconds since 1970.
+pub fn time_of(seconds: i64) -> String {
+    let [year, month, day, hour, minute, _] = local(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds.max(0) as u64)).map(|n| n as u16);
+    let mut b = [0u16; 64];
+    unsafe { GetTimeFormatEx(PCWSTR::null(), TIME_NOSECONDS, Some(&SYSTEMTIME { wYear: year, wMonth: month, wDay: day, wHour: hour, wMinute: minute, ..Default::default() }), None, Some(&mut b)); }
+    crate::text(&b)
+}
+/// The day that a time in seconds since 1970 falls on.
+pub fn day_of(seconds: i64) -> Day { let [year, month, day, ..] = local(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds.max(0) as u64)); Day { year: year as i32, month, day } }
+
+/// Keeps the PC and its screens on for as long as someone holds it. Windows ends it with our program, however that ends.
+pub struct Awake(HANDLE);
+impl Awake {
+    pub fn new() -> Option<Self> {
+        use windows::Win32::System::Power::*;
+        let mut why = crate::wide("The user keeps this PC awake");
+        let r = REASON_CONTEXT { Version: 0, Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING, Reason: REASON_CONTEXT_0 { SimpleReasonString: PWSTR(why.as_mut_ptr()) } };
+        unsafe {
+            let me = Self(PowerCreateRequest(&r).ok()?);
+            [PowerRequestSystemRequired, PowerRequestDisplayRequired].into_iter().all(|k| PowerSetRequest(me.0, k).is_ok()).then_some(me)
+        }
+    }
+}
+impl Drop for Awake { fn drop(&mut self) { unsafe { let _ = CloseHandle(self.0); } } }
+
 /// Milliseconds since 1970, in universal time.
 pub fn now_ms() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64) }
 

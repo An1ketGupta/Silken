@@ -544,7 +544,7 @@ mod tests {
 
         // Everything that isn't opened: windows, commands with their icons, and copied texts.
         use shell_core::{clips::Clip, commands::{State as Can, offers}};
-        let clip = Clip { text: String::new(), pinned: false, at: 0 };
+        let clip = Clip { text: String::new(), what: Default::default(), pinned: false, at: 0 };
         let mut hits = vec![Hit { open: Open::Window { handle: 1, app: App::new("Excel", None, None) }, name: "Budget 2026 with a rather long name that can't fit in the room there is here.xlsx".into(), detail: "Excel".into() }];
         hits.extend(offers(&Can { dark: false, overview: true, muted: Some(false), track: Some((true, true, true)) }).into_iter().map(|o| Hit { open: Open::Do(o.what), name: o.name, detail: o.detail.into() }));
         hits.push(Hit { open: Open::Clip(clip), name: "ship to 5 Main Street".into(), detail: "Copied 3 minutes ago".into() });

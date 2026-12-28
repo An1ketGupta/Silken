@@ -176,6 +176,8 @@ Both came together on 27 December 2026: the page for Claude Code has its button 
 
 **Open for stage 1:** the short messages about the battery and headphones and the floating shape on a real screen, and a second monitor. `test-bar` and `test-cards` now turn the notch off first and haven't run since.
 
+**Changed on 28 December 2026** at your request, on the branch `notch-redesign`, after you saw [Yado Notch](https://github.com/odaynoman/Yado): a first page, buttons for the pages below the notch, a taller notch with one kind of tile, a closed notch in three parts, a ruler for the timer, more kinds in the clipboard, tasks, notes, breaks, downloads, archives, keeping the PC awake, past alerts and how much of a plan is used. We took ideas from it, and no code or artwork. Unit tests, hidden windows and pictures in all looks pass. **Open:** `test-notch`, adapted to the new pages, hasn't run yet; the limits of a real Claude Code and Codex; and the moving picture in the README, which still shows the old notch.
+
 ### After the notch: background apps
 
 Built on 27 December 2026, because apps such as WhatsApp and Tailscale could only be closed from the hidden taskbar. An arrow in the dock lists them (D14), and they can be quit from there or from their menu in the dock (D15).

@@ -52,7 +52,7 @@ Upload the `.msix`. Tick only **Windows 10/11 Desktop**, and not the box for fut
 Silken is a calm, polished layer for your Windows 11 desktop: a dock, a top bar, a notch, Start, a launcher, a Control Center and an overview of your windows, designed as one. Use all of them, or only the ones you like.
 
 THE NOTCH
-It comes out of the top edge when it has something to say, and goes away again. It shows what is playing, holds files you drop on it, runs a focus timer and a stopwatch, and can keep the last texts you copied. It can also tell you when Claude Code or Codex waits for your answer. Copied texts and coding agents are off until you turn them on.
+It comes out of the top edge when it has something to say, and goes away again. It shows what is playing, holds files you drop on it, runs a focus timer and a stopwatch, keeps your tasks and notes, and can keep the last things you copied. It can also tell you when Claude Code or Codex waits for your answer. The clipboard page and coding agents are off until you turn them on.
 
 THE LAUNCHER
 Press Alt+Space and type. It opens apps, finds any file on the drives in your PC, words inside documents and open windows, works out sums, and takes commands such as "lock" or "mute". Preview a file, rename it, or drag it out.
@@ -90,7 +90,7 @@ Silken isn't made by or connected to Microsoft, Anthropic or OpenAI.
 ```text
 A dock with live previews of your windows
 A top bar that slides in when you need it
-A notch for music, files, copied texts and timers
+A notch for music, files, tasks, notes and timers
 A launcher that finds apps, files, documents, windows and settings
 A Control Center for Wi-Fi, Bluetooth, brightness and the volume of each app
 An overview of all open windows
@@ -106,7 +106,7 @@ Free and open source
 | File | Caption |
 |---|---|
 | `1-desktop.png` | The dock, the top bar and the notch, with the Neon theme |
-| `2-notch.png` | The notch: music, files, copied texts, timers and coding agents |
+| `2-notch.png` | The notch: its first page, music, files, the clipboard, tasks and coding agents |
 | `3-panels-dark.png` | The Control Center, the music card and the calendar with notifications |
 | `4-themes.png` | 16 themes, each with a wallpaper of its own |
 | `5-settings.png` | Choose a theme, a light or dark look and an accent colour |

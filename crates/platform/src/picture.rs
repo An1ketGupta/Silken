@@ -1,5 +1,5 @@
 //! Reading and writing pictures such as JPEG and PNG with the codecs of Windows.
-use shell_core::scene::{self, Picture};
+use shell_core::{clips::Picture as Copied, scene::{self, Picture}};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IStream, STATFLAG_NONAME, STREAM_SEEK_SET};
@@ -72,22 +72,27 @@ pub fn jpeg(pixels: &[u8], (w, h): (u32, u32)) -> Result<Vec<u8>> {
     if pixels.len() != (w * h * 4) as usize { return Err(E_FAIL.into()) }
     unsafe {
         let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        encode(&f, &f.CreateBitmapFromMemory(w, h, &GUID_WICPixelFormat32bppBGR, w * 4, pixels)?.cast()?, (w, h), Some(0.93))
+    }
+}
+/// A file with this picture: a JPEG of some quality, or a PNG.
+unsafe fn encode(f: &IWICImagingFactory, from: &IWICBitmapSource, (w, h): (u32, u32), quality: Option<f32>) -> Result<Vec<u8>> {
+    unsafe {
         let out = SHCreateMemStream(None).ok_or(E_FAIL)?;
-        let to = f.CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null())?;
+        let to = f.CreateEncoder(if quality.is_some() { &GUID_ContainerFormatJpeg } else { &GUID_ContainerFormatPng }, std::ptr::null())?;
         to.Initialize(&out, WICBitmapEncoderNoCache)?;
         let (mut frame, mut how) = (None, None);
         to.CreateNewFrame(&mut frame, &mut how)?;
         let frame = frame.ok_or(E_FAIL)?;
-        if let Some(how) = &how {
+        if let (Some(how), Some(quality)) = (&how, quality) {
             let mut name: Vec<u16> = "ImageQuality\0".encode_utf16().collect();
-            how.Write(1, &PROPBAG2 { pstrName: PWSTR(name.as_mut_ptr()), ..Default::default() }, &VARIANT::from(0.93f32))?;
+            how.Write(1, &PROPBAG2 { pstrName: PWSTR(name.as_mut_ptr()), ..Default::default() }, &VARIANT::from(quality))?;
         }
         frame.Initialize(how.as_ref())?;
         frame.SetSize(w, h)?;
-        let from = f.CreateBitmapFromMemory(w, h, &GUID_WICPixelFormat32bppBGR, w * 4, pixels)?;
         let mut format = GUID_WICPixelFormat24bppBGR;
         frame.SetPixelFormat(&mut format)?;
-        frame.WriteSource(&WICConvertBitmapSource(&format, &from)?, std::ptr::null())?;
+        frame.WriteSource(&WICConvertBitmapSource(&format, from)?, std::ptr::null())?;
         frame.Commit()?;
         to.Commit()?;
         let mut about = Default::default();
@@ -96,6 +101,45 @@ pub fn jpeg(pixels: &[u8], (w, h): (u32, u32)) -> Result<Vec<u8>> {
         let mut file = vec![0; about.cbSize as usize];
         out.Read(file.as_mut_ptr() as _, file.len() as u32, None).ok()?;
         Ok(file)
+    }
+}
+
+/// How large the shorter side of the small picture of a copied one is.
+const SMALL: u32 = 176;
+/// A picture from the clipboard, which is a bitmap file without its first 14 bytes.
+pub(crate) fn copied(dib: &[u8]) -> Option<Copied> {
+    let n = |at: usize, len: usize| dib.get(at..at + len).map(|b| b.iter().rev().fold(0u32, |n, b| n << 8 | *b as u32));
+    let (head, bits, how, colours) = (n(0, 4)?, n(14, 2)?, n(16, 4)?, n(32, 4)?);
+    if head < 40 { return None }
+    // Masks follow the shortest header, and a palette follows both.
+    let masks = match (head, how) { (40, 3) => 12, (40, 6) => 16, _ => 0 };
+    let palette = if colours > 0 { colours.min(256) } else if bits <= 8 { 1 << bits } else { 0 };
+    let start = 14 + head.checked_add(masks + palette * 4)?;
+    let mut file = b"BM".to_vec();
+    for v in [14 + dib.len() as u32, 0, start] { file.extend(v.to_le_bytes()) }
+    file.extend(dib);
+    let from = unsafe { SHCreateMemStream(Some(&file)) }?;
+    unsafe {
+        let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let (frame, size) = open(&f, &from).ok()?;
+        let file = encode(&f, &frame.cast().ok()?, size, None).ok()?;
+        let (small, pixels) = whole(&SHCreateMemStream(Some(&file))?, SMALL).ok()?;
+        Some(Copied { size, file, small, pixels })
+    }
+}
+/// The other way round: a bitmap as the clipboard has it, from a file.
+pub(crate) fn bitmap(file: &[u8]) -> Option<Vec<u8>> {
+    unsafe {
+        let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let (frame, (w, h)) = open(&f, &SHCreateMemStream(Some(file))?).ok()?;
+        let line = (w as usize * 3).next_multiple_of(4);
+        let mut px = vec![0; line * h as usize];
+        WICConvertBitmapSource(&GUID_WICPixelFormat24bppBGR, &frame.cast::<IWICBitmapSource>().ok()?).ok()?.CopyPixels(std::ptr::null(), line as u32, &mut px).ok()?;
+        let mut out = vec![];
+        for v in [40, w, h, 1 | 24 << 16, 0, px.len() as u32, 0, 0, 0, 0] { out.extend(v.to_le_bytes()) }
+        // The lowest row comes first.
+        for row in px.chunks(line).rev() { out.extend(row) }
+        Some(out)
     }
 }
 
@@ -110,6 +154,22 @@ mod tests {
         let back = super::read(&file, (64, 32)).expect("a picture");
         assert!(file.starts_with(&[0xFF, 0xD8]) && px.iter().zip(&back).enumerate().all(|(i, (a, b))| i % 4 == 3 || a.abs_diff(*b) < 12));
         assert!(super::jpeg(&px[4..], (64, 32)).is_err());
+    }
+    #[test]
+    fn a_copied_picture_survives_the_way_back() {
+        unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+        // 3 x 2 pixels with 24 bits each, whose rows end on a multiple of four bytes.
+        let mut dib = vec![];
+        for v in [40u32, 3, 2, 1 | 24 << 16, 0, 24, 0, 0, 0, 0] { dib.extend(v.to_le_bytes()) }
+        dib.extend((0..2).flat_map(|r| (0..12u8).map(move |i| if i < 9 { r * 100 + i } else { 0 })));
+        let p = super::copied(&dib).expect("a picture");
+        assert!(p.size == (3, 2) && p.file.starts_with(b"\x89PNG") && p.pixels.len() == (p.small.0 * p.small.1 * 4) as usize);
+        assert_eq!(super::bitmap(&p.file).unwrap(), dib);
+        // With masks, as Windows makes them from other formats.
+        let mut dib = vec![];
+        for v in [40u32, 1, 1, 1 | 32 << 16, 3, 4, 0, 0, 0, 0, 0xFF0000, 0xFF00, 0xFF, 0x00102030] { dib.extend(v.to_le_bytes()) }
+        assert_eq!(super::bitmap(&super::copied(&dib).unwrap().file).unwrap()[40..43], [0x30, 0x20, 0x10]);
+        for bad in [&[][..], &[0; 40], &dib[..30], &[255; 64]] { assert!(super::copied(bad).is_none()) }
     }
     #[test]
     fn a_cover_keeps_its_shape_and_is_never_enlarged() {

@@ -93,7 +93,7 @@ pub struct Start { pub enabled: bool, /** Files that were opened lately, as Wind
 /// The shape in the middle of the top edge. It is hidden while it has nothing to show.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Notch { pub enabled: bool, /** Claude Code says when it waits, and can be answered. Only when the user connected it. */ pub agents: bool, /** The same for Codex. */ pub codex: bool, /** Keeps the texts that are copied, in memory. Only when the user wants it. */ pub clips: bool, /** The focus timer makes a sound when it ends. */ pub sound: bool, /** New screenshots appear in it. */ pub shots: bool, /** A pill below the edge instead of a shape that hangs from it. */ pub floating: bool, /** Resting on it is enough to open it. */ pub hover: bool, /** It says for a moment when the battery or the headphones change. */ pub news: bool, /** Leaves it out of screenshots and screen sharing. */ pub private: bool }
+pub struct Notch { pub enabled: bool, /** Claude Code says when it waits, and can be answered. Only when the user connected it. */ pub agents: bool, /** The same for Codex. */ pub codex: bool, /** Keeps the texts that are copied, in memory. Only when the user wants it. */ pub clips: bool, /** The focus timer makes a sound when it ends. */ pub sound: bool, /** New screenshots appear in it. */ pub shots: bool, /** So do new downloads. */ pub downloads: bool, /** How much of the plan Claude Code has used, for which it gets a status line. Only when the user wants it. */ pub limits: bool, /** A pill below the edge instead of a shape that hangs from it. */ pub floating: bool, /** Resting on it is enough to open it. */ pub hover: bool, /** It says for a moment when the battery or the headphones change. */ pub news: bool, /** Leaves it out of screenshots and screen sharing. */ pub private: bool }
 
 pub const VERSION: u32 = 1;
 pub const WINDOWS_ACCENT: &str = "windows";
@@ -108,7 +108,7 @@ impl Default for Bar { fn default() -> Self { Self { enabled: true, all_monitors
 impl Default for ControlCenter { fn default() -> Self { Self { enabled: true, notifications: false } } }
 impl ControlCenter { pub fn listens(&self) -> bool { self.enabled && self.notifications } }
 impl Default for Start { fn default() -> Self { Self { enabled: true, files: true } } }
-impl Default for Notch { fn default() -> Self { Self { enabled: true, agents: false, codex: false, clips: false, sound: true, shots: true, floating: false, hover: true, news: true, private: false } } }
+impl Default for Notch { fn default() -> Self { Self { enabled: true, agents: false, codex: false, clips: false, sound: true, shots: true, downloads: true, limits: false, floating: false, hover: true, news: true, private: false } } }
 impl Default for Overview { fn default() -> Self { Self { enabled: true } } }
 impl Default for Launcher { fn default() -> Self { Self { enabled: true, shortcut: shortcut::DEFAULT.into(), files: true, everywhere: true, recent: true, engine: Engine::Google } } }
 

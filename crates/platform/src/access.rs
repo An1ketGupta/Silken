@@ -29,8 +29,9 @@ impl Control {
     pub fn disabled(mut self, yes: bool) -> Self { self.disabled = yes; self }
 }
 
-/// The text inside a field is a node of its own.
+/// The text inside a field is a node of its own. A long one needs several, as each counts its letters in one byte.
 const RUN: u64 = 10_000;
+const LETTERS: usize = 200;
 
 struct Shared(Arc<Mutex<Option<TreeUpdate>>>);
 impl ActivationHandler for Shared { fn request_initial_tree(&mut self) -> Option<TreeUpdate> { self.0.lock().unwrap().clone() } }
@@ -97,16 +98,23 @@ impl Access {
                     for a in [Action::Increment, Action::Decrement, Action::SetValue] { n.add_action(a) }
                 }
                 State::Text { line, hint } => {
-                    let run = NodeId(RUN + c.id);
-                    let at = |byte: usize| TextPosition { node: run, character_index: line.text()[..byte].chars().count() };
-                    let mut t = Node::new(Role::TextRun);
-                    t.set_value(line.text());
-                    t.set_bounds(area);
-                    t.set_character_lengths(line.text().chars().map(|c| c.len_utf8() as u8).collect::<Vec<_>>());
-                    let starts = line.text().chars().scan(true, |gap, c| { let s = *gap && !c.is_whitespace(); *gap = c.is_whitespace(); Some(s) }).enumerate().filter(|x| x.1).map(|x| x.0 as u8);
-                    t.set_word_starts(starts.collect::<Vec<_>>());
-                    nodes.push((run, t));
-                    kids.push(run);
+                    let letters: Vec<char> = line.text().chars().collect();
+                    let runs = letters.len().div_ceil(LETTERS).max(1);
+                    let run = |n: usize| NodeId(RUN * (n as u64 + 1) + c.id);
+                    let at = |byte: usize| { let n = line.text()[..byte].chars().count(); let r = (n / LETTERS).min(runs - 1); TextPosition { node: run(r), character_index: n - r * LETTERS } };
+                    let starts: Vec<bool> = letters.iter().scan(true, |gap, c| { let s = *gap && !c.is_whitespace(); *gap = c.is_whitespace(); Some(s) }).collect();
+                    for n in 0..runs {
+                        let part = n * LETTERS..((n + 1) * LETTERS).min(letters.len());
+                        let mut t = Node::new(Role::TextRun);
+                        t.set_value(letters[part.clone()].iter().collect::<String>());
+                        t.set_bounds(area);
+                        t.set_character_lengths(letters[part.clone()].iter().map(|c| c.len_utf8() as u8).collect::<Vec<_>>());
+                        t.set_word_starts(starts[part].iter().enumerate().filter(|x| *x.1).map(|x| x.0 as u8).collect::<Vec<_>>());
+                        if n > 0 { t.set_previous_on_line(run(n - 1)) }
+                        if n + 1 < runs { t.set_next_on_line(run(n + 1)) }
+                        nodes.push((run(n), t));
+                        kids.push(run(n));
+                    }
                     n.set_text_selection(TextSelection { anchor: at(line.anchor()), focus: at(line.cursor()) });
                     n.set_placeholder(hint.clone());
                     n.add_action(Action::SetValue);

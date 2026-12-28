@@ -67,14 +67,18 @@ impl IDropTarget_Impl for Target_Impl {
 fn paths(d: &IDataObject) -> Vec<String> {
     unsafe {
         let Ok(mut m) = d.GetData(&FILES) else { return vec![] };
-        let drop = HDROP(m.u.hGlobal.0);
-        let out = (0..DragQueryFileW(drop, u32::MAX, None)).map(|i| {
+        let out = listed(HDROP(m.u.hGlobal.0));
+        ReleaseStgMedium(&mut m);
+        out
+    }
+}
+pub(crate) fn listed(drop: HDROP) -> Vec<String> {
+    unsafe {
+        (0..DragQueryFileW(drop, u32::MAX, None)).map(|i| {
             let mut b = vec![0u16; DragQueryFileW(drop, i, None) as usize + 1];
             DragQueryFileW(drop, i, Some(&mut b));
             crate::text(&b)
-        }).collect();
-        ReleaseStgMedium(&mut m);
-        out
+        }).collect()
     }
 }
 

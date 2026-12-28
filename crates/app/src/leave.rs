@@ -13,7 +13,7 @@ pub const AGENTS: i32 = 8;
 pub const FILES: i32 = 16;
 
 /// Every file we write. Only these are deleted, so nothing that someone else put there can be lost.
-const FILES_OF_OURS: [&str; 13] = ["settings.toml", "pins.toml", "start.toml", "apps.toml", "history.toml", "runs.toml", "restore.toml", "wallpaper.toml", WALL_COLOUR, CRASHED, LAST_CRASH, "licences.txt", "licence.bin"];
+const FILES_OF_OURS: [&str; 15] = ["settings.toml", "pins.toml", "tasks.toml", "notes.toml", "start.toml", "apps.toml", "history.toml", "runs.toml", "restore.toml", "wallpaper.toml", WALL_COLOUR, CRASHED, LAST_CRASH, "licences.txt", "licence.bin"];
 /// Those of every theme, and our copy of the user's own.
 fn pictures() -> Vec<String> { themes::all_files().into_iter().chain([wallpaper::YOURS.to_string()]).collect() }
 const FOLDERS: [&str; 3] = ["logs", "icons", "index"];
@@ -31,6 +31,7 @@ pub fn undo(dir: &Path) -> i32 {
     if back.is_err() { left |= WALLPAPER }
     // Only a test without a place for the agents' settings has nothing to do here.
     for a in Agent::ALL { if helpers::set(a, false) == Link::Failed { left |= AGENTS } }
+    if helpers::line(false) == Link::Failed { left |= AGENTS }
     startup::forget(testing());
     if !clean(dir, &wallpaper::in_use(dir), left) { left |= FILES }
     left

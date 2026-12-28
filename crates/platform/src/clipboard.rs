@@ -1,9 +1,11 @@
-//! Plain text on the clipboard, and what is copied while the user wants it kept.
+//! Texts and pictures on the clipboard, and what is copied while the user wants it kept.
 use crate::events::{Event, post};
-use std::sync::{Mutex, mpsc::{Sender, channel}};
+use shell_core::clips::{Copy, LONGEST, Picture};
+use std::sync::{Arc, Mutex, mpsc::{Sender, channel}};
 use std::time::Duration;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
-use windows::Win32::System::{DataExchange::*, Memory::*, Ole::{CF_BITMAP, CF_DIB, CF_HDROP, CF_UNICODETEXT}};
+use windows::Win32::System::{Com::{COINIT_MULTITHREADED, CoInitializeEx}, DataExchange::*, Memory::*, Ole::{CF_BITMAP, CF_DIB, CF_HDROP, CF_UNICODETEXT}};
+use windows::Win32::UI::Shell::HDROP;
 use windows::core::w;
 
 struct Open;
@@ -20,24 +22,38 @@ pub fn copy(s: &str) -> bool { put(s, false) }
 /// For a sign-in code: asks Windows to keep it out of the clipboard history and off other devices.
 pub fn copy_secret(s: &str) -> bool { put(s, true) }
 
-fn put(s: &str, secret: bool) -> bool {
-    let (Some(_open), t) = (Open::new(), crate::wide(s)) else { return false };
+/// Hands bytes to Windows. The clipboard has to be open and empty.
+fn give(format: u32, b: &[u8]) -> bool {
     unsafe {
-        let Ok(m) = GlobalAlloc(GMEM_MOVEABLE, t.len() * 2) else { return false };
-        let p = GlobalLock(m) as *mut u16;
+        let Ok(m) = GlobalAlloc(GMEM_MOVEABLE, b.len()) else { return false };
+        let p = GlobalLock(m) as *mut u8;
         if p.is_null() { let _ = GlobalFree(Some(m)); return false }
-        p.copy_from_nonoverlapping(t.as_ptr(), t.len());
+        p.copy_from_nonoverlapping(b.as_ptr(), b.len());
         let _ = GlobalUnlock(m);
         // Once it is accepted, the memory belongs to Windows.
-        let done = EmptyClipboard().is_ok() && SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(m.0))).is_ok();
+        let done = SetClipboardData(format, Some(HANDLE(m.0))).is_ok();
         if !done { let _ = GlobalFree(Some(m)); }
-        // Both are documented under "Cloud Clipboard and Clipboard History Formats", and hold the number 0.
-        if done && secret { for name in [w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard")] {
-            let Ok(m) = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 4) else { continue };
-            if SetClipboardData(RegisterClipboardFormatW(name), Some(HANDLE(m.0))).is_err() { let _ = GlobalFree(Some(m)); }
-        } }
         done
     }
+}
+fn put(s: &str, secret: bool) -> bool {
+    let (Some(_open), t) = (Open::new(), crate::wide(s)) else { return false };
+    let done = unsafe { EmptyClipboard() }.is_ok() && give(CF_UNICODETEXT.0 as u32, &t.iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<_>>());
+    // Both are documented under "Cloud Clipboard and Clipboard History Formats", and hold the number 0.
+    if done && secret { for name in [w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard")] { give(unsafe { RegisterClipboardFormatW(name) }, &[0; 4]); } }
+    done
+}
+/// Puts a picture that was copied before on the clipboard again. Large ones take a moment, so this happens on a thread of its own.
+pub fn copy_picture(p: Arc<Picture>) {
+    let _ = std::thread::Builder::new().name("picture".into()).spawn(move || {
+        unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+        put_picture(&p);
+    });
+}
+fn put_picture(p: &Picture) -> bool {
+    let (Some(b), Some(_open)) = (crate::picture::bitmap(&p.file), Open::new()) else { return false };
+    // Some apps prefer the file, which many others put there by this name, too.
+    unsafe { EmptyClipboard().is_ok() && { give(RegisterClipboardFormatW(w!("PNG")), &p.file); give(CF_DIB.0 as u32, &b) } }
 }
 
 pub fn paste() -> Option<String> {
@@ -65,11 +81,16 @@ static READER: Mutex<Option<Sender<()>>> = Mutex::new(None);
 impl Copies {
     pub fn watch() -> Option<Self> {
         let (tx, rx) = channel();
-        std::thread::Builder::new().name("copies".into()).spawn(move || while rx.recv().is_ok() {
-            // Whoever copied may not be done yet, and some apps copy several times in a row.
-            std::thread::sleep(Duration::from_millis(60));
-            while rx.try_recv().is_ok() {}
-            if let Some(s) = copied() && READER.lock().unwrap().is_some() { post(Event::Copied(s)) }
+        std::thread::Builder::new().name("copies".into()).spawn(move || {
+            unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+            while rx.recv().is_ok() {
+                // Whoever copied may not be done yet, and some apps copy several times in a row.
+                std::thread::sleep(Duration::from_millis(60));
+                while rx.try_recv().is_ok() {}
+                // The clipboard is closed again before the picture is looked at, as others may want it.
+                let c = match copied() { Some(Raw::Done(c)) => c, Some(Raw::Bitmap(b)) => crate::picture::copied(&b).map_or(Copy::Other, |p| Copy::Picture(Arc::new(p))), None => continue };
+                if READER.lock().unwrap().is_some() { post(Event::Copied(c)) }
+            }
         }).ok()?;
         *READER.lock().unwrap() = Some(tx);
         let me = Self(());
@@ -86,25 +107,40 @@ impl Drop for Copies {
 /// Something was copied. What it is, nobody has looked at yet.
 pub(crate) fn changed() { if let Some(r) = &*READER.lock().unwrap() { let _ = r.send(()); } }
 
-/// What was just copied, as [`Event::Copied`] has it. None if nothing was, or if its app asks others to leave it alone.
-/// Then not even a text is read. Pictures and files never are.
-fn copied() -> Option<Option<String>> {
+/// Bitmaps larger than this aren't kept, in bytes. That is a picture of about 60 million pixels.
+const LARGEST: usize = 256 << 20;
+enum Raw { Done(Copy), /** A picture that still has to be read. */ Bitmap(Vec<u8>) }
+
+/// What was just copied. None if nothing was, or if its app asks others to leave it alone. Then nothing of it is read.
+fn copied() -> Option<Raw> {
     let _open = Open::patient(20, 15)?;
     let has = |name| unsafe { let f = RegisterClipboardFormatW(name); IsClipboardFormatAvailable(f).is_ok().then_some(f) };
     let skip = has(w!("ExcludeClipboardContentFromMonitorProcessing")).or(has(w!("Clipboard Viewer Ignore"))).is_some();
     // Says something that can't be read? Then it is taken for a no.
-    let can = has(w!("CanIncludeInClipboardHistory")).map(|f| unsafe {
-        let Ok(d) = GetClipboardData(f) else { return 0 };
-        let m = HGLOBAL(d.0);
-        let p = GlobalLock(m) as *const u32;
-        let n = if p.is_null() || GlobalSize(m) < 4 { 0 } else { p.read_unaligned() };
-        let _ = GlobalUnlock(m);
-        n
-    });
+    let can = has(w!("CanIncludeInClipboardHistory")).map(|f| bytes(f, 4).and_then(|b| b.first_chunk().map(|b| u32::from_le_bytes(*b))).unwrap_or(0));
     if shell_core::clips::is_private(skip, can) { return None }
     let there = |f| unsafe { IsClipboardFormatAvailable(f) }.is_ok();
-    if there(CF_UNICODETEXT.0 as u32) { return Some(text(shell_core::clips::LONGEST)) }
-    [CF_HDROP, CF_DIB, CF_BITMAP].iter().any(|f| there(f.0 as u32)).then_some(None)
+    // A spreadsheet copies its cells as a picture, too. The text is what most want.
+    if there(CF_UNICODETEXT.0 as u32) { return Some(Raw::Done(text(LONGEST).map_or(Copy::Other, Copy::Text))) }
+    if there(CF_HDROP.0 as u32) {
+        let files = unsafe { GetClipboardData(CF_HDROP.0 as u32) }.ok().map(|h| crate::files::listed(HDROP(h.0))).unwrap_or_default();
+        return Some(Raw::Done(if files.is_empty() { Copy::Other } else { Copy::Files(files) }));
+    }
+    // Windows makes one of these from the other.
+    if !there(CF_DIB.0 as u32) && !there(CF_BITMAP.0 as u32) { return None }
+    Some(bytes(CF_DIB.0 as u32, LARGEST).map_or(Raw::Done(Copy::Other), Raw::Bitmap))
+}
+/// The bytes of a format. The clipboard has to be open. None if there are more than `most`, except that 4 are all that is asked of a number.
+fn bytes(format: u32, most: usize) -> Option<Vec<u8>> {
+    unsafe {
+        let m = HGLOBAL(GetClipboardData(format).ok()?.0);
+        let p = GlobalLock(m) as *const u8;
+        if p.is_null() { return None }
+        let n = GlobalSize(m);
+        let b = (n <= most || most == 4).then(|| std::slice::from_raw_parts(p, n.min(most)).to_vec());
+        let _ = GlobalUnlock(m);
+        b
+    }
 }
 
 #[cfg(test)]
@@ -160,7 +196,7 @@ mod tests {
         let watch = Copies::watch().unwrap();
         assert_eq!(next(), None, "only what is copied from now on");
         copy("Größe 👍");
-        assert_eq!(next(), Some(Some("Größe 👍".into())));
+        assert_eq!(next(), Some(Copy::Text("Größe 👍".into())));
         copy_secret("123456");
         assert_eq!(next(), None);
         put_with("password", w!("ExcludeClipboardContentFromMonitorProcessing"), 1);
@@ -168,12 +204,20 @@ mod tests {
         put_with("password", w!("Clipboard Viewer Ignore"), 1);
         assert_eq!(next(), None);
         put_with("fine", w!("CanIncludeInClipboardHistory"), 1);
-        assert_eq!(next(), Some(Some("fine".into())));
-        copy(&"x".repeat(shell_core::clips::LONGEST + 1));
-        assert_eq!(next(), Some(None), "too long to keep, but it was copied");
-        put_as(&[(CF_HDROP.0 as u32, vec![0; 24])]);
-        assert_eq!(next(), Some(None), "files");
-        put_as(&[(CF_HDROP.0 as u32, vec![0; 24]), (unsafe { RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")) }, vec![1; 4])]);
+        assert_eq!(next(), Some(Copy::Text("fine".into())));
+        copy(&"x".repeat(LONGEST + 1));
+        assert_eq!(next(), Some(Copy::Other), "too long to keep, but it was copied");
+        // A header that says where the names begin and that they are wide, two names, and an empty one.
+        let drop_of = || [20u32, 0, 0, 0, 1].iter().flat_map(|n| n.to_le_bytes()).chain("C:\\a.txt\0C:\\größe\0\0".encode_utf16().flat_map(|c| c.to_le_bytes())).collect::<Vec<u8>>();
+        put_as(&[(CF_HDROP.0 as u32, drop_of())]);
+        assert_eq!(next(), Some(Copy::Files(vec![r"C:\a.txt".into(), r"C:\größe".into()])));
+        let dib: Vec<u8> = [40u32, 2, 1, 1 | 24 << 16, 0, 8, 0, 0, 0, 0, 0x04030201, 0x0605].iter().flat_map(|n| n.to_le_bytes()).collect();
+        put_as(&[(CF_DIB.0 as u32, dib.clone())]);
+        let Some(Copy::Picture(p)) = next() else { panic!("no picture") };
+        assert_eq!(p.size, (2, 1));
+        assert!(put_picture(&p));
+        assert!(matches!(next(), Some(Copy::Picture(q)) if q == p), "the same one again");
+        put_as(&[(CF_HDROP.0 as u32, drop_of()), (unsafe { RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")) }, vec![1; 4])]);
         assert_eq!(next(), None, "private files");
         { let _open = Open::new().unwrap(); unsafe { EmptyClipboard() }.unwrap(); }
         assert_eq!(next(), None, "emptied");

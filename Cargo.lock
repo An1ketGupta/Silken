@@ -139,7 +139,9 @@ name = "notch"
 version = "1.1.0"
 dependencies = [
  "platform",
+ "serde",
  "shell-core",
+ "toml",
  "ui",
 ]
 
