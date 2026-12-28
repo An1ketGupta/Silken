@@ -61,7 +61,10 @@ THE DOCK AND TOP BAR
 Your apps are at the bottom, left or right, with live previews. The bar slides in at the top edge with the network, volume, battery and time.
 
 THE CONTROL CENTER AND OVERVIEW
-Wi-Fi, Bluetooth, brightness, the volume of each app, music, and a calendar with your notifications. The overview shows every open window at once.
+Wi-Fi, Bluetooth, brightness, the volume of each app, music, and a calendar with your notifications, which you can answer there. You choose the tiles. The overview shows every open window at once.
+
+AMBIENT MODE AND A COMPANION
+While you're away, your screens can show a clock on your theme's wallpaper, with your music, tasks or battery at a glance. A small friend at the bottom of the screen can follow the pointer and tell you when something waits. Both are off until you turn them on.
 
 16 THEMES
 Each has a light and a dark side, and a wallpaper to go with it if you want it.
@@ -94,6 +97,9 @@ A notch for music, files, tasks, notes and timers
 A launcher that finds apps, files, documents, windows and settings
 A Control Center for Wi-Fi, Bluetooth, brightness and the volume of each app
 An overview of all open windows
+An ambient mode with a clock, your music and your tasks
+A companion in the color of your theme
+Replies to notifications, right where they appear
 A Start of its own, with pinned apps and recent files
 16 themes, each light and dark
 Everything works from the keyboard

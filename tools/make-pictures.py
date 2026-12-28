@@ -1,5 +1,6 @@
-"""Puts the drawn panels on our wallpaper for the README: docs/pictures/panels-light.png and panels-dark.png.
-First: cargo test -p bar -p notch -p control-center -p dock -p start -p settings -p ui pictures -- --ignored
+"""Puts the drawn panels on our wallpaper for the README: docs/pictures/panels-light.png and panels-dark.png,
+and ambient mode and the companion beside each other: ambient.webp and companion.webp.
+First: cargo test -p bar -p notch -p control-center -p dock -p start -p settings -p ui -p ambient -p companion pictures -- --ignored
 The panels show made-up data. Needs Python with Pillow."""
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
@@ -27,6 +28,17 @@ for look in "light", "dark":
         x += width + 50
     page.resize((1600, 900), Image.LANCZOS).save(root / f"docs/pictures/panels-{look}.png", optimize=True)
 
+# Ambient mode as a board, and beside it the quiet layout in two other themes.
+def seen(name, w, h): return ImageOps.fit(Image.open(root / f"target/pictures/{name}.jpg").convert("RGB"), (w, h), Image.LANCZOS)
+page = Image.new("RGBA", (1600, 594))
+for name, box in ("ambient-board", (0, 0, 1056, 594)), ("ambient-tokyo-night", (1072, 0, 1600, 289)), ("ambient-dune", (1072, 305, 1600, 594)):
+    one = seen(name, box[2] - box[0], box[3] - box[1])
+    page.paste(one, box[:2], rounded(one, 20))
+page.save(root / "docs/pictures/ambient.webp", quality=88, method=6)
+one = seen("companion-says-dark", 1240, 560)
+one.putalpha(rounded(one, 24))
+one.save(root / "docs/pictures/companion.webp", quality=88, method=6)
+
 # For the Microsoft Store: target/store-pictures. It wants PNG files of at least 1366 x 768, and a tile of 300 x 300.
 out = root / "target/store-pictures"
 out.mkdir(parents=True, exist_ok=True)
@@ -42,11 +54,11 @@ ImageOps.fit(Image.open(root / "docs/pictures/desktop.jpg").convert("RGB"), size
 page = wall("light")
 for i, name in enumerate(("home", "music", "files", "clips", "tasks", "agents-asks")):
     # Without the desktop around it, which the pictures have for its corners.
-    card = drawn(f"Notch-{name}-dark.bmp").crop((60, 0, 954, 486)).resize((570, 310), Image.LANCZOS)
-    rail = drawn(f"Notch-{name}-dark.bmp").crop((249, 498, 765, 552)).resize((329, 34), Image.LANCZOS)
-    x, y = 65 + i % 3 * 610, 130 + i // 3 * 430
+    card = drawn(f"Notch-{name}-dark.bmp").crop((60, 0, 954, 402)).resize((570, 256), Image.LANCZOS)
+    rail = drawn(f"Notch-{name}-dark.bmp").crop((249, 414, 765, 468)).resize((329, 34), Image.LANCZOS)
+    x, y = 65 + i % 3 * 610, 170 + i // 3 * 400
     put(page, card, x, y, 26)
-    put(page, rail, x + 121, y + 318, 17)
+    put(page, rail, x + 121, y + 264, 17)
 page.save(out / "2-notch.png")
 for n, look in (3, "dark"), (6, "light"):
     page, x = wall(look), 150

@@ -25,6 +25,8 @@ A desktop layer for Windows 11 in native Rust, free and open source under the GP
 | A real Claude Code against our hooks: listens for 100 seconds and denies every request. Start Claude Code yourself, with the hooks in a file for `--settings` and the same `SHELL_COPY` | `cargo test -p platform live_denies -- --ignored --nocapture` |
 | Crash reports and their page in Settings (about a minute; shows a window and takes the focus, but doesn't use the mouse) | `tools\test-crash.ps1` |
 | The pictures for the README and the Microsoft Store (`target\store-pictures`), from the ones above | `python tools\make-pictures.py` |
+| The film of the notch for the README, from the same pictures in several themes (`$env:SHELL_THEME`). Says at its top what it needs | `python tools\make-film.py` |
+| The companions in all moods, and their movements as strips of film, in `target\pictures` | `cargo test -p ui -p companion drawn_ -- --ignored` |
 | Installs, updates and uninstalls a test version; shows nothing on screen and leaves your own copy alone | `tools\test-setup.ps1` |
 | Uninstalling puts the real taskbar and wallpaper back, also after a crash (exit your own copy first) | `tools\test-leave.ps1` |
 | Uninstalling the Microsoft Store package puts the desktop back too: installs a test package and removes it, about a minute (needs Developer Mode; exit your own copy first) | `tools\test-package.ps1` |

@@ -16,7 +16,7 @@ Each milestone ends with something you can run. The next one starts only when it
 | **M9** | Setup program, public repository, test and launch | Medium | **1.0, first public release** |
 | **M10** | A choice of themes | Medium | 1.1 |
 | **M11** | A cleaner Windows around our pieces | Medium | 1.2 |
-| **M12** | File preview | Medium | 1.3 |
+| **M12** | File preview | Medium | Later |
 
 Control Center and the window overview come before the first release because [another project](06-open-source.md#similar-projects) already offers a dock, top bar and search.
 
@@ -181,6 +181,8 @@ Both came together on 27 December 2026: the page for Claude Code has its button 
 **Added on 28 December 2026** at your request, on the branch `notch-desktop-fixes`: the notch can be moved along the top edge (N13). Unit tests and a hidden notch that is dragged pass. `test-notch` ran on the `fast` build the same day: 73 of 74 checks pass, among them those for dragging it. The other one expects the page of the running timer, but the notch opens on the page used last if there is something on it, as the design says. **Open:** correcting that check, dragging the open notch on a real screen, and what the wider picture window costs.
 
 **Corrected on 28 December 2026:** a click on a Codex session now goes to its window. Tried with two windows of VS Code and a hook whose parent had ended, as in Codex's background program. **Open:** a click with a real Codex session, and Codex in Windows Terminal. In an editor the click brings the window to the front, not the terminal inside it.
+
+**Changed on 29 December 2026** at your request: all pages of the notch are as high as Home, 268 px. Unit tests, hidden windows and pictures in all looks pass, and opening it again and again leaves no memory behind. The outdated check of `test-notch` is corrected. **Open:** `test-notch` with these pages on a real screen.
 
 ### After the notch: ambient mode and the companion
 

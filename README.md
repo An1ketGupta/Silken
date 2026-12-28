@@ -12,7 +12,7 @@ A dock, a top bar, a notch, Start, a launcher, a Control Center and an overview 
 
 ### [Download Silken for Windows 11](../../releases/latest/download/Silken-setup.exe)
 
-Under 4 MB · free · no account · no administrator rights · [all versions](../../releases)
+About 4 MB · free · no account · no administrator rights · [all versions](../../releases)
 
 <img alt="The desktop with the Neon theme: the top bar with the notch, and the dock with an icon growing under the pointer" src="docs/pictures/desktop.jpg">
 
@@ -20,9 +20,9 @@ Under 4 MB · free · no account · no administrator rights · [all versions](..
 
 ## The notch
 
-It comes out of the top edge when it has something to say, and goes away again.
+It comes out of the top edge when it has something to say, and goes away again. Drag it along the edge to where you like it.
 
-<img alt="The notch shows music, a timer, the month and tasks on its first page, then tasks, notes, the clipboard, files, the focus timer and a question from Codex" src="docs/pictures/notch.webp">
+<img alt="The notch shows music, a focus timer and tasks on its first page, then the track, tasks, notes, the clipboard, files, the timer and a question from Claude Code" src="docs/pictures/notch.webp">
 
 - **Music:** what's playing, with its cover. A click goes to the app, or to the right tab in the browser.
 - **Files:** drop them on it, and drag them out where you need them. New screenshots and downloads show up by themselves, and several can be packed into a ZIP archive.
@@ -31,6 +31,18 @@ It comes out of the top edge when it has something to say, and goes away again.
 - **Tasks and notes:** with a day and a length, headings and checklists. They stay on your PC.
 - **Claude Code and Codex:** see what they do, and allow or deny what they ask for, without changing windows, and how much of your plan is used. Off until you connect them.
 - **Apps that want your attention:** the notch names them, and a click takes you there.
+
+## Ambient mode and a companion
+
+<img alt="Ambient mode in three themes: a clock with the date, and on one of them the music, the next tasks, the month and the battery" src="docs/pictures/ambient.webp">
+
+While you're away, your screens show a clock on your theme's wallpaper, with your music, tasks, month or battery at a glance. You choose the layout, what it shows and after how many minutes.
+
+<img alt="Two companions on the desktop: a drop is glad that a task is done, and a cat says that Codex waits, with a button that goes there" src="docs/pictures/companion.webp">
+
+A small friend at the bottom of the screen follows the pointer, types along, and tells you when a task is done or Claude Code or Codex waits. A drop, a cat, a ghost or a robot, in the color of your theme.
+
+Both are off until you turn them on in Settings.
 
 ## 16 themes, each light and dark
 
@@ -46,10 +58,9 @@ Each has a wallpaper to go with it, if you want it.
 | **Top bar** | The app in front, what's playing, network, volume, battery and time. It slides in at the top edge and hides again |
 | **Start** | Your pinned apps, all apps and recent files. It can open with the Windows key |
 | **Launcher** | Open an app, find any file on your PC, a word in a document or a setting, or work out a sum. Preview, rename or drag out what you found, switch to an open window, or type a command such as `lock` |
-| **Control Center** | Wi-Fi, Bluetooth, brightness, the volume of each app, music, and a calendar with your notifications |
+| **Control Center** | Wi-Fi, Bluetooth, brightness, the volume of each app, music, and a calendar with your notifications. You choose the tiles |
+| **Notifications** | A new one comes as a card at the top, in your theme. Reply to a message there, or press the app's own buttons |
 | **Overview** | Every open window at once, as live pictures |
-| **Ambient mode** | While you're away: a clock, your theme's wallpaper, and your music, tasks or battery at a glance |
-| **Companion** | A small friend at the bottom of the screen that watches the pointer, types along and tells you when Claude Code or Codex waits |
 
 Use all of them, or only the ones you like. Everything works from the keyboard, and follows your Windows settings for dark mode, contrast, transparency and animations.
 
@@ -66,7 +77,7 @@ It is native Rust, with no Electron and no web view. It reacts to events instead
 
 | | |
 |---|---|
-| Download | Under 4 MB |
+| Download | About 4 MB |
 | Memory at rest | About 13 MB |
 | Processor at rest | 0% |
 | Launcher, from the shortcut to the screen | 5 to 15 ms |

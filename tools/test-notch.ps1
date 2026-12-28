@@ -104,8 +104,8 @@ try {
   Check 'a file can be dropped on it' (Wait-For { Find (Split-Path $PSCommandPath -Leaf) }) (Notch)
   Shot 'dropped'
   Remove-Item $made; Go @low; [void](Wait-For { -not (Find 'Clear') } 2000)
-  # The timer runs, so it opens on that page.
-  Go $mid 4; [void](Wait-For { Is-Open } 1500); Check 'opens on the page for what it shows' ([bool](Find 'Pause focus timer')) (Notch); Click 'Files'
+  # The files were used last and there are some, so it opens on that page.
+  Go $mid 4; [void](Wait-For { Is-Open } 1500); Check 'opens on the page used last' ([bool](Find 'Clear')) (Notch); Click 'Files'
   Check 'a deleted file goes away' (Wait-For { (Find 'Clear') -and -not (Find "Shell test $PID.png") }) (Notch)
   if ($c = Find 'Clear') { Go $c.X $c.Y; [Desk]::Click($false) }; Check 'Clear empties it' (Wait-For { Find 'Drop files here*' }) (Notch)
   if ($c = Find 'Music') { Go $c.X $c.Y; [Desk]::Click($false) }
@@ -128,7 +128,6 @@ try {
     Check 'and the notch says so' (Wait-For { Find 'Copied' } 1500) (Notch)
     Go @low; [void](Wait-For { -not (Is-Open) } 1500); Start-Sleep -Milliseconds 1700
     $clip::SetText('Shell test one'); Check 'it says so for what is copied elsewhere, too' (Wait-For { Find 'Copied' } 1500) (Notch); Shot 'copied'; Start-Sleep -Milliseconds 1700
-    # It opens on the running timer.
     Go $mid 4; [void](Wait-For { Is-Open } 1500); Click 'Clipboard'; [void](Wait-For { Find 'Shell test one,*' }); Click 'Pin'; Click 'Clear'
     Check 'Clear leaves the pinned one' (Wait-For { (Find 'Shell test one,*') -and -not (Find 'Shell test two,*') }) (Notch)
   }

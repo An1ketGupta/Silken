@@ -31,8 +31,9 @@ It is not aimed at people who want tiling windows, scripting or deep theming. Se
 |---|---|
 | **1.0 (first public release)** | Dock, top bar, launcher, Control Center, window overview and settings |
 | **1.1** | Themes |
-| **1.2** | A cleaner Windows: notifications, clean desktop, changeable shortcuts |
-| **1.3** | File preview |
+| **1.2** | The new notch, a launcher that finds files, Codex |
+| **1.3** | Ambient mode, the companion, answering notifications, a notch that can be moved |
+| **Later** | A cleaner Windows, as far as it isn't built yet, and file preview |
 
 ## Requirements
 
@@ -157,13 +158,13 @@ All of these are "Must" for the release shown.
 | C4 | Music card in the colours of the cover: play, skip, move within the track, shuffle and repeat, as far as the player allows | 1.0 |
 | C5 | Month calendar | 1.0 |
 | C6 | Read, open, dismiss and clear notifications, and copy a sign-in code with one click. Off until the user turns it on | 1.0 |
-| C7 | Answer a notification of any app that takes answers, and press its other buttons, in our own panel | Next |
-| C8 | A new notification comes as a card at the top in the user's theme, or only as the icon on the bar while "Do not disturb" is on | Next |
-| C9 | Ten tiles that the user chooses, four in sight and the rest by scrolling | Next |
+| C7 | Answer a notification of any app that takes answers, and press its other buttons, in our own panel | 1.3 |
+| C8 | A new notification comes as a card at the top in the user's theme, or only as the icon on the bar while "Do not disturb" is on | 1.3 |
+| C9 | Ten tiles that the user chooses, four in sight and the rest by scrolling | 1.3 |
 | O1 | Overview: all open windows as live previews; click to switch, with keyboard support | 1.0 |
 | O2 | Close a window from the overview | 1.0 |
-| P1 | Preview the file selected in File Explorer with a shortcut: images, text, PDF, audio and video | 1.3 |
-| P2 | Use the arrow keys to move to the next file | 1.3 |
+| P1 | Preview the file selected in File Explorer with a shortcut: images, text, PDF, audio and video | Later |
+| P2 | Use the arrow keys to move to the next file | Later |
 
 ### Quality, for every release
 
