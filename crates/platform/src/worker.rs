@@ -1,12 +1,12 @@
 //! Slow work, kept off the UI thread. Answers come back as events.
-use crate::{apps, background, icons::{self, Wanted}, events::{Event, post}, startup::startup, wallpaper};
+use crate::{apps, background, icons::{self, Wanted}, events::{Event, post}, startup::{renew, startup}, wallpaper};
 use shell_core::{apps::App, fullscreen::Rect, pixels::Dress, scene::Picture};
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::mpsc::{Sender, channel};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
 
-pub enum Job { ListWindows, /** Finds the apps with an icon beside the clock. */ ListBackground, Icon(App, u32), /** An icon with something around it. */ Dressed(App, u32, Dress), Launch(App), /** Is a window in this area? */ Covered(Rect), /** Shows our wallpaper or the user's own. Nothing means only finding out whether we could. */ Wallpaper(Option<wallpaper::Ask>), /** Minimises everything, or brings it back. */ Desktop, /** Finds the main colour of the wallpaper. */ WallColour, /** Makes small pictures of themes' wallpapers. */ Scenes(Vec<(Scene, Picture)>), /** Finds what the dock needs to know about an app, and has it pinned there. */ PinToDock(App), Open(String), OpenWith(App, Vec<String>), /** Reads or changes starting with Windows. The flag is for tests. */ Startup(Option<bool>, bool) }
+pub enum Job { ListWindows, /** Finds the apps with an icon beside the clock. */ ListBackground, Icon(App, u32), /** An icon with something around it. */ Dressed(App, u32, Dress), Launch(App), /** Is a window in this area? */ Covered(Rect), /** Shows our wallpaper or the user's own. Nothing means only finding out whether we could. */ Wallpaper(Option<wallpaper::Ask>), /** Minimises everything, or brings it back. */ Desktop, /** Finds the main colour of the wallpaper. */ WallColour, /** Makes small pictures of themes' wallpapers. */ Scenes(Vec<(Scene, Picture)>), /** Finds what the dock needs to know about an app, and has it pinned there. */ PinToDock(App), Open(String), OpenWith(App, Vec<String>), /** Reads or changes starting with Windows. The flag is for tests. */ Startup(Option<bool>, bool), /** Brings what starts us with Windows up to date. */ RenewStartup }
 
 /// Which small picture: the theme, whether it is dark, and the size.
 pub type Scene = (&'static str, bool, (u32, u32));
@@ -41,6 +41,7 @@ impl Worker {
                     Job::Launch(app) => { apps::launch(&app); }
                     Job::PinToDock(app) => post(Event::PinToDock(apps::whole(app))),
                     Job::OpenWith(app, files) => { apps::open_with(&app, &files); }
+                    Job::RenewStartup => renew(),
                     Job::Startup(set, test) => post(Event::Startup(startup(set, test))),
                     Job::Open(target) => { apps::open(&target); }
                 }

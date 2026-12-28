@@ -92,10 +92,10 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 | Shortcuts | `RegisterHotKey` | Fails cleanly if already taken |
 | Files by name | `GetFileInformationByHandleEx` for the first walk, `FSCTL_READ_UNPRIVILEGED_USN_JOURNAL` for what changes | See "Finding files" below |
 | Words in documents | Windows Search through OLE DB | Finds only indexed locations. 0.02-0.4 s per search on the development PC |
-| Start with Windows | The `Run` registry key, and `StartupApproved` to see whether the user turned it off | If they did so in Windows Settings or Task Manager, only they can turn it back on there |
+| Start with Windows | The `Run` registry key, `StartupApproved` to see whether the user turned it off, and a task in the Task Scheduler | See "Starting with Windows" below. If they turned it off in Windows Settings or Task Manager, only they can turn it back on there |
 | Volume | Core Audio | Sends change events |
 | Battery | Power setting notifications | Sends change events |
-| Network status | Network List Manager | Sends change events |
+| Network status | `NetworkInformation` | Sends change events. Says whether the internet can be reached, and the name of the network, which needs no permission for the location |
 | Now playing | `GlobalSystemMediaTransportControlsSessionManager` | Works without a package |
 | Going to what plays | The player's `SourceAppUserModelId`, window titles, and UI Automation for the tabs of a browser | Windows names the app, but neither window nor tab, so the title of the track decides. Only after a click, and on a thread of its own. It reads the names of tabs and never looks inside a page. Finding one takes about 0.05 s in Edge, Chrome and Brave. `AutoSetFocus` has to be off, or choosing a tab may wait 2 s for the keyboard |
 | Wi-Fi and Bluetooth switches | `Windows.Devices.Radios` | Sends change events |
@@ -104,7 +104,7 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 | Dragging files in and out | `RegisterDragDrop`, `SHDoDragDrop` | Files only. A picture dragged from a web page often isn't a file |
 | Copied texts | `AddClipboardFormatListener` | Only while the user wants it. A thread of its own reads them, because the app that copied may be slow to answer. Texts with `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore` or a 0 in `CanIncludeInClipboardHistory` aren't read at all. For pictures and files it only asks whether there are any |
 | Focus timer and stopwatch | `GetTickCount64` | Also counts while the PC sleeps, and changing the clock doesn't matter |
-| Hearing Claude Code | Its [hooks](https://code.claude.com/docs/en/hooks), and a named pipe | See "Claude Code" below |
+| Hearing Claude Code and Codex | Their hooks, for [Claude Code](https://code.claude.com/docs/en/hooks) and for [Codex](https://learn.chatgpt.com/docs/hooks), and a named pipe | See "Coding agents" below |
 | Pictures of files | `IShellItemImageFactory` | On the finder's thread |
 | Keeping the notch out of shared screens | `SetWindowDisplayAffinity` | Also keeps it out of screenshots |
 | Volume of each app | Core Audio sessions | Sends change events. Watched only while the Sound page is open |
@@ -132,16 +132,27 @@ While something is dragged, Windows runs a message loop of its own inside `SHDoD
 - **Left out** is what is in folders such as `node_modules`, `.git`, caches and temporary folders, and in any folder with a `CACHEDIR.TAG`. The folders themselves are found. Files that belong to Windows or to programs come after the user's own.
 - **Links** to other folders aren't followed, and folders that are only in the cloud aren't opened, because that would make their program ask the internet.
 
-### Claude Code
+### Starting with Windows
 
-Claude Code starts our program with `--agent-hook` when it asks for permission, begins or ends a turn, has used a tool, or ends. This second copy shows nothing. It takes what the notch needs, passes it on through a named pipe and leaves; only for a request it waits for the answer and prints it.
+- **The `Run` key** is the switch that the user sees in Windows and can turn off there. Windows goes through it late: on the development PC it began 17 seconds after signing in and reached us after 20. Until then the Windows desktop is there.
+- **A task** starts the same program at signing in. It needs no administrator, runs without more rights, also on battery, and has the user's number in its name because all users share the list. If it can't be made, the key still starts us, only later.
+- **Both start it with `--startup`.** Such a copy first looks at the key, and leaves if the user turned it off. If another copy runs, it leaves without a word.
+- **Each start** brings the key and the task up to date, if the key names this program. So an update of the app gets the task, and a copy that is only being tried out changes nothing.
+- **We may be there before Explorer.** Then there is no taskbar to note the state of, no reserved space and nobody to show a wallpaper. All of that is done when Explorer says `TaskbarCreated`.
+- **At signing out** the taskbar stays on auto-hide if we start with Windows, or it would be on screen until we are there. Its own state stays in `restore.toml`.
 
-- **What is passed on:** the session, the name of its folder, its window, the kind of event, and for a tool its name and what it is asked to do. Prompts, Claude's answers, and the contents of files are dropped before that.
+### Coding agents
+
+Claude Code starts our program with `--agent-hook`, and Codex with `--agent-hook codex`, when it asks for permission, begins or ends a turn, has used a tool, or ends. This second copy shows nothing. It takes what the notch needs, passes it on through a named pipe and leaves; only for a request it waits for the answer and prints it.
+
+- **What is passed on:** the session, the name of its folder, its window, the kind of event, and for a tool its name and what it is asked to do. Prompts, the agent's answers, and the contents of files are dropped before that. The app makes a few words of what a tool did, such as "Ran npm test", and keeps only the last for each session.
 - **The pipe** can only be opened by the same Windows user and not from another PC. The second copy checks that this user made it, so nobody else can answer. There is no network port.
-- **If anything goes wrong,** the second copy prints nothing, and Claude Code asks as always. That takes about 0.3 seconds with the app not running.
-- **Claude Code's settings file** is only changed when the user connects or disconnects, or when our program has moved. Anything in it that isn't ours stays, in its order. If we can't read it as it should be, we leave it alone. Hooks taken out by hand aren't put back.
-- **Hooks that decide nothing** run in the background, so they don't hold Claude Code up.
-- **An answer can take ten minutes,** which is Claude Code's own limit for hooks. Then the request leaves the notch, and only Claude Code's own question is left. A run without a window, as with `claude -p`, is otherwise refused at once and now waits that long, too.
+- **If anything goes wrong,** the second copy prints nothing, and the agent asks as always. That takes about 0.3 seconds with the app not running.
+- **The settings** are in `settings.json` for Claude Code and in `hooks.json` for Codex, which only holds hooks. If ours were the only ones, that file goes away again. Either is only changed when the user connects or disconnects, or when our program has moved. Anything in it that isn't ours stays, in its order. If we can't read it as it should be, we leave it alone. Hooks taken out by hand aren't put back.
+- **Hooks that decide nothing** run in the background, so they don't hold the agent up. Only Codex's `Stop` is waited for, as a run that ends at once would take a hook in the background with it.
+- **An answer can take ten minutes,** which is their own limit for hooks. Then the request leaves the notch, and only the agent's own question is left. A run without a window, as with `claude -p`, is otherwise refused at once and now waits that long, too.
+- **Codex runs a hook in PowerShell,** so the command is `& 'path' --agent-hook codex | Write-Output`. A path in quotes alone would only be a text. Without the last part PowerShell doesn't wait for a program with windows, and the answer is lost.
+- **Codex runs no hook that the user hasn't trusted.** It notes that by the hook's content, so they have to do it again if our program moves.
 
 ### Supported APIs only
 
@@ -248,8 +259,8 @@ Files are written to a temporary copy and then swapped in, so a crash can't corr
 | A running copy | Closed first, or it would write its files again |
 | Taskbar on auto-hide | From `restore.toml`, which is on the disk since before the change, so a crash doesn't matter |
 | Wallpaper | From `wallpaper.toml`, for each monitor. One that the user chose since stays. If they had deleted their picture, our copy of it is the one on the desktop, so that file is kept |
-| Starting with Windows | The `Run` value, and Windows' note on whether it may |
-| Claude Code's settings | Only our hooks are taken out |
+| Starting with Windows | The `Run` value, Windows' note on whether it may, and our task |
+| The settings of Claude Code and Codex | Only our hooks are taken out |
 | `%LOCALAPPDATA%\ShellLayer` | Only files we know are deleted. Anything else stays, with the folder |
 
 Its exit code says what couldn't be put back, and the uninstaller tells the user how to do that by hand. Reserved screen space, shortcuts and the strip over the taskbar's edge end with the program. Wi-Fi networks and paired devices stay, as the user added them to Windows.

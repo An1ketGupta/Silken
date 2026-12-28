@@ -218,5 +218,12 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-28 | Its GitHub token is for this repository only and stays in Windows Credential Manager. The page is only for this PC and needs a key that is new at every start | With the token, someone could answer and close issues in your name | Proposed |
 | 2026-12-28 | An idea's stage and an issue's priority are labels on GitHub. Done and Declined are closed issues | There is no second list to keep, and everyone sees what is planned | Proposed |
 | 2026-12-28 | Settings, About, has "Report a problem" and "Suggest an idea". They open the forms on GitHub with nothing filled in | Few people find the forms through "Source code". Filling in the version would send something that the privacy policy doesn't list | Agreed |
+| 2026-12-28 | A task in the Task Scheduler starts us at signing in, beside the `Run` key | Windows took 20 seconds to reach us through the key alone. The key stays as the switch that the user sees, so turning it off in Windows still works | Proposed |
+| 2026-12-28 | The taskbar stays on auto-hide when signing out, if we start with Windows | It would otherwise be on screen after every start until we are there. Turning us off, exiting and uninstalling still put it back. If our program is deleted by hand, it stays hidden | Proposed |
+| 2026-12-28 | Codex gets the same as Claude Code, with a switch of its own. The user has to trust our hooks in Codex once, and we don't do that for them | You asked for it. Codex asks for this on purpose, and going around it would take that choice away | Agreed |
+| 2026-12-28 | The page for agents shows what each did last, in a few words, such as a command or the name of a file. Only in memory | Sessions in the same folder looked the same | Proposed |
+| 2026-12-28 | The notch says which app flashes, and a click goes to its window. The dock's mark blinks five times and then stays | You asked for it. A mark that blinks without an end would make Windows draw all the time | Agreed |
+| 2026-12-28 | Wide switches in the Control Center, with the names of the network and the device | You asked for the names, and there was no room below the square ones | Agreed |
+| 2026-12-28 | Connected without the internet shows the globe that Windows uses, also while Windows still checks | It is what people know from the taskbar | Agreed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

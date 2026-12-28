@@ -34,7 +34,9 @@ The notch remembers which files you dropped on it, and shows new pictures from y
 
 If you turn on the clipboard page of the notch, Silken reads the texts you copy from then on and keeps the last 50, and those you pin, to show them to you. This is off until you turn it on. It leaves out what an app marks as private, as most password managers do; an app that doesn't mark a password can't be told from others. When you copy a picture or files, it only says that something was copied and doesn't look at what it is. The texts stay in memory until you exit Silken or turn it off. It never stores, logs or sends them.
 
-If you connect Claude Code to the notch, Claude Code tells Silken when it starts, stops, uses a tool or asks for permission. This is off until you turn it on. Silken then adds its hooks to Claude Code's settings file, and takes them out when you turn it off. It keeps the name of the folder Claude Code works in, and what it asks for, such as a command, a web address or the place of a file, to show it to you. It leaves out what you write to Claude Code, what Claude Code writes back and what is in your files. All of this stays in memory until you exit Silken or turn it off. Silken never stores, logs or sends it. The only thing that goes back is your answer, to Claude Code on this PC.
+If you connect Claude Code or Codex to the notch, it tells Silken when it starts, stops, uses a tool or asks for permission. Each is off until you turn it on. Silken then adds its hooks to the settings of that program, and takes them out when you turn it off. It keeps the name of the folder the program works in, what it asks for, and what it did last, such as a command, a web address or the name of a file, to show it to you. It leaves out what you write to the program, what it writes back and what is in your files. All of this stays in memory until you exit Silken or turn it off. Silken never stores, logs or sends it. The only thing that goes back is your answer, to that program on this PC.
+
+When an app wants your attention, the notch shows the app's name for a few seconds. Silken doesn't store that. The Control Center shows the names of the Wi-Fi network and the Bluetooth devices you are connected to, which Silken asks Windows for and doesn't store either.
 
 If you turn on notifications, Silken also reads the notifications in Windows, to list them for you and to find sign-in codes in them. This is off until you turn it on, and Windows asks you too. They stay in memory while Silken runs. It never stores, logs or sends them. A code goes to the clipboard only when you choose Copy, and is kept out of the clipboard history and other devices.
 
@@ -62,7 +64,7 @@ Silken is open source, so others may publish changed versions. This policy cover
 
 ## Your choices
 
-- Uninstalling Silken deletes what it stored on your PC, and takes its hooks out of Claude Code's settings.
+- Uninstalling Silken deletes what it stored on your PC, and takes its hooks out of the settings of Claude Code and Codex.
 - We hold nothing about you, except what you write to us. You can ask us to delete that.
 - We don't sell or rent information about you to anyone.
 - If you think we handle your information wrongly, please tell us. You can also complain to the data protection authority where you live.

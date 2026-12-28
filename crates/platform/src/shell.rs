@@ -128,6 +128,8 @@ pub mod taskbar {
         let mut d = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, ..Default::default() };
         unsafe { SHAppBarMessage(ABM_GETSTATE, &mut d) as u32 & ABS_AUTOHIDE != 0 }
     }
+    /// Whether there is one yet. Right after signing in, we may be there before it.
+    pub fn there() -> bool { unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.is_ok() }
     /// The only place where Windows lets it hide itself.
     pub fn at_bottom() -> bool {
         let mut d = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, ..Default::default() };

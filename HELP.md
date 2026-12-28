@@ -71,11 +71,17 @@ The button with the clipboard keeps the last 50 texts you copied, once you turn 
 
 The button with the clock has a focus timer and a stopwatch. While one of them runs, the closed notch shows the minutes, and it tells you when the time is up.
 
-The button with the robot is for Claude Code. Once you connect it, the notch tells you when Claude Code asks for permission or is done after a while, and you can allow or deny from there. Allow counts only this once, and is missing when a command is too long to show whole; go to Claude Code's window then. If you don't answer, nothing is allowed. A script that uses `claude -p` waits up to ten minutes for your answer instead of being refused at once.
+When an app wants your attention, the notch shows its name for a few seconds. Click it to go to its window. To stop this, turn off “Say when something changes” in Settings, under Notch.
 
-### Taking Claude Code out again
+The button with the robot is for Claude Code and Codex. Once you connect one, the notch tells you when it asks for permission or is done after a while, and you can allow or deny from there. Allow counts only this once, and is missing when a command is too long to show whole; go to the agent's window then. If you don't answer, nothing is allowed. A script that uses `claude -p` waits up to ten minutes for your answer instead of being refused at once.
 
-Turn off “Say when Claude Code waits” in Settings, under Notch. Uninstalling Silken does the same. If our hooks are still in Claude Code’s settings file afterwards, delete the entries with `--agent-hook` from the file `.claude\settings.json` in your user folder.
+### Codex is connected, but the notch stays quiet
+
+Codex only runs hooks that you trust. Type `/hooks` in Codex, look at the new ones, which end with `--agent-hook codex | Write-Output`, and trust them. Sessions that were already open may have to be started again.
+
+### Taking Claude Code or Codex out again
+
+Turn off “Say when Claude Code waits” or “Say when Codex waits” in Settings, under Notch. Uninstalling Silken does the same. If our hooks are still there afterwards, delete the entries with `--agent-hook` from the file `.claude\settings.json` or `.codex\hooks.json` in your user folder.
 
 ### My screenshot doesn't show up
 
@@ -114,7 +120,7 @@ This can happen if Silken was ended from Task Manager. Start it again and choose
 Open Windows Settings, then Apps, then Installed apps. Find Silken, open its menu and choose **Uninstall**. You don't have to exit it first. This
 
 - closes Silken and puts back your taskbar and your wallpaper, also if it crashed before,
-- takes it out of the apps that start with Windows, and out of Claude Code's settings,
+- takes it out of the apps that start with Windows, and out of the settings of Claude Code and Codex,
 - deletes its settings, history, log and everything else it stored.
 
 What you did in Windows with its help stays, such as Wi-Fi networks you joined and devices you paired. If something can't be put back, the uninstaller says what, and how to do it yourself.

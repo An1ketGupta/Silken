@@ -28,7 +28,8 @@ It comes out of the top edge when it has something to say, and goes away again.
 - **Files:** drop them on it, and drag them out where you need them. New screenshots show up by themselves.
 - **Copied texts:** the last 50, with search. Off until you turn it on.
 - **Focus timer and stopwatch**
-- **Claude Code:** allow or deny what it asks for, without changing windows. Off until you connect it.
+- **Claude Code and Codex:** see what they do, and allow or deny what they ask for, without changing windows. Off until you connect them.
+- **Apps that want your attention:** the notch names them, and a click takes you there.
 
 ## 16 themes, each light and dark
 

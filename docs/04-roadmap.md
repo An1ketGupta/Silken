@@ -160,6 +160,8 @@ Stage 5 was tried with a real Claude Code 2.1.354 on 26 December 2026, without t
 
 The sixth run, on 27 December 2026 with the new page, passed all 45 checks. A made-up Claude Code got "allow" and "deny" from real clicks, and a double click didn't allow the next request. The part with copied texts was skipped, because the clipboard held more than text; it passed in the fifth run.
 
+**Added on 28 December 2026** at your request: Codex beside Claude Code, a new page for both, and the notch says which app flashes. Tried with a real Codex 0.179.0 and a made-up model, without the notch on screen: its requests came in, and "deny" went back and stopped the command. It also said when it began, used a tool, was done and ended. `test-control`, `test-bar` and `test-dock` pass on the `fast` build. `test-notch` passed everything about the agents, but 8 of its checks failed because a video was playing, and need another run. **Open:** that run, the notch naming an app that flashes on a real screen, connected without the internet, a connected Bluetooth device, Codex in a terminal window, and starting right after a restart.
+
 **Open for stage 5:** "allow" with a real Claude Code; whether its own question can be answered in the terminal while the notch shows it, which its documentation doesn't say; and finding its window in Windows Terminal and VS Code.
 
 Both came together on 27 December 2026: the page for Claude Code has its button beside the others at the top, and a request brings the hidden notch out. Unit tests, hidden windows and pictures pass.

@@ -17,8 +17,11 @@ pub const PAD: f32 = 12.;
 pub const GAP: f32 = 10.;
 pub const FULL: f32 = 336.;
 const TITLE: f32 = 34.;
-const TILE: f32 = 62.;
-const LABEL: f32 = 28.;
+const TILE: f32 = 54.;
+const WIFI: &str = "\u{E701}";
+/// Connected, but the internet can't be reached. The bar shows the same.
+const GLOBE: &str = "\u{F384}";
+const BLUETOOTH: &str = "\u{E702}";
 const SLIDER: f32 = 44.;
 pub const ROW: f32 = 50.;
 const HEADING: f32 = 28.;
@@ -86,9 +89,8 @@ pub enum Look {
     Heading(String),
     Strong(String),
     Text(String),
-    /// A square switch. Its name is below it.
-    Tile(&'static str, bool),
-    Under { text: &'static str, more: bool },
+    /// A switch with its sign in a circle, its name, and what it is connected to.
+    Tile { icon: &'static str, name: String, detail: String, on: bool },
     Icon(&'static str),
     /// The picture of what is playing.
     Cover(Option<Arc<Cover>>),
@@ -278,33 +280,54 @@ impl Facts<'_> {
         }
         p.y += TITLE + GAP;
 
-        // Square switches beside each other, with their names below. A name with an arrow opens more.
+        // Two beside each other. What is connected is in sight, and an arrow opens the list.
         let mut tiles: Vec<Tile> = vec![];
-        let tile = |part, icon, on, label: String| Item::new(part, [0.; 4], Look::Tile(icon, on), label);
-        let switch = |part, icon, name: &str, r: Radio, on: &str| tile(part, icon, r.on, format!("{name}, {}", radio(r, on))).state(State::On(r.on)).disabled(r.locked);
+        let tile = |part, icon, on, name: &str, detail: &str, label: String| Item::new(part, [0.; 4], Look::Tile { icon, name: name.into(), detail: detail.into(), on }, label);
+        // While it is off or changes, only that counts.
+        let switch = |part, kind: &str, plain, r: Radio, (icon, name, detail): (&'static str, &str, &str), all: &str| {
+            let other = radio(r, "");
+            let t = if other.is_empty() { tile(part, icon, true, name, detail, format!("{kind}, {all}")) } else { tile(part, plain, r.on, kind, &other, format!("{kind}, {other}")) };
+            t.state(State::On(r.on)).disabled(r.locked)
+        };
+        let to = s.wifi_name.as_deref();
         match s.wifi {
             Some(r) => {
-                let on = match s.network { Network::Wifi { .. } => "Connected", Network::Wired => "On", Network::Offline => "Not connected" };
-                tiles.push((switch(Part::Wifi, "\u{E701}", "Wi-Fi", r, on), "Wi-Fi", Some((Part::Networks, "Wi-Fi networks"))));
+                let joined = to.map_or("Connected".to_string(), |n| format!("Connected to {n}"));
+                let (now, all) = match s.network {
+                    Network::Wifi { internet: true, .. } => ((WIFI, "Wi-Fi", to.unwrap_or("Connected")), joined),
+                    Network::Wifi { .. } => ((GLOBE, to.unwrap_or("Wi-Fi"), "No internet"), format!("{joined}, no internet")),
+                    Network::Wired { .. } => ((WIFI, "Wi-Fi", "On"), "On".into()),
+                    Network::Offline => ((WIFI, "Wi-Fi", "Not connected"), "Not connected".into()),
+                };
+                tiles.push((switch(Part::Wifi, "Wi-Fi", WIFI, r, now, &all), Some((Part::Networks, "Wi-Fi networks"))));
             }
             None => {
-                let detail = if s.network == Network::Offline { "Not connected" } else { "Connected" };
-                tiles.push((tile(Part::Network, "\u{E839}", s.network != Network::Offline, format!("Network, {detail}. Opens Windows settings")), "Network", None));
+                let (icon, detail) = match s.network { Network::Offline => ("\u{E839}", "Not connected"), n if n.internet() => ("\u{E839}", "Connected"), _ => (GLOBE, "No internet") };
+                tiles.push((tile(Part::Network, icon, s.network != Network::Offline, "Network", detail, format!("Network, {detail}. Opens Windows settings")), None));
             }
         }
-        if let Some(r) = s.bluetooth { tiles.push((switch(Part::Bluetooth, "\u{E702}", "Bluetooth", r, "On"), "Bluetooth", Some((Part::Devices, "Bluetooth devices")))) }
-        tiles.push((tile(Part::Dark, "\u{E708}", self.dark, "Dark look".into()).state(State::On(self.dark)).help("For these panels, the dock and the bar. Windows keeps its own"), "Dark look", None));
-        tiles.push((tile(Part::Desktop, "\u{E8FC}", false, "Show desktop".into()).help("Minimises everything. Choose it again to bring it back"), "Desktop", None));
-        let wide = (FULL - GAP * (tiles.len() - 1) as f32) / tiles.len() as f32;
-        for (i, (mut t, name, more)) in tiles.into_iter().enumerate() {
-            let x = PAD + i as f32 * (wide + GAP);
-            t.area = [x, p.y, wide, TILE];
-            p.v.push(t);
-            let under = Look::Under { text: name, more: more.is_some() };
-            let (part, label) = more.unwrap_or((Part::None, ""));
-            p.v.push(Item::new(part, [x, p.y + TILE + 2., wide, LABEL], under, label));
+        if let Some(r) = s.bluetooth {
+            // Headphones first, as they are what one looks for.
+            let mut with: Vec<&platform::paired::Device> = s.devices.iter().filter(|d| d.connected).collect();
+            with.sort_by_key(|d| d.kind != Sort::Audio);
+            // There is only room for one. Their batteries are below, and the list is a click away.
+            let detail = with.first().map_or("On", |d| &d.name);
+            let all = if with.is_empty() { "On".into() } else { format!("On, connected to {}", with.iter().map(|d| &d.name[..]).collect::<Vec<_>>().join(", ")) };
+            tiles.push((switch(Part::Bluetooth, "Bluetooth", BLUETOOTH, r, (BLUETOOTH, "Bluetooth", detail), &all), Some((Part::Devices, "Bluetooth devices"))));
         }
-        p.y += TILE + 2. + LABEL + GAP - 2.;
+        tiles.push((tile(Part::Dark, "\u{E708}", self.dark, "Dark look", if self.dark { "On" } else { "Off" }, "Dark look".into()).state(State::On(self.dark)).help("For these panels, the dock and the bar. Windows keeps its own"), None));
+        tiles.push((tile(Part::Desktop, "\u{E8FC}", false, "Desktop", "Show or hide", "Show desktop".into()).help("Minimises everything. Choose it again to bring it back"), None));
+        let half = (FULL - GAP) / 2.;
+        // An odd one at the start gets the whole width.
+        let odd = tiles.len() % 2;
+        for (i, (mut t, more)) in tiles.into_iter().enumerate() {
+            let (x, wide) = if odd == 1 && i == 0 { (PAD, FULL) } else { (PAD + ((i + odd) % 2) as f32 * (half + GAP), half) };
+            p.v.push(Item::plain([x, p.y, wide, TILE], Look::Card));
+            t.area = [x, p.y, wide - if more.is_some() { MORE + 1. } else { 0. }, TILE];
+            p.v.push(t);
+            if let Some((part, label)) = more { p.v.push(Item::new(part, [x + wide - MORE - 1., p.y + 4., MORE, TILE - 8.], Look::Icon("\u{E76C}"), label)) }
+            if x + wide > PAD + FULL - 1. { p.y += TILE + GAP }
+        }
 
         // Brightness and volume share a card.
         let (from, mut lines) = (p.v.len(), 0.);
@@ -495,7 +518,7 @@ pub fn fresh_code(n: &Notes, now: i64) -> Option<&str> {
 
 fn shown(v: u8, muted: bool) -> String { if muted { format!("{v}%, muted") } else { format!("{v}%") } }
 /// A switch, its name, and what the name opens.
-type Tile = (Item, &'static str, Option<(Part, &'static str)>);
+type Tile = (Item, Option<(Part, &'static str)>);
 type Control = (Part, (&'static str, &'static str), bool);
 fn controls(m: &platform::status::Media) -> [Control; 3] {
     let play = if m.playing { ("\u{F8AE}", "Pause") } else { ("\u{F5B0}", "Play") };
@@ -519,7 +542,7 @@ pub(crate) mod tests {
         let app = |n: &str, percent| Playing { app: App::new(n, None, None), percent, muted: false };
         let device = |name: &str, kind, connected, battery| Device { name: name.into(), kind, connected, battery };
         Status {
-            network: Network::Wifi { bars: 3 }, wifi: Some(ON), bluetooth: Some(ON), brightness: Some(67), volume: Some(Volume { percent: 38, muted: false }),
+            network: Network::Wifi { bars: 3, internet: true }, wifi_name: Some("Harbour 5".into()), wifi: Some(ON), bluetooth: Some(ON), brightness: Some(67), volume: Some(Volume { percent: 38, muted: false }),
             battery: Some(Battery { percent: 79, plugged_in: false }),
             media: Some(Media { title: "Low Water".into(), artist: "The Tidelines".into(), playing: true, next: true, time: Some(Time { at: 76_000, length: 213_000, seen: NOW, rate: 1000 }), seek: true, shuffle: Some(false), repeat: Some(Repeat::All), ..Default::default() }),
             playing: vec![app("Tidelines", 80), app("Chat", 42)],
@@ -555,7 +578,8 @@ pub(crate) mod tests {
 
     #[test]
     fn everything_fits_and_nothing_overlaps() {
-        let states = [Status::default(), Status { bluetooth: None, ..laptop() }, laptop(), Status { devices: vec![laptop().devices[2].clone(); 20], playing: vec![laptop().playing[0].clone(); 20], outputs: vec![laptop().outputs[1].clone(); 9], ..laptop() }];
+        let long = "A Name Longer Than Anyone Would Give to Anything";
+        let states = [Status::default(), Status { bluetooth: None, ..laptop() }, Status { wifi: None, network: Network::Wired { internet: false }, ..laptop() }, Status { wifi_name: Some(long.into()), network: Network::Wifi { bars: 1, internet: false }, ..laptop() }, laptop(), Status { devices: vec![laptop().devices[2].clone(); 20], playing: vec![laptop().playing[0].clone(); 20], outputs: vec![laptop().outputs[1].clone(); 9], ..laptop() }];
         for (s, n) in states.iter().flat_map(|s| [Notes::Off, Notes::Denied, notes(0), notes(40)].map(|n| (s, n))) {
             for view in VIEWS {
                 let (items, wide, height) = show(view, s, &n, None, |f| f.layout());
@@ -592,7 +616,7 @@ pub(crate) mod tests {
     fn switches_tell_the_truth_while_changing() {
         let of = |s: &Status, p| { let v = items(View::Panel, s, &Notes::Off); let i = find(&v, p).unwrap(); (i.label.clone(), i.state.clone(), i.active()) };
         let mut s = laptop();
-        assert_eq!(of(&s, Part::Wifi), ("Wi-Fi, Connected".into(), State::On(true), true));
+        assert_eq!(of(&s, Part::Wifi), ("Wi-Fi, Connected to Harbour 5".into(), State::On(true), true));
         s.wifi = Some(Radio { changing: true, ..ON });
         assert_eq!(of(&s, Part::Wifi).0, "Wi-Fi, Turning off");
         assert_eq!(of(&s, Part::Wifi).1, State::On(true));
@@ -600,6 +624,23 @@ pub(crate) mod tests {
         assert_eq!(of(&s, Part::Wifi).0, "Wi-Fi, Not connected");
         s.bluetooth = Some(Radio { locked: true, ..Radio::default() });
         assert!(!of(&s, Part::Bluetooth).2);
+    }
+    #[test]
+    fn names_what_is_connected() {
+        let of = |s: &Status, p| { let v = items(View::Panel, s, &Notes::Off); let i = find(&v, p).unwrap(); let Look::Tile { icon, name, detail, on } = i.look.clone() else { panic!() }; (icon, name, detail, on, i.label.clone()) };
+        let is = |icon, name: &str, detail: &str, on, label: &str| (icon, name.to_string(), detail.to_string(), on, label.to_string());
+        let mut s = laptop();
+        assert_eq!(of(&s, Part::Wifi), is(WIFI, "Wi-Fi", "Harbour 5", true, "Wi-Fi, Connected to Harbour 5"));
+        assert_eq!(of(&s, Part::Bluetooth), is(BLUETOOTH, "Bluetooth", "Headphones", true, "Bluetooth, On, connected to Headphones, Mouse"));
+        s.network = Network::Wifi { bars: 3, internet: false };
+        assert_eq!(of(&s, Part::Wifi), is(GLOBE, "Harbour 5", "No internet", true, "Wi-Fi, Connected to Harbour 5, no internet"));
+        s.devices.clear();
+        assert_eq!(of(&s, Part::Bluetooth).2, "On");
+        (s.wifi, s.bluetooth) = (Some(Radio::default()), Some(Radio { changing: true, ..ON }));
+        assert_eq!(of(&s, Part::Wifi), is(WIFI, "Wi-Fi", "Off", false, "Wi-Fi, Off"));
+        assert_eq!(of(&s, Part::Bluetooth).2, "Turning off");
+        (s.wifi, s.network) = (None, Network::Wired { internet: false });
+        assert_eq!(of(&s, Part::Network), is(GLOBE, "Network", "No internet", true, "Network, No internet. Opens Windows settings"));
     }
     #[test]
     fn a_dragged_slider_shows_the_chosen_value() {

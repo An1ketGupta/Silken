@@ -48,6 +48,8 @@ impl Content {
 }
 
 const BATTERY: [&str; 11] = ["\u{E850}", "\u{E851}", "\u{E852}", "\u{E853}", "\u{E854}", "\u{E855}", "\u{E856}", "\u{E857}", "\u{E858}", "\u{E859}", "\u{E83F}"];
+/// A globe with a line through it.
+const GLOBE: &str = "\u{F384}";
 const CHARGING: [&str; 11] = ["\u{E85A}", "\u{E85B}", "\u{E85C}", "\u{E85D}", "\u{E85E}", "\u{E85F}", "\u{E860}", "\u{E861}", "\u{E862}", "\u{E83E}", "\u{EA93}"];
 
 pub fn groups(app: &str, s: &Status, clock: &str, playing: bool, notes: &Notes) -> Vec<(Side, Vec<Content>)> {
@@ -69,9 +71,12 @@ pub fn groups(app: &str, s: &Status, clock: &str, playing: bool, notes: &Notes) 
         waiting.push(Content { faces: from.into_iter().map(|n| n.icon.clone()).collect(), ..Content::new(Part::Notes, "", &count, label) });
     }
     let (icon, label) = match s.network {
-        Network::Offline => ("\u{F384}", "Not connected".into()),
-        Network::Wired => ("\u{E839}", "Wired network connected".into()),
-        Network::Wifi { bars } => (["\u{E872}", "\u{E872}", "\u{E873}", "\u{E874}", "\u{E701}"][bars.min(4) as usize], format!("Wi-Fi connected, {} of 4 bars", bars.min(4))),
+        Network::Offline => (GLOBE, "Not connected".into()),
+        // The same globe as in Windows. What is connected is still said in words.
+        Network::Wired { internet: false } => (GLOBE, "Wired network connected, no internet".into()),
+        Network::Wifi { internet: false, .. } => (GLOBE, "Wi-Fi connected, no internet".into()),
+        Network::Wired { .. } => ("\u{E839}", "Wired network connected".into()),
+        Network::Wifi { bars, .. } => (["\u{E872}", "\u{E872}", "\u{E873}", "\u{E874}", "\u{E701}"][bars.min(4) as usize], format!("Wi-Fi connected, {} of 4 bars", bars.min(4))),
     };
     let mut status = vec![Content::new(Part::Network, icon, "", label)];
     if let Some(v) = s.volume {
@@ -109,8 +114,16 @@ mod tests {
         assert_eq!(labels(&Status::default(), true), ["Main menu", "Notes", "Not connected", "Thu 24 Dec   9:41"]);
     }
     #[test]
+    fn says_when_there_is_no_internet() {
+        for (network, label) in [(Network::Wifi { bars: 4, internet: false }, "Wi-Fi connected, no internet"), (Network::Wired { internet: false }, "Wired network connected, no internet"), (Network::Offline, "Not connected")] {
+            let all = groups("", &Status { network, ..Default::default() }, "", true, &Notes::Off);
+            let c = all.iter().flat_map(|g| &g.1).find(|c| c.part == Part::Network).unwrap();
+            assert_eq!((c.icon, c.label.as_str()), (GLOBE, label));
+        }
+    }
+    #[test]
     fn full_status_is_described_in_words() {
-        let s = Status { network: Network::Wifi { bars: 3 }, battery: Some(Battery { percent: 100, plugged_in: true }), volume: Some(Volume { percent: 45, muted: true }), media: Some(Media { title: "Low Water".into(), artist: "Harbour Lights".into(), playing: true, next: true, ..Default::default() }), ..Default::default() };
+        let s = Status { network: Network::Wifi { bars: 3, internet: true }, battery: Some(Battery { percent: 100, plugged_in: true }), volume: Some(Volume { percent: 45, muted: true }), media: Some(Media { title: "Low Water".into(), artist: "Harbour Lights".into(), playing: true, next: true, ..Default::default() }), ..Default::default() };
         assert_eq!(labels(&s, true)[2..7], ["Low Water, Harbour Lights", "Pause Low Water, Harbour Lights", "Wi-Fi connected, 3 of 4 bars", "Volume muted", "Battery 100%, plugged in"]);
         assert!(!labels(&s, false).iter().any(|l| l.contains("Low Water")));
     }
@@ -127,7 +140,7 @@ mod tests {
     #[test]
     fn every_level_has_an_icon() {
         for p in 0..=100 { for plugged_in in [false, true] {
-            groups("", &Status { battery: Some(Battery { percent: p, plugged_in }), volume: Some(Volume { percent: p, muted: false }), network: Network::Wifi { bars: p }, ..Default::default() }, "", true, &Notes::Off);
+            groups("", &Status { battery: Some(Battery { percent: p, plugged_in }), volume: Some(Volume { percent: p, muted: false }), network: Network::Wifi { bars: p, internet: true }, ..Default::default() }, "", true, &Notes::Off);
         } }
     }
 }

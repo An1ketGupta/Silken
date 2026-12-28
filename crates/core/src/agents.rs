@@ -1,5 +1,5 @@
-//! What Claude Code tells the notch through its hooks, and how the hooks get into its settings.
-//! The hooks: https://code.claude.com/docs/en/hooks
+//! What Claude Code and Codex tell the notch through their hooks, and how the hooks get into their settings.
+//! The hooks: https://code.claude.com/docs/en/hooks and https://learn.chatgpt.com/docs/hooks
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -16,7 +16,20 @@ const WAIT: u32 = 600;
 /// Longer texts are cut before anything else is done with them.
 const MOST: usize = 4000;
 
-/// Something Claude Code wants to do.
+/// Who works for the user, usually in a terminal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Agent { #[default] Claude, Codex }
+impl Agent {
+    pub const ALL: [Self; 2] = [Self::Claude, Self::Codex];
+    pub fn name(self) -> &'static str { match self { Self::Claude => "Claude Code", Self::Codex => "Codex" } }
+    /// Where there is little room.
+    pub fn short(self) -> &'static str { match self { Self::Claude => "Claude", Self::Codex => "Codex" } }
+    /// What follows [`FLAG`] on the command line. Claude Code's came first and has nothing there.
+    pub fn from_word(word: Option<&str>) -> Self { if word == Some(CODEX) { Self::Codex } else { Self::Claude } }
+}
+const CODEX: &str = "codex";
+
+/// Something an agent wants to do.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ask {
     /// What it is about, such as "Run a command?".
@@ -27,6 +40,9 @@ pub struct Ask {
     pub yes_or_no: bool,
     /// `text` is complete and shows as what it is. Only then may it be allowed here.
     pub whole: bool,
+    /// The same in a few words, once it is done, such as "Ran npm test".
+    #[serde(default)]
+    pub did: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,7 +50,7 @@ pub enum What { /** It waits for an answer. */ Ask(Ask), /** It did this, so it 
 
 /// All that our program passes on. Prompts, answers and the contents of files are left out of it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Said { pub session: String, /** The name of its folder. */ pub project: String, /** The window it runs in, if known. */ pub window: isize, pub what: What }
+pub struct Said { #[serde(default)] pub agent: Agent, pub session: String, /** The name of its folder. */ pub project: String, /** The window it runs in, if known. */ pub window: isize, pub what: What }
 impl Said {
     pub fn pack(&self) -> Vec<u8> { serde_json::to_vec(self).unwrap_or_default() }
     pub fn unpack(b: &[u8]) -> Option<Self> { serde_json::from_slice(b).ok() }
@@ -45,14 +61,14 @@ impl std::fmt::Debug for Said {
 }
 
 /// Reads what a hook got. None if it is of no use here.
-pub fn read(text: &str) -> Option<Said> {
+pub fn read(agent: Agent, text: &str) -> Option<Said> {
     let v: Value = serde_json::from_str(text).ok()?;
     let of = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default();
     let what = match of("hook_event_name") {
         "PermissionRequest" => What::Ask(ask(of("tool_name"), v.get("tool_input").unwrap_or(&Value::Null))),
         "PostToolUse" | "PostToolUseFailure" => What::Did(ask(of("tool_name"), v.get("tool_input").unwrap_or(&Value::Null))),
         "UserPromptSubmit" => What::Began,
-        "Stop" | "StopFailure" => What::Done,
+        "Stop" | "StopFailure" | "Interrupt" => What::Done,
         "Notification" => What::Needs,
         "SessionEnd" => What::Ended,
         _ => return None,
@@ -60,7 +76,7 @@ pub fn read(text: &str) -> Option<Said> {
     let session = of("session_id");
     if session.is_empty() { return None }
     let folder = of("cwd").trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or_default();
-    Some(Said { session: session.into(), project: if folder.is_empty() { "Claude Code".into() } else { visible(folder).0 }, window: 0, what })
+    Some(Said { agent, session: session.into(), project: if folder.is_empty() { agent.name().into() } else { visible(folder).0 }, window: 0, what })
 }
 
 /// Characters that nobody sees or that change the order of others could hide what a command does. They show as a sign.
@@ -75,52 +91,96 @@ fn visible(s: &str) -> (String, bool) {
     (s.chars().map(|c| if odd(c) { '\u{FFFD}' } else { c }).collect(), clean)
 }
 
+/// The files that a patch of Codex changes, one on each line. Empty if it isn't what we know.
+fn patched(patch: &str) -> Vec<String> {
+    let kinds = [("*** Update File: ", "Change"), ("*** Add File: ", "Add"), ("*** Delete File: ", "Delete"), ("*** Move to: ", "Move it to")];
+    let known = ["*** Begin Patch", "*** End Patch", "*** End of File"];
+    let mut all = vec![];
+    for l in patch.lines().map(str::trim_end).filter(|l| l.starts_with("***")) {
+        match kinds.iter().find_map(|(k, does)| Some(format!("{does} {}", l.strip_prefix(k)?))) { Some(f) => all.push(f), None if known.contains(&l) => {} None => return vec![] }
+    }
+    all
+}
+/// The last part of a path.
+fn file(path: &str) -> &str { path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or_default() }
+/// What a tool did, in a few words on one line.
+fn deed(tool: &str, of: &dyn Fn(&str) -> String) -> String {
+    let s = match tool {
+        "Bash" | "PowerShell" => format!("Ran {}", of("command").trim().lines().next().unwrap_or_default()),
+        "Write" => format!("Wrote {}", file(&of("file_path"))),
+        "Edit" => format!("Changed {}", file(&of("file_path"))),
+        "Read" => format!("Read {}", file(&of("file_path"))),
+        "apply_patch" => match &patched(&of("command"))[..] { [] => "Changed files".into(), [one] => format!("Changed {}", file(one.split_once(' ').map_or("", |p| p.1))), more => format!("Changed {} files", more.len()) },
+        "WebFetch" => format!("Opened {}", of("url").split("://").last().unwrap_or_default().split('/').next().unwrap_or_default()),
+        "AskUserQuestion" => "Asked you something".into(),
+        "ExitPlanMode" => "Made a plan".into(),
+        _ => format!("Used {}", tool.rsplit("__").next().unwrap_or(tool)),
+    };
+    let short: String = visible(&s).0.replace('\n', " ").chars().take(80).collect();
+    short.trim_end().into()
+}
+
 fn ask(tool: &str, input: &Value) -> Ask {
     let none = Map::new();
     let all = input.as_object().unwrap_or(&none);
     let of = |k: &str| all.get(k).and_then(Value::as_str).unwrap_or_default();
     let lines = |k: &str| of(k).lines().count();
     let count = |n: usize| format!("{n} line{}", if n == 1 { "" } else { "s" });
+    let did = deed(tool, &|k| of(k).to_string());
     // The main thing, and the fields that say no more or are told in words. Any other field shows with its name.
     let (title, main, told): (String, String, &[&str]) = match tool {
         "Bash" | "PowerShell" => ("Run a command?".into(), of("command").into(), &["command", "description", "timeout", "run_in_background"]),
         "Write" => ("Write a file?".into(), format!("{}\n{} of text, which isn't shown here.", of("file_path"), count(lines("content"))), &["file_path", "content"]),
         "Edit" => ("Change a file?".into(), format!("{}\n{} replaced by {}{}. The text isn't shown here.", of("file_path"), count(lines("old_string")), count(lines("new_string")), if all.get("replace_all") == Some(&Value::Bool(true)) { ", everywhere in the file" } else { "" }), &["file_path", "old_string", "new_string", "replace_all"]),
+        "apply_patch" => {
+            let files = patched(of("command"));
+            (if files.len() == 1 { "Change a file?" } else { "Change files?" }.into(), if files.is_empty() { String::new() } else { format!("{}\nThe text isn't shown here.", files.join("\n")) }, &["command", "description"])
+        }
         "Read" => ("Read a file?".into(), of("file_path").into(), &["file_path", "offset", "limit"]),
         "WebFetch" => ("Open a web page?".into(), of("url").into(), &["url", "prompt", "offset"]),
         "AskUserQuestion" => {
             let q = all.get("questions").and_then(|q| q.get(0)).and_then(|q| q.get("question")).and_then(Value::as_str).unwrap_or_default();
-            return Ask { title: "It has a question".into(), text: visible(&cut(q)).0, yes_or_no: false, whole: true };
+            return Ask { title: "It has a question".into(), text: visible(&cut(q)).0, yes_or_no: false, whole: true, did };
         }
-        "ExitPlanMode" => return Ask { title: "Its plan is ready".into(), text: "Read it in Claude Code and decide there.".into(), yes_or_no: false, whole: true },
+        "ExitPlanMode" => return Ask { title: "Its plan is ready".into(), text: "Read it in Claude Code and decide there.".into(), yes_or_no: false, whole: true, did },
         _ => (match tool.strip_prefix("mcp__").and_then(|t| t.split_once("__")) { Some((server, t)) => format!("Use {t} from {server}?"), None => format!("Use {tool}?") }, String::new(), &[]),
     };
     let more = all.iter().filter(|(k, _)| !told.contains(&k.as_str())).map(|(k, v)| format!("{k}: {}", v.as_str().map_or_else(|| v.to_string(), str::to_string)));
     let text = std::iter::once(main).filter(|m| !m.is_empty()).chain(more).collect::<Vec<_>>().join("\n");
     let ((title, a), (shown, b)) = (visible(&title), visible(&cut(&text)));
     let title_fits = title.chars().count() <= 60;
-    Ask { title: if title_fits { title } else { "Use a tool?".into() }, yes_or_no: true, whole: a && b && title_fits && !shown.trim().is_empty() && shown.len() >= text.trim_end().len().min(MOST) && text.len() <= MOST, text: shown.trim_end().into() }
+    Ask { title: if title_fits { title } else { "Use a tool?".into() }, yes_or_no: true, whole: a && b && title_fits && !shown.trim().is_empty() && shown.len() >= text.trim_end().len().min(MOST) && text.len() <= MOST, text: shown.trim_end().into(), did }
 }
 fn cut(s: &str) -> String { if s.len() <= MOST { s.into() } else { s.char_indices().take_while(|(i, _)| *i < MOST).map(|(_, c)| c).chain(['…']).collect() } }
 
-/// What Claude Code expects from a hook that decides.
+/// What both expect from a hook that decides.
 pub fn answer(allow: bool) -> String {
     let decision = if allow { json!({ "behavior": "allow" }) } else { json!({ "behavior": "deny", "message": "The user denied this. Don't try to do the same in another way. Ask what to do instead." }) };
     json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } }).to_string()
 }
 
-/// Whether Claude Code tells us anything.
+/// Whether an agent tells us anything.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Link { /** The user doesn't want it, or not yet. */ #[default] Off, On, /** Claude Code was never used on this PC. */ Missing, /** Its settings can't be read or changed. */ Failed }
+pub enum Link { /** The user doesn't want it, or not yet. */ #[default] Off, On, /** It was never used on this PC. */ Missing, /** Its settings can't be read or changed. */ Failed }
+
+/// How things stand with each of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Links { pub claude: Link, pub codex: Link }
+impl Links {
+    pub fn of(&self, a: Agent) -> Link { match a { Agent::Claude => self.claude, Agent::Codex => self.codex } }
+    pub fn set(&mut self, a: Agent, l: Link) { match a { Agent::Claude => self.claude = l, Agent::Codex => self.codex = l } }
+    pub fn on(&self, a: Agent) -> bool { self.of(a) == Link::On }
+    pub fn any(&self) -> bool { Agent::ALL.iter().any(|a| self.on(*a)) }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State { Works, Done, Needs }
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Session { id: String, pub project: String, pub window: isize, pub state: State, /** Since when, in milliseconds since 1970. */ pub since: i64 }
+pub struct Session { id: String, pub agent: Agent, pub project: String, /** What it did last in this turn, in a few words. */ pub doing: String, pub window: isize, pub state: State, /** Since when, in milliseconds since 1970. */ pub since: i64 }
 
 /// A request that waits, and who sent it.
 #[derive(Clone, PartialEq, Eq)]
-pub struct Waiting { pub id: u64, session: String, pub project: String, pub window: isize, pub ask: Ask }
+pub struct Waiting { pub id: u64, session: String, pub agent: Agent, pub project: String, pub window: isize, pub ask: Ask }
 
 /// All sessions that said something, and what they wait for.
 #[derive(Default)]
@@ -139,7 +199,10 @@ impl Agents {
         if let What::Did(did) = &s.what {
             // Answered in its own window. This comes often, so it changes nothing else.
             if let Some(i) = self.waiting.iter().position(|w| w.session == s.session && w.ask == *did) { self.waiting.remove(i); }
-            if let Some(x) = at.map(|i| &mut self.sessions[i]).filter(|x| x.state == State::Needs) { x.state = State::Works }
+            if let Some(x) = at.map(|i| &mut self.sessions[i]) {
+                x.doing.clone_from(&did.did);
+                if x.state == State::Needs { x.state = State::Works }
+            }
             return None;
         }
         let was = at.map(|i| self.sessions.remove(i));
@@ -148,7 +211,7 @@ impl Agents {
             What::Did(_) => return None,
             What::Ended => { self.waiting.retain(|w| w.session != s.session); return None }
             What::Ask(ask) => {
-                self.waiting.push(Waiting { id, session: s.session.clone(), project: s.project.clone(), window, ask });
+                self.waiting.push(Waiting { id, session: s.session.clone(), agent: s.agent, project: s.project.clone(), window, ask });
                 // It goes on with the same turn afterwards.
                 was.as_ref().map_or(State::Works, |w| w.state)
             }
@@ -159,9 +222,10 @@ impl Agents {
         // It has gone on, so nothing it asked before still waits.
         if matches!(state, State::Done) || state == State::Works && was.as_ref().is_some_and(|w| w.state == State::Done) { self.waiting.retain(|w| w.session != s.session || w.id == id) }
         let long = state == State::Done && was.as_ref().is_some_and(|w| w.state != State::Done && now - w.since >= LONG);
+        let doing = was.as_ref().filter(|w| state != State::Done && w.state != State::Done).map_or(String::new(), |w| w.doing.clone());
         // How long a turn takes is counted from its beginning.
         let since = was.filter(|w| state != State::Done && w.state != State::Done && state != State::Works || w.state == state).map_or(now, |w| w.since);
-        self.sessions.insert(0, Session { id: s.session, project: s.project.clone(), window, state, since });
+        self.sessions.insert(0, Session { id: s.session, agent: s.agent, project: s.project.clone(), doing, window, state, since });
         self.sessions.truncate(SESSIONS);
         long.then_some(s.project)
     }
@@ -173,6 +237,8 @@ impl Agents {
         if let Some(x) = self.sessions.iter_mut().find(|x| x.id == w.session) { x.state = State::Needs }
         true
     }
+    /// Forgets those of agents that aren't heard any more.
+    pub fn only(&mut self, heard: impl Fn(Agent) -> bool) { self.sessions.retain(|s| heard(s.agent)); self.waiting.retain(|w| heard(w.agent)) }
     /// Forgets sessions whose window is gone, as they may not have said that they ended.
     pub fn tidy(&mut self, there: impl Fn(isize) -> bool) { let w = &self.waiting; self.sessions.retain(|s| s.window == 0 || there(s.window) || w.iter().any(|w| w.session == s.id)) }
     /// The user answered it here, so the session goes on.
@@ -183,17 +249,35 @@ impl Agents {
     }
 }
 
-/// The events that our program is told about. Those that decide nothing don't hold Claude Code up.
-const EVENTS: [(&str, Option<&str>, bool); 8] = [
+/// The events that our program is told about, and whether the agent waits for it. Those that decide nothing don't hold it up.
+type Heard = &'static [(&'static str, Option<&'static str>, bool)];
+const CLAUDES: Heard = &[
     ("PermissionRequest", None, true), ("Notification", Some("permission_prompt|elicitation_dialog|elicitation_url_dialog"), false),
     ("PostToolUse", None, false), ("PostToolUseFailure", None, false), ("UserPromptSubmit", None, false), ("Stop", None, false), ("StopFailure", None, false), ("SessionEnd", None, true),
 ];
-fn ours(hook: &Value) -> bool { hook.get("args").and_then(|a| a.get(0)).and_then(Value::as_str) == Some(FLAG) }
+/// A run that ends at once, as with "codex exec", would take a hook at its end with it, so Codex waits for that one.
+const CODEXS: Heard = &[("PermissionRequest", None, true), ("PostToolUse", None, false), ("UserPromptSubmit", None, false), ("Stop", None, true), ("Interrupt", None, true), ("SessionEnd", None, true)];
+fn events(a: Agent) -> Heard { match a { Agent::Claude => CLAUDES, Agent::Codex => CODEXS } }
+
+/// What starts our program. Codex gives it to PowerShell as one line, where a path in quotes alone would only be a text.
+/// PowerShell waits for a program with windows, and passes on what it answers, only if its output goes somewhere.
+fn command(a: Agent, exe: &str) -> String { match a { Agent::Claude => exe.into(), Agent::Codex => format!("& '{}' {FLAG} {CODEX} | Write-Output", exe.replace('\'', "''")) } }
+fn hook(a: Agent, exe: &str, event: &str, waits: bool) -> Value {
+    let mut h = json!({ "type": "command", "command": command(a, exe) });
+    if a == Agent::Claude { h["args"] = json!([FLAG]) }
+    // A run without anyone at the screen, as with "claude -p", waits this long before it goes on without.
+    if event == "PermissionRequest" { h["timeout"] = json!(WAIT) }
+    // Codex gives these one second otherwise, and allows no more than three.
+    if a == Agent::Codex && matches!(event, "Interrupt" | "SessionEnd") { h["timeout"] = json!(3) }
+    if !waits { h["async"] = json!(true) }
+    h
+}
+fn ours(hook: &Value) -> bool { hook.get("args").and_then(|a| a.get(0)).and_then(Value::as_str) == Some(FLAG) || hook["command"].as_str().is_some_and(|c| c.contains(&format!("' {FLAG} {CODEX}"))) }
 
 /// Whether our hooks are in these settings and start this program.
-pub fn connected(settings: &str, exe: &str) -> bool {
-    let v: Value = serde_json::from_str(settings).unwrap_or_default();
-    EVENTS.iter().all(|(e, ..)| v["hooks"][e].as_array().is_some_and(|g| g.iter().any(|g| g["hooks"].as_array().is_some_and(|h| h.iter().any(|h| ours(h) && h["command"] == exe)))))
+pub fn connected(a: Agent, settings: &str, exe: &str) -> bool {
+    let (v, exe) = (serde_json::from_str::<Value>(settings).unwrap_or_default(), command(a, exe));
+    events(a).iter().all(|(e, ..)| v["hooks"][e].as_array().is_some_and(|g| g.iter().any(|g| g["hooks"].as_array().is_some_and(|h| h.iter().any(|h| ours(h) && h["command"] == exe)))))
 }
 
 /// Whether hooks of ours are there at all, even from another place.
@@ -202,9 +286,9 @@ pub fn known(settings: &str) -> bool {
     v["hooks"].as_object().is_some_and(|h| h.values().filter_map(Value::as_array).flatten().filter_map(|g| g["hooks"].as_array()).flatten().any(ours))
 }
 
-/// Puts our hooks into Claude Code's settings, or takes them out. Everything else stays as it is. None if the settings
+/// Puts our hooks into an agent's settings, or takes them out. Everything else stays as it is. None if the settings
 /// aren't what we know, so that nothing can get lost. `on` is where our program is.
-pub fn connect(settings: &str, on: Option<&str>) -> Option<String> {
+pub fn connect(a: Agent, settings: &str, on: Option<&str>) -> Option<String> {
     let mut v: Value = if settings.trim().is_empty() { json!({}) } else { serde_json::from_str(settings).ok()? };
     let all = v.as_object_mut()?;
     if !all.contains_key("hooks") { if on.is_none() { return Some(settings.into()) } all.insert("hooks".into(), json!({})); }
@@ -225,14 +309,10 @@ pub fn connect(settings: &str, on: Option<&str>) -> Option<String> {
     }
     for e in emptied { hooks.shift_remove(&e); }
     if let Some(exe) = on {
-        for (event, matcher, waits) in EVENTS {
-            let mut hook = json!({ "type": "command", "command": exe, "args": [FLAG] });
-            // A run without anyone at the screen, as with "claude -p", waits this long before it goes on without.
-            if event == "PermissionRequest" { hook["timeout"] = json!(WAIT) }
-            if !waits { hook["async"] = json!(true) }
-            let mut group = json!({ "hooks": [hook] });
+        for (event, matcher, waits) in events(a) {
+            let mut group = json!({ "hooks": [hook(a, exe, event, *waits)] });
             if let Some(m) = matcher { group = json!({ "matcher": m, "hooks": group["hooks"] }) }
-            hooks.entry(event).or_insert_with(|| json!([])).as_array_mut()?.push(group);
+            hooks.entry(*event).or_insert_with(|| json!([])).as_array_mut()?.push(group);
         }
     }
     if hooks.is_empty() { all.shift_remove("hooks"); }
@@ -243,15 +323,15 @@ pub fn connect(settings: &str, on: Option<&str>) -> Option<String> {
 mod tests {
     use super::*;
     fn asked(tool: &str, input: Value) -> Ask {
-        match read(&json!({ "session_id": "s", "cwd": r"C:\work\garden", "hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": input }).to_string()).unwrap().what { What::Ask(a) => a, _ => panic!() }
+        match read(Agent::Claude, &json!({ "session_id": "s", "cwd": r"C:\work\garden", "hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": input }).to_string()).unwrap().what { What::Ask(a) => a, _ => panic!() }
     }
-    fn said(session: &str, what: What) -> Said { Said { session: session.into(), project: "garden".into(), window: 0, what } }
+    fn said(session: &str, what: What) -> Said { Said { agent: Agent::Claude, session: session.into(), project: "garden".into(), window: 0, what } }
 
     #[test]
     fn reads_what_hooks_say() {
-        let s = read(r#"{"session_id":"a","cwd":"/home/me/garden/","hook_event_name":"Stop","last_assistant_message":"x"}"#).unwrap();
+        let s = read(Agent::Claude, r#"{"session_id":"a","cwd":"/home/me/garden/","hook_event_name":"Stop","last_assistant_message":"x"}"#).unwrap();
         assert!(s.project == "garden" && s.what == What::Done);
-        for bad in ["", "[]", "{}", r#"{"session_id":"a","hook_event_name":"PreToolUse"}"#, r#"{"hook_event_name":"Stop"}"#] { assert!(read(bad).is_none(), "{bad}") }
+        for bad in ["", "[]", "{}", r#"{"session_id":"a","hook_event_name":"PreToolUse"}"#, r#"{"hook_event_name":"Stop"}"#] { assert!(read(Agent::Claude, bad).is_none(), "{bad}") }
     }
     #[test]
     fn shows_all_of_a_command() {
@@ -322,7 +402,7 @@ mod tests {
     }
     #[test]
     fn passes_on_no_contents() {
-        let of = |v: Value| String::from_utf8(read(&v.to_string()).unwrap().pack()).unwrap();
+        let of = |v: Value| String::from_utf8(read(Agent::Claude, &v.to_string()).unwrap().pack()).unwrap();
         let w = of(json!({ "session_id": "s", "hook_event_name": "PostToolUse", "tool_name": "Write", "tool_input": { "file_path": "a", "content": "secret" }, "tool_response": "secret" }));
         let p = of(json!({ "session_id": "s", "hook_event_name": "UserPromptSubmit", "prompt": "secret" }));
         assert!(!w.contains("secret") && !p.contains("secret"));
@@ -352,8 +432,8 @@ mod tests {
     const THEIRS: &str = r#"{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"bell"}]}],"PreToolUse":[]},"permissions":{"deny":["Read(.env)"]},"z":1.50}"#;
     #[test]
     fn connecting_keeps_everything_else() {
-        let on = connect(THEIRS, Some(r"C:\a b\app.exe")).unwrap();
-        assert!(connected(&on, r"C:\a b\app.exe") && !connected(&on, "other.exe") && !connected(THEIRS, "bell") && !connected("", "x"));
+        let on = connect(Agent::Claude, THEIRS, Some(r"C:\a b\app.exe")).unwrap();
+        assert!(connected(Agent::Claude, &on, r"C:\a b\app.exe") && !connected(Agent::Claude, &on, "other.exe") && !connected(Agent::Claude, THEIRS, "bell") && !connected(Agent::Claude, "", "x"));
         let v: Value = serde_json::from_str(&on).unwrap();
         assert_eq!(v["hooks"]["Stop"][0]["hooks"][0]["command"], "bell");
         assert_eq!(v["hooks"]["Stop"][1]["hooks"][0], json!({ "type": "command", "command": r"C:\a b\app.exe", "args": [FLAG], "async": true }));
@@ -361,17 +441,58 @@ mod tests {
         assert_eq!(v["hooks"]["PermissionRequest"][0]["hooks"][0].get("async"), None);
         assert_eq!(v.as_object().unwrap().keys().collect::<Vec<_>>(), ["model", "hooks", "permissions", "z"]);
         // Twice is the same as once, also from another place.
-        let moved = connect(&on, Some("other.exe")).unwrap();
-        assert_eq!(moved.matches(FLAG).count(), EVENTS.len());
-        let off: Value = serde_json::from_str(&connect(&moved, None).unwrap()).unwrap();
+        let moved = connect(Agent::Claude, &on, Some("other.exe")).unwrap();
+        assert_eq!(moved.matches(FLAG).count(), CLAUDES.len());
+        let off: Value = serde_json::from_str(&connect(Agent::Claude, &moved, None).unwrap()).unwrap();
         assert_eq!(off, serde_json::from_str::<Value>(THEIRS).unwrap());
     }
     #[test]
     fn leaves_settings_alone_that_it_does_not_understand() {
-        for odd in ["{", "[]", r#"{"hooks":[]}"#, r#"{"hooks":{"Stop":{}}}"#, "// note\n{}"] { assert_eq!(connect(odd, Some("a.exe")), None, "{odd}") }
-        assert_eq!(connect(r#"{"a":1}"#, None).as_deref(), Some(r#"{"a":1}"#));
-        let new = connect("", Some("a.exe")).unwrap();
-        assert!(connected(&new, "a.exe") && known(&new) && !known(THEIRS));
-        assert_eq!(connect(&new, None).unwrap().trim(), "{}");
+        for odd in ["{", "[]", r#"{"hooks":[]}"#, r#"{"hooks":{"Stop":{}}}"#, "// note\n{}"] { assert_eq!(connect(Agent::Claude, odd, Some("a.exe")), None, "{odd}") }
+        assert_eq!(connect(Agent::Claude, r#"{"a":1}"#, None).as_deref(), Some(r#"{"a":1}"#));
+        let new = connect(Agent::Claude, "", Some("a.exe")).unwrap();
+        assert!(connected(Agent::Claude, &new, "a.exe") && known(&new) && !known(THEIRS));
+        assert_eq!(connect(Agent::Claude, &new, None).unwrap().trim(), "{}");
+    }
+    #[test]
+    fn codex_gets_a_line_for_powershell() {
+        let theirs = r#"{"description":"mine","hooks":{"Stop":[{"hooks":[{"type":"command","command":"bell --agent-hook"}]}]}}"#;
+        let exe = r"C:\it's a b\app.exe";
+        let on = connect(Agent::Codex, theirs, Some(exe)).unwrap();
+        assert!(connected(Agent::Codex, &on, exe) && known(&on) && !connected(Agent::Claude, &on, exe) && !known(theirs));
+        let v: Value = serde_json::from_str(&on).unwrap();
+        assert_eq!(v["hooks"]["PermissionRequest"][0]["hooks"][0], json!({ "type": "command", "command": r"& 'C:\it''s a b\app.exe' --agent-hook codex | Write-Output", "timeout": WAIT }));
+        assert_eq!(v["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 3);
+        assert_eq!(v["hooks"].as_object().unwrap().len(), CODEXS.len());
+        assert_eq!(connect(Agent::Codex, &on, Some("other.exe")).unwrap().matches("--agent-hook codex").count(), CODEXS.len());
+        assert_eq!(serde_json::from_str::<Value>(&connect(Agent::Codex, &on, None).unwrap()).unwrap(), serde_json::from_str::<Value>(theirs).unwrap());
+        assert_eq!((Agent::from_word(Some("codex")), Agent::from_word(None)), (Agent::Codex, Agent::Claude));
+    }
+    #[test]
+    fn says_which_files_a_patch_changes() {
+        let of = |p: &str| asked("apply_patch", json!({ "command": p }));
+        let a = of("*** Begin Patch\n*** Update File: src/a.rs\n*** Move to: src/b.rs\n@@\n-secret\n+*** no header\n*** Delete File: c.txt\n*** End Patch");
+        assert_eq!((a.title.as_str(), a.text.as_str(), a.whole), ("Change files?", "Change src/a.rs\nMove it to src/b.rs\nDelete c.txt\nThe text isn't shown here.", true));
+        // What we can't read can't be allowed.
+        for odd in ["", "rm -rf /", "*** Begin Patch\n*** Update File: a\n*** Something New: b\n*** End Patch"] { assert!(!of(odd).whole, "{odd}") }
+    }
+    #[test]
+    fn says_what_was_done_last() {
+        let did = |tool: &str, v: Value| asked(tool, v).did;
+        assert_eq!(did("Bash", json!({ "command": "npm test\nls" })), "Ran npm test");
+        assert_eq!(did("Edit", json!({ "file_path": r"C:\work\a.rs" })), "Changed a.rs");
+        assert_eq!(did("apply_patch", json!({ "command": "*** Add File: x/new.rs" })), "Changed new.rs");
+        assert_eq!(did("WebFetch", json!({ "url": "https://example.com/a?b" })), "Opened example.com");
+        assert_eq!(did("mcp__mail__send", json!({})), "Used send");
+        assert!(did("Bash", json!({ "command": "x".repeat(900) })).len() <= 80);
+        let mut a = Agents::default();
+        a.hear(1, said("x", What::Began), 0);
+        a.hear(2, Said { agent: Agent::Codex, ..said("y", What::Began) }, 0);
+        a.hear(3, said("x", What::Did(asked("Bash", json!({ "command": "ls" })))), 1);
+        assert_eq!(a.sessions().iter().map(|s| (s.agent, s.doing.as_str())).collect::<Vec<_>>(), [(Agent::Codex, ""), (Agent::Claude, "Ran ls")]);
+        a.only(|a| a == Agent::Claude);
+        assert_eq!(a.sessions().len(), 1);
+        a.hear(4, said("x", What::Done), 2);
+        assert_eq!(a.sessions()[0].doing, "");
     }
 }

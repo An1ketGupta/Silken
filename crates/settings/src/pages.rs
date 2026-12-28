@@ -1,6 +1,6 @@
 //! What each page says, and what its controls do. Nothing here draws.
 use platform::startup::Startup;
-use shell_core::agents::Link;
+use shell_core::agents::{Agent, Link, Links};
 use shell_core::product::{self, NAME};
 use shell_core::settings::{Edge, Engine, Hide, Mode, Settings, WALL_ACCENT, WINDOWS_ACCENT};
 use ui::themes::{LOOKS, find};
@@ -18,7 +18,7 @@ pub const STEPS: usize = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
-    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchAgents, NotchSound, NotchShots, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, BackgroundButton, Wallpaper, AllMonitors, BarHides, Playing, /** By its `id`. */ Theme(&'static str), Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
+    Go(Page), Dock, Bar, Launcher, ControlCenter, Notifications, Overview, StartPanel, StartFiles, Recent, Notch, NotchClips, NotchAgents, NotchCodex, NotchSound, NotchShots, NotchShape(bool), NotchHover, NotchNews, NotchPrivate, Edge(Edge), Size(f32), Magnify, Hide(Hide), Previews, Tiles, BackgroundButton, Wallpaper, AllMonitors, BarHides, Playing, /** By its `id`. */ Theme(&'static str), Mode(Mode), Accent(Option<&'static str>), Taskbar(bool),
     Files, Everywhere, Engine(Engine), Record, Forget, Startup, StartupApps, TaskbarPage, /** Leaves safe mode. */ Normal, Setup, Exit, Next, Back, Skip,
     CrashReports, EmailReport, CopyReport, DeleteReport, Licences, /** Opens the source code. */ Source, /** Opens a form on GitHub. */ Form(&'static str), /** Opens a page about the app. */ Read(&'static str), /** Opens the page with new versions. */ Releases,
 }
@@ -57,8 +57,8 @@ pub struct Known {
     pub aside: bool,
     /// Windows brings its hidden taskbar up while an app flashes.
     pub flashes: bool,
-    /// How things stand with Claude Code.
-    pub agents: Link,
+    /// How things stand with Claude Code and Codex.
+    pub agents: Links,
     /// The key above Tab, which switches windows while Alt is held.
     pub above_tab: Option<char>,
     /// The app kept crashing, so nothing but Settings is running.
@@ -81,7 +81,7 @@ impl Facts<'_> {
         vec![
             switch("Dock", "Your apps, at an edge of the screen", self.set.dock.enabled, Act::Dock),
             switch("Top bar", "The app in front, what's playing, and status", self.set.bar.enabled, Act::Bar),
-            switch("Notch", "In the middle of the top edge: what's playing, files at hand, copied texts, a timer and Claude Code. Hidden while there is nothing to show", self.set.notch.enabled, Act::Notch),
+            switch("Notch", "In the middle of the top edge: what's playing, files at hand, copied texts, a timer and coding agents. Hidden while there is nothing to show", self.set.notch.enabled, Act::Notch),
             switch("Start", if self.set.hide_taskbar { "All your apps. Open it with its button in the dock or with the Windows key" } else { "All your apps. Open it with its button in the dock" }, self.set.start.enabled, Act::StartPanel),
             switch("Launcher", "Search for apps and files, and calculate", self.set.launcher.enabled, Act::Launcher),
             switch("Control Center", "Wi-Fi, Bluetooth, sound, music and the calendar", self.set.control_center.enabled, Act::ControlCenter),
@@ -172,14 +172,19 @@ impl Facts<'_> {
                     v.push(switch("Open under the pointer", "Otherwise it opens with a click", n.hover, Act::NotchHover));
                     v.push(switch("Show new screenshots", "Among its files, so you can drag them where you need them. They stay in your Screenshots folder", n.shots, Act::NotchShots));
                     v.push(switch("Keep what you copy", "The last 50 texts, to find, pin and copy again. Only in memory until you exit, and without what apps mark as private", n.clips, Act::NotchClips));
-                    let help = match self.known.agents {
-                        Link::Missing => "Claude Code wasn't found on this PC. Use it once, then turn this on",
-                        Link::Failed => "Claude Code's settings file can't be changed, or has something in it that isn't expected. It was left as it is",
-                        _ => "And answer it from the notch. Turning this on adds hooks to Claude Code's settings file, and turning it off takes them out",
-                    };
-                    v.push(switch("Say when Claude Code waits", help, n.agents, Act::NotchAgents));
+                    for (a, on, act) in [(Agent::Claude, n.agents, Act::NotchAgents), (Agent::Codex, n.codex, Act::NotchCodex)] {
+                        let help = match (self.known.agents.of(a), a) {
+                            (Link::Missing, Agent::Claude) => "Claude Code wasn't found on this PC. Use it once, then turn this on",
+                            (Link::Missing, Agent::Codex) => "Codex wasn't found on this PC. Use it once, then turn this on",
+                            (Link::Failed, Agent::Claude) => "Claude Code's settings file can't be changed, or has something in it that isn't expected. It was left as it is",
+                            (Link::Failed, Agent::Codex) => "Codex's file for hooks can't be changed, or has something in it that isn't expected. It was left as it is",
+                            (_, Agent::Claude) => "And answer it from the notch. Turning this on adds hooks to Claude Code's settings file, and turning it off takes them out",
+                            (_, Agent::Codex) => "And answer it from the notch. This adds hooks to Codex's settings, and turning it off takes them out. After turning it on, type /hooks in Codex once and trust them",
+                        };
+                        v.push(switch(match a { Agent::Claude => "Say when Claude Code waits", Agent::Codex => "Say when Codex waits" }, help, on, act));
+                    }
                     v.push(switch("Sound when the focus timer ends", "The one that Windows uses for reminders", n.sound, Act::NotchSound));
-                    v.push(switch("Say when something changes", "For a few seconds: charging, a low battery, headphones that connect, new screenshots, and what you copy while the notch keeps it", n.news, Act::NotchNews));
+                    v.push(switch("Say when something changes", "For a few seconds: charging, a low battery, headphones that connect, an app that wants your attention, new screenshots, and what you copy while the notch keeps it", n.news, Act::NotchNews));
                     v.push(switch("Hide it when sharing the screen", "It also stays out of screenshots and recordings", n.private, Act::NotchPrivate));
                     v.push(Item::Text("Drop files on the notch to keep them at hand, and drag them out where you need them. The files themselves stay where they are. The list is gone when you exit.".into()));
                     v.push(Item::Text("While it is hidden, click the middle of the top edge or press Ctrl+Alt+N to open it.".into()));
@@ -265,6 +270,7 @@ pub fn apply(s: &mut Settings, a: Act) -> bool {
         Act::Notch => s.notch.enabled ^= true,
         Act::NotchClips => s.notch.clips ^= true,
         Act::NotchAgents => s.notch.agents ^= true,
+        Act::NotchCodex => s.notch.codex ^= true,
         Act::NotchSound => s.notch.sound ^= true,
         Act::NotchShots => s.notch.shots ^= true,
         Act::NotchShape(floating) => s.notch.floating = floating,
