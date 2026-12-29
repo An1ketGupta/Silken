@@ -50,6 +50,8 @@ const TIMER_SEARCH: usize = 5;
 const TIMER_EDGE: usize = 6;
 /// Looks once whether the taskbar that the user asked for has come. It starts to within a tenth of a second.
 const TIMER_TASKBAR: usize = 7;
+/// Nothing was drawn for five seconds. Fires once, and only after something was drawn.
+const TIMER_REST: usize = 8;
 
 /// The licences of the parts others wrote. Made by tools/make-licences.ps1.
 const LICENCES: &str = include_str!("../licences.txt");
@@ -578,7 +580,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
     let mut break_down = argument("--crash");
     if !s.problem.is_empty() { note("the launcher's shortcut is taken by another app") }
 
-    let mut pressed = 0;
+    let (mut pressed, mut drawn) = (0, 0);
     let only = argument("--only");
     let mut ask = setup && !s.set.welcomed && !safe;
     platform::run(|e| {
@@ -648,6 +650,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
             Event::NobodyLeft => give_to(0, session.id()),
             Event::Timer(TIMER_TASKBAR) => if s.reveal_again() { step("the taskbar didn't come, asked again") },
             Event::Timer(bar::TIMER_CLOCK) => s.listener.minute(),
+            Event::Timer(TIMER_REST) => s.g.rest(),
             _ => {}
         }
         let (mut wanted, mut show, mut search, mut panel, mut all) = (None, false, false, None, None);
@@ -922,6 +925,7 @@ fn run(dir: &Path, note: &dyn Fn(&str)) -> Result<()> {
         // For about half a second after space was reserved, Windows puts the taskbar in front again and again, and tells nobody.
         if s.taskbar_away() && (rebuild || matches!(e, Event::Foreground | Event::Timer(TIMER_RESERVE | TIMER_REBUILD))) { timer(s.control, TIMER_EDGE, 1000) }
         if let Event::Move { win, x, y } = e && let Some(at) = s.guard.touched(win, x, y) && let Some(d) = &s.dock { d.touched(at) }
+        if std::mem::replace(&mut drawn, s.g.drawn()) != s.g.drawn() { timer(session.id(), TIMER_REST, 5000) }
         true
     });
     notice::hide(s.control);

@@ -484,6 +484,92 @@ mod tests {
     /// There is one queue for all events, so tests that read it take turns.
     fn alone() -> MutexGuard<'static, ()> { static TURN: Mutex<()> = Mutex::new(()); TURN.lock().unwrap_or_else(|e| e.into_inner()) }
 
+    /// With a window outside the screen, on a thread of its own as if it were another app's.
+    #[test]
+    fn hears_of_moved_windows_but_little_of_the_pointer() {
+        use std::{sync::mpsc::channel, thread::sleep, time::{Duration, Instant}};
+        use windows::Win32::UI::Accessibility::NotifyWinEvent;
+        let _turn = alone();
+        attach();
+        let ((tell, told), (done, end)) = (channel(), channel::<()>());
+        let other = std::thread::spawn(move || unsafe {
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), None, WS_POPUP | WS_VISIBLE, -20000, -20000, 9, 9, None, None, None, None).unwrap();
+            let to = |x| { let _ = SetWindowPos(h, None, x, -20000, 9, 9, SWP_NOACTIVATE | SWP_NOZORDER); };
+            tell.send(windows::Win32::System::Threading::GetCurrentThreadId()).unwrap();
+            let wait = |ms| sleep(Duration::from_millis(ms));
+            wait(300);
+            // The second and third come during the pause after the first.
+            for x in [-20100, -20200, -20300] { to(x); wait(15); }
+            wait(500);
+            tell.send(0).unwrap();
+            for _ in 0..60 { NotifyWinEvent(EVENT_OBJECT_LOCATIONCHANGE, h, OBJID_CURSOR.0, 0); wait(8); }
+            // Moved while the pointer moves.
+            to(-20400);
+            wait(300);
+            tell.send(0).unwrap();
+            let _ = end.recv();
+            let _ = DestroyWindow(h);
+        });
+        let moves = crate::shell::Moving::of(told.recv().unwrap());
+        while take().is_some() {}
+        // Until the other thread goes on to its next part: how often a window moved, and what was heard.
+        let part = || {
+            let (from, mut n, mut m) = (crate::shell::HEARD.load(Ordering::Relaxed), 0, MSG::default());
+            let began = Instant::now();
+            while told.try_recv().is_err() {
+                assert!(began.elapsed() < Duration::from_secs(20));
+                unsafe { while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); } }
+                while let Some(e) = take() { if matches!(e, Event::WindowsMoved) { n += 1 } }
+                sleep(Duration::from_millis(1));
+            }
+            (n, crate::shell::HEARD.load(Ordering::Relaxed) - from)
+        };
+        let (moved, _) = part();
+        assert!((2..=3).contains(&moved), "once at once, and once for where it ended: {moved}");
+        let (moved, heard) = part();
+        assert!((1..=2).contains(&moved), "{moved}");
+        assert!((2..=20).contains(&heard), "60 steps of the pointer woke us {heard} times");
+        drop(moves);
+        done.send(()).unwrap();
+        other.join().unwrap();
+    }
+    /// Prints what the pointer's movements cost us, with a plain hook and with ours. Moves nothing:
+    /// cargo test --profile fast -p platform live_moves -- --ignored --nocapture
+    #[test]
+    #[ignore = "for measuring"]
+    fn live_moves() {
+        use std::{sync::mpsc::channel, thread::sleep, time::Duration};
+        use windows::Win32::{System::{Threading::*, WindowsProgramming::QueryThreadCycleTime}, UI::Accessibility::*};
+        extern "system" fn plain(_: HWINEVENTHOOK, _: u32, _: HWND, object: i32, _: i32, _: u32, _: u32) { assert_eq!(object, OBJID_CURSOR.0) }
+        let _turn = alone();
+        attach();
+        let (tell, told) = channel();
+        std::thread::spawn(move || unsafe {
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 9, 9, None, None, None, None).unwrap();
+            tell.send(GetCurrentThreadId()).unwrap();
+            loop { NotifyWinEvent(EVENT_OBJECT_LOCATIONCHANGE, h, OBJID_CURSOR.0, 0); sleep(Duration::from_millis(8)); }
+        });
+        let from = told.recv().unwrap();
+        // Two seconds of messages, in millions of cycles for each second.
+        let cost = || unsafe {
+            let (mut a, mut b, mut m) = (0, 0, MSG::default());
+            let t = SetTimer(None, 0, 2000, None);
+            QueryThreadCycleTime(GetCurrentThread(), &mut a).unwrap();
+            while GetMessageW(&mut m, None, 0, 0).as_bool() && !(m.message == WM_TIMER && m.wParam.0 == t) { DispatchMessageW(&m); }
+            QueryThreadCycleTime(GetCurrentThread(), &mut b).unwrap();
+            let _ = KillTimer(None, t);
+            (b - a) as f64 / 2e6
+        };
+        for _ in 0..6 {
+            let hook = unsafe { SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(plain), GetCurrentProcessId(), from, WINEVENT_OUTOFCONTEXT) };
+            let old = cost();
+            unsafe { let _ = UnhookWinEvent(hook); }
+            let moves = crate::shell::Moving::of(from);
+            let new = cost();
+            drop(moves);
+            println!("a plain hook {old:.1}, ours {new:.1} million cycles a second");
+        }
+    }
     #[test]
     fn backspace_arrives_where_nothing_is_typed() {
         let _turn = alone();

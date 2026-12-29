@@ -2,7 +2,8 @@
 use crate::events::{Event, WinId, post};
 use crate::window::{APPBAR, Kind, Surface};
 use shell_core::{fullscreen::Rect, settings::Edge};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::{Mutex, OnceLock, atomic::{AtomicU32, Ordering}, mpsc::{Sender, channel}};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -312,27 +313,89 @@ impl Watcher {
 impl Default for Watcher { fn default() -> Self { Self::new() } }
 impl Drop for Watcher { fn drop(&mut self) { for h in &self.0 { unsafe { let _ = UnhookWinEvent(*h); } } } }
 
-/// Tells when windows of the app in front move or change size, as [`Event::WindowsMoved`]. Windows sends a lot of these,
-/// so it only runs while something needs them, and only for one app.
-pub struct Moves(Vec<HWINEVENTHOOK>);
+/// How long [`Moves`] stops listening after it heard something, in milliseconds. Whoever waits for windows to come to
+/// rest has to wait longer than this and a timer's delay.
+const PAUSE: u32 = 80;
+/// Tells when windows of the app in front move or change size, as [`Event::WindowsMoved`]. Only for one app, and only
+/// while something needs it. Windows also reports each step of the pointer and of the text cursor here, up to 125 a second,
+/// and that can't be left out. Each costs about 0.1 ms, so it pauses after each, and then compares where the windows are.
+pub struct Moves(Rc<Moving>);
+#[derive(Default)]
+pub(crate) struct Moving { app: Cell<(u32, u32)>, hook: Cell<HWINEVENTHOOK>, timer: Cell<usize>, places: RefCell<Vec<(isize, RECT)>> }
+thread_local!(static MOVING: RefCell<Vec<Rc<Moving>>> = const { RefCell::new(vec![]) });
+
+#[cfg(test)]
+pub(crate) static HEARD: AtomicU32 = AtomicU32::new(0);
+
 impl Moves {
-    pub fn new() -> Self { let mut m = Self(vec![]); m.follow(); m }
+    pub fn new() -> Self {
+        let mut m = Self(Rc::default());
+        MOVING.with(|all| all.borrow_mut().push(m.0.clone()));
+        m.follow();
+        m
+    }
     /// Call when another app came to the front.
     pub fn follow(&mut self) {
-        extern "system" fn moved(_: HWINEVENTHOOK, _: u32, h: HWND, object: i32, child: i32, _: u32, _: u32) {
-            if object == OBJID_WINDOW.0 && child == 0 && unsafe { GetAncestor(h, GA_ROOT) } == h { post(Event::WindowsMoved) }
-        }
-        self.stop();
-        unsafe {
-            let mut pid = 0;
-            let thread = GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
-            if thread != 0 { self.0.push(SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(moved), pid, thread, WINEVENT_OUTOFCONTEXT)) }
-        }
+        let mut pid = 0;
+        let thread = unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+        self.0.follow(pid, thread);
     }
-    fn stop(&mut self) { for h in self.0.drain(..) { unsafe { let _ = UnhookWinEvent(h); } } }
 }
 impl Default for Moves { fn default() -> Self { Self::new() } }
-impl Drop for Moves { fn drop(&mut self) { self.stop() } }
+impl Drop for Moves { fn drop(&mut self) { self.0.stop(); MOVING.with(|all| all.borrow_mut().retain(|m| !Rc::ptr_eq(m, &self.0))) } }
+
+impl Moving {
+    /// Follows a thread of the tests, whatever is in front.
+    #[cfg(test)]
+    pub(crate) fn of(thread: u32) -> Moves { let m = Moves::new(); m.0.follow(std::process::id(), thread); m }
+    fn find(which: impl Fn(&Moving) -> bool) -> Option<Rc<Moving>> { MOVING.with(|all| all.borrow().iter().find(|m| which(m)).cloned()) }
+    fn follow(&self, pid: u32, thread: u32) {
+        self.stop();
+        self.app.set((pid, thread));
+        if thread != 0 { self.listen(); self.changed(); }
+    }
+    fn stop(&self) {
+        let (hook, timer) = (self.hook.take(), self.timer.take());
+        if !hook.is_invalid() { unsafe { let _ = UnhookWinEvent(hook); } }
+        if timer != 0 { unsafe { let _ = KillTimer(None, timer); } }
+    }
+    fn listen(&self) {
+        extern "system" fn moved(hook: HWINEVENTHOOK, _: u32, h: HWND, object: i32, child: i32, _: u32, _: u32) {
+            let Some(m) = Moving::find(|m| m.hook.get() == hook) else { return };
+            #[cfg(test)]
+            HEARD.fetch_add(1, Ordering::Relaxed);
+            m.stop();
+            m.timer.set(unsafe { SetTimer(None, 0, PAUSE, Some(again)) });
+            // Without a timer it would never listen again.
+            if m.timer.get() == 0 { m.listen() }
+            if object == OBJID_WINDOW.0 && child == 0 && unsafe { GetAncestor(h, GA_ROOT) } == h { post(Event::WindowsMoved) }
+        }
+        extern "system" fn again(_: HWND, _: u32, timer: usize, _: u32) {
+            let Some(m) = Moving::find(|m| m.timer.get() == timer) else { return };
+            m.stop();
+            // Listens first, so that nothing is missed in between.
+            m.listen();
+            if m.changed() { post(Event::WindowsMoved) }
+        }
+        let (pid, thread) = self.app.get();
+        self.hook.set(unsafe { SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(moved), pid, thread, WINEVENT_OUTOFCONTEXT) });
+    }
+    /// Whether the windows are elsewhere than the last time.
+    fn changed(&self) -> bool {
+        extern "system" fn each(h: HWND, out: LPARAM) -> BOOL {
+            let mut r = RECT::default();
+            unsafe { if IsWindowVisible(h).as_bool() && GetWindowRect(h, &mut r).is_ok() { (*(out.0 as *mut Vec<(isize, RECT)>)).push((h.0 as _, r)) } }
+            true.into()
+        }
+        let mut now: Vec<(isize, RECT)> = vec![];
+        unsafe { let _ = EnumThreadWindows(self.app.get().1, Some(each), LPARAM(&mut now as *mut _ as isize)); }
+        // The order changes when one comes to the front.
+        now.sort_by_key(|w| w.0);
+        let same = *self.places.borrow() == now;
+        self.places.replace(now);
+        !same
+    }
+}
 
 /// Tells when the Windows taskbar slides in or out, as [`Event::TaskbarMoved`]. Windows moves it in about eight steps.
 pub struct Slides(HWINEVENTHOOK);

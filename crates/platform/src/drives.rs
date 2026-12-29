@@ -193,7 +193,14 @@ const PAUSE: u32 = 10;
 /// What we know about a drive.
 struct Drive { root: String, file: PathBuf, map: Option<Map>, changes: Changes, /** How far we followed the journal. */ next: i64, /** How much the journal holds. */ holds: u64 }
 impl Drive {
-    fn new(root: String, dir: &Path) -> Self { let file = dir.join(format!("{}.names", &root[..1])); Self { root, file, map: None, changes: Changes::default(), next: -1, holds: 0 } }
+    fn new(root: String, dir: &Path) -> Self {
+        let file = dir.join(format!("{}.names", &root[..1]));
+        let (new, mut d) = (file.with_extension("new"), Self { root, file, map: None, changes: Changes::default(), next: -1, holds: 0 });
+        // From a walk that nobody took over before the app ended. Without this, the drive would be walked at every start
+        // until the launcher is opened.
+        if Map::open(&new).is_ok_and(|m| m.view().is_some_and(|v| v.root() == d.root)) { d.adopt(&new) }
+        d
+    }
     /// Brings everything up to date. False if the drive has to be walked.
     fn follow(&mut self) -> bool {
         if self.map.is_none() { self.map = Map::open(&self.file).ok() }
@@ -343,6 +350,26 @@ mod tests {
         for f in ["C.names", "D.new", "C.tmp", "notes.txt"] { std::fs::write(dir.join(f), "x").unwrap(); }
         forget(&dir);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    #[test]
+    fn takes_over_a_walk_from_before_the_app_ended() {
+        let dir = std::env::temp_dir().join(format!("shell-walked-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (new, names) = (dir.join("Q.new"), dir.join("Q.names"));
+        let mut b = Builder::new("Q:", 5);
+        b.add(0, &[Entry { name: "found.txt".into(), id: 6, at: 1, folder: false, enter: false, hidden: false }]);
+        write(&b, Mark { walked: minutes(), ..Default::default() }, &new).unwrap();
+        let whole = std::fs::read(&new).unwrap();
+        assert_eq!(Drive::new("Q:".into(), &dir).search(&look("found"), 9).map(|f| f.len()), None, "read before it is needed");
+        assert!(names.exists() && !new.exists());
+        // One that was still being written, or that belongs to another drive, changes nothing.
+        std::fs::write(&new, &whole[..whole.len() - 3]).unwrap();
+        Drive::new("Q:".into(), &dir);
+        assert_eq!(std::fs::read(&names).unwrap(), whole);
+        std::fs::rename(&names, dir.join("R.new")).unwrap();
+        Drive::new("R:".into(), &dir);
+        assert!(!dir.join("R.names").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
     /// Walks this PC and follows a few changes in a folder of its own. Prints only numbers:

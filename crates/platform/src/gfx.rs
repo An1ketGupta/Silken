@@ -2,12 +2,12 @@
 //! compositor moves, scales and blurs them on the GPU. Loading the graphics driver
 //! ourselves would cost about 28 MB.
 use crate::window::Surface;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use windows::Graphics::DirectX::{DirectXAlphaMode, DirectXPixelFormat};
 use windows::UI::{Color, Composition::{Desktop::DesktopWindowTarget, *}};
 use windows::Win32::Foundation::{HMODULE, POINT};
-use windows::Win32::Graphics::{Direct2D::{Common::*, *}, Direct3D::*, Direct3D11::*, DirectWrite::*, Dxgi::{Common::*, IDXGIDevice}};
+use windows::Win32::Graphics::{Direct2D::{Common::*, *}, Direct3D::*, Direct3D11::*, DirectWrite::*, Dxgi::{Common::*, IDXGIDevice, IDXGIDevice3}};
 use windows::Win32::System::WinRT::Composition::*;
 use windows::core::*;
 use windows_numerics::{Matrix3x2, Vector2};
@@ -29,6 +29,8 @@ pub struct Gfx {
     d3d: ID3D11DeviceContext,
     write: IDWriteFactory,
     formats: RefCell<HashMap<(Font, u32), IDWriteTextFormat>>,
+    /// How many pictures were drawn so far.
+    drawn: Cell<u32>,
 }
 
 /// A position that is counted as Windows does, in bytes.
@@ -44,7 +46,7 @@ impl Gfx {
             let d3d = d3d.ok_or(Error::from_hresult(HRESULT(-1)))?;
             let d2d = factory.CreateDevice(&d3d.cast::<IDXGIDevice>()?)?;
             let device = comp.cast::<ICompositorInterop>()?.CreateGraphicsDevice(&d2d)?;
-            Ok(Self { comp, device, d2d, d3d: d3d.GetImmediateContext()?, write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, formats: Default::default() })
+            Ok(Self { comp, device, d2d, d3d: d3d.GetImmediateContext()?, write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, formats: Default::default(), drawn: Cell::new(0) })
         }
     }
 
@@ -69,8 +71,20 @@ impl Gfx {
         b.cast()
     }
 
+    pub fn drawn(&self) -> u32 { self.drawn.get() }
+    /// Gives back the memory that Direct3D keeps ready for the next picture, about 4 MB after a panel was open. What is on
+    /// screen stays. Takes 1 to 4 ms, so call it when nothing has been drawn for a while.
+    pub fn rest(&self) {
+        unsafe {
+            self.d3d.ClearState();
+            self.d3d.Flush();
+            if let Ok(d) = self.d3d.GetDevice().and_then(|d| d.cast::<IDXGIDevice3>()) { d.Trim() }
+        }
+    }
+
     /// Draws into a new surface and returns a brush for it. Sizes are physical pixels.
     pub fn draw(&self, w: f32, h: f32, f: impl FnOnce(&Canvas) -> Result<()>) -> Result<CompositionSurfaceBrush> {
+        self.drawn.set(self.drawn.get().wrapping_add(1));
         let size = windows::Foundation::Size { Width: w.ceil().max(1.), Height: h.ceil().max(1.) };
         let surface = self.device.CreateDrawingSurface(size, DirectXPixelFormat::B8G8R8A8UIntNormalized, DirectXAlphaMode::Premultiplied)?;
         unsafe {
@@ -414,6 +428,26 @@ mod tests {
         let all = g.para_part(s, Font::Text, 13., 120., (0, s.len()));
         assert!(all.len() >= 2 && all[1][1] > all[0][1]);
     }
+    /// Prints how long drawing takes, one after another and as the first after a rest. Shows nothing:
+    /// cargo test --profile fast -p platform live_speed -- --ignored --nocapture
+    #[test]
+    #[ignore = "for measuring"]
+    fn live_speed() {
+        let _session = crate::window::start().unwrap().expect("another copy is running: set SHELL_COPY");
+        let g = Gfx::new().unwrap();
+        let panel = || {
+            let t = std::time::Instant::now();
+            let all: Vec<_> = (0..12).map(|n| g.draw(360., 60., |c| {
+                c.fill([4., 4., 352., 52.], 12., [0.2, 0.3, 0.5, 0.8])?;
+                c.text(&format!("Line {n} of a panel"), Font::Bold, 14., [16., 8., 300., 20.], Align::Left, [1.; 4])?;
+                c.text("Something smaller below it", Font::Text, 12., [16., 30., 300., 20.], Align::Left, [1.; 4])
+            }).unwrap()).collect();
+            (t.elapsed().as_secs_f64() * 1000., all).0
+        };
+        let first = panel();
+        let mid = |f: &dyn Fn()| { let mut v: Vec<f64> = (0..150).map(|_| { f(); std::thread::sleep(std::time::Duration::from_millis(4)); panel() }).collect(); v.sort_by(f64::total_cmp); format!("middle {:.2} ms, 95% under {:.2}, longest {:.2}", v[75], v[142], v[149]) };
+        println!("the very first {first:.2} ms\none after another: {}\nafter a rest: {}", mid(&|| {}), mid(&|| g.rest()));
+    }
     /// Glass falls back to a plain tint when this fails, so nobody would notice at once.
     #[test]
     fn windows_accepts_our_glass() {
@@ -424,5 +458,8 @@ mod tests {
         for i in 0..4 { same[i * 5] = 1. }
         g.backdrop(&same).expect("a matrix over the blurred backdrop");
         g.backdrop(&same).expect("a second one");
+        // Drawing goes on after a rest, and is counted.
+        let draw = || g.draw(40., 20., |c| c.text("a", Font::Text, 13., [0., 0., 40., 20.], Align::Left, [1.; 4])).map(|_| ());
+        for n in 1..=3 { draw().expect("a picture"); g.rest(); assert_eq!(g.drawn(), n) }
     }
 }
