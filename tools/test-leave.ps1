@@ -32,7 +32,7 @@ try {
 
   # The user had deleted the file of their picture. Windows and we have the only copies.
   Fresh; Start-Shell $data; [void](Up); Stop-Shell
-  Copy-Item "$data\wallpaper-dark.jpg" $copy -Force; [Walls]::Set($copy, $place); Start-Sleep 1; Remove-Item $copy
+  Copy-Item "$data\wallpaper-light.jpg" $copy -Force; [Walls]::Set($copy, $place); Start-Sleep 1; Remove-Item $copy
   Fresh; Start-Shell $data; Check 'our wallpaper is up over a deleted picture' (Up) (Now)
   $code = Uninstall; $now = [Walls]::Get()
   Check 'a deleted picture is kept, because it is on the desktop' ($code -eq 0 -and (Test-Path $now) -and ((Get-ChildItem $data).Name -join ',') -eq 'wallpaper-yours.jpg') "$code, $((Get-ChildItem $data -ErrorAction SilentlyContinue).Name -join ', ')"
