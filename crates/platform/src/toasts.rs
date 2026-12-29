@@ -35,35 +35,52 @@ unsafe extern "system" {
 }
 const READ_ONLY: i32 = 1;
 const ROW: i32 = 100;
+const DONE: i32 = 101;
 /// How often the shortcuts in Start are read at most.
 const AGAIN: Duration = Duration::from_secs(600);
 
 fn folder() -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Microsoft\Windows\Notifications")) }
 
-/// What was written into these notifications, by their number and with the app's id in lower case.
-fn written(ids: &[u32]) -> HashMap<(u32, String), String> {
-    let mut out = HashMap::new();
-    let Some(file) = folder().map(|f| f.join("wpndatabase.db")).filter(|f| f.is_file()).and_then(|f| CString::new(f.to_string_lossy().as_bytes()).ok()) else { return out };
-    let ids = ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
-    let Ok(ask) = CString::new(format!("select n.Id, h.PrimaryId, n.Payload from Notification n join NotificationHandler h on h.RecordId = n.HandlerId where n.Type = 'toast' and n.Id in ({ids})")) else { return out };
+/// Asks Windows' list something, and calls `row` for every row of the answer. False if it can't be read to its end.
+fn ask(what: &str, mut row: impl FnMut(*mut c_void)) -> bool {
+    let Some(file) = folder().map(|f| f.join("wpndatabase.db")).filter(|f| f.is_file()).and_then(|f| CString::new(f.to_string_lossy().as_bytes()).ok()) else { return false };
+    let Ok(ask) = CString::new(what) else { return false };
+    let mut done = false;
     unsafe {
         let (mut db, mut s) = (std::ptr::null_mut(), std::ptr::null_mut());
         if sqlite3_open_v2(file.as_ptr(), &mut db, READ_ONLY, std::ptr::null()) == 0 {
             // Windows may be writing at this moment.
             sqlite3_busy_timeout(db, 250);
             if sqlite3_prepare_v2(db, ask.as_ptr(), -1, &mut s, std::ptr::null_mut()) == 0 {
-                let get = |i| {
-                    // In this order, as the length belongs to what was asked for before.
-                    let (p, n) = (sqlite3_column_blob(s, i), sqlite3_column_bytes(s, i));
-                    if p.is_null() || n <= 0 { String::new() } else { String::from_utf8_lossy(std::slice::from_raw_parts(p, n as usize)).into_owned() }
-                };
-                while sqlite3_step(s) == ROW { out.insert((sqlite3_column_int64(s, 0) as u32, get(1).to_lowercase()), get(2)); }
+                done = loop { match sqlite3_step(s) { ROW => row(s), end => break end == DONE } };
             }
             sqlite3_finalize(s);
         }
         sqlite3_close(db);
     }
+    done
+}
+
+/// What was written into these notifications, by their number and with the app's id in lower case.
+fn written(ids: &[u32]) -> HashMap<(u32, String), String> {
+    let mut out = HashMap::new();
+    let ids = ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+    ask(&format!("select n.Id, h.PrimaryId, n.Payload from Notification n join NotificationHandler h on h.RecordId = n.HandlerId where n.Type = 'toast' and n.Id in ({ids})"), |s| {
+        let get = |i| unsafe {
+            // In this order, as the length belongs to what was asked for before.
+            let (p, n) = (sqlite3_column_blob(s, i), sqlite3_column_bytes(s, i));
+            if p.is_null() || n <= 0 { String::new() } else { String::from_utf8_lossy(std::slice::from_raw_parts(p, n as usize)).into_owned() }
+        };
+        out.insert((unsafe { sqlite3_column_int64(s, 0) } as u32, get(1).to_lowercase()), get(2));
+    });
     out
+}
+
+/// Which notifications there are: their numbers, when they came and how long they are. Windows writes to the file whenever
+/// someone only asks for its list, us included, so this says whether anything is different. None if it can't be read.
+pub(crate) fn mark() -> Option<Vec<[i64; 3]>> {
+    let mut all = vec![];
+    ask("select Id, ArrivalTime, length(Payload) from Notification where Type = 'toast' order by Id", |s| all.push([0, 1, 2].map(|i| unsafe { sqlite3_column_int64(s, i) }))).then_some(all)
 }
 
 /// Reads what a notification offers. `app` is whether its app can be told about a press.
@@ -135,24 +152,40 @@ pub(crate) fn room() -> bool {
 
 /// Remembers which apps can be told, and what the notifications in the list offer.
 #[derive(Default)]
-pub(crate) struct Known { ears: HashMap<String, Option<GUID>>, /** From the shortcuts in Start, and when they were read. */ links: Option<(Instant, HashMap<String, GUID>)>, offers: HashMap<u32, Arc<Offer>> }
+pub(crate) struct Known { ears: HashMap<String, Option<GUID>>, /** From the shortcuts in Start. */ links: HashMap<String, GUID>, /** When reading them last began. */ asked: Option<Instant>, offers: HashMap<u32, Arc<Offer>> }
 impl Known {
     /// Reads those that weren't there the last time, and forgets those that are gone. Each has a number and its app's id.
-    pub fn learn(&mut self, all: &[(u32, String)]) {
+    /// True if the shortcuts in Start should be read for one of them, see [`Known::found`].
+    pub fn learn(&mut self, all: &[(u32, String)]) -> bool {
         self.offers.retain(|id, _| all.iter().any(|a| a.0 == *id));
         let new: Vec<&(u32, String)> = all.iter().filter(|a| !self.offers.contains_key(&a.0)).collect();
-        if new.is_empty() { return }
+        if new.is_empty() { return false }
         let written = written(&new.iter().map(|a| a.0).collect::<Vec<_>>());
+        let mut missing = false;
         for (id, app) in new {
             // One that was missing is looked for again, as its app may have been updated.
-            let ear = self.ears.get(app).copied().flatten().or_else(|| ear(app, || {
-                if self.links.as_ref().is_none_or(|l| l.0.elapsed() > AGAIN) { self.links = Some((Instant::now(), apps::toast_ears())) }
-                self.links.as_ref()?.1.get(&app.to_lowercase()).copied()
-            }));
+            let ear = self.ears.get(app).copied().flatten().or_else(|| ear(app, || self.links.get(&app.to_lowercase()).copied()));
+            missing |= ear.is_none();
             self.ears.insert(app.clone(), ear);
             let o = written.get(&(*id, app.to_lowercase())).and_then(|x| parse(x, ear.is_some()).ok()).unwrap_or_default();
             self.offers.insert(*id, Arc::new(o));
         }
+        missing && self.asked.is_none_or(|t| t.elapsed() > AGAIN)
+    }
+    /// Reads the shortcuts in Start, which can take seconds, on a thread of its own.
+    pub fn seek<T: Send + 'static>(&mut self, to: Sender<T>, say: fn(HashMap<String, GUID>) -> T) {
+        self.asked = Some(Instant::now());
+        let _ = std::thread::Builder::new().name("ears".into()).spawn(move || {
+            unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+            let _ = to.send(say(apps::toast_ears()));
+        });
+    }
+    /// The shortcuts were read. True if that lets an app be told that couldn't be, so its notifications are read again.
+    pub fn found(&mut self, links: HashMap<String, GUID>) -> bool {
+        self.links = links;
+        let new = self.ears.iter().any(|(app, ear)| ear.is_none() && self.links.contains_key(&app.to_lowercase()));
+        if new { self.offers.clear() }
+        new
     }
     pub fn offer(&self, id: u32) -> Arc<Offer> { self.offers.get(&id).cloned().unwrap_or_default() }
     pub fn may_pop(&self, app: &str) -> bool { may_pop(app) }

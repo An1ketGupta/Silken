@@ -415,6 +415,8 @@ impl ControlCenter {
                 self.notes = n.clone();
                 let there = |id: u32| matches!(n, Notes::On(all) if all.iter().any(|n| n.id == id));
                 self.drafts.retain(|id, _| there(*id));
+                // Its buttons may have been found only now.
+                if let (Some(p), Notes::On(all)) = (&mut self.pop, n) && let Some(n) = all.iter().find(|n| n.id == p.id) { *p = n.clone() }
                 // Answered or dismissed elsewhere, such as on a phone.
                 if self.answer.as_ref().is_some_and(|a| a.sent != Sent::Waiting && !there(a.id)) { self.answer = None }
                 return if self.pop.as_ref().is_some_and(|n| !there(n.id)) && self.told.is_empty() { self.close(true) } else { self.refresh() };

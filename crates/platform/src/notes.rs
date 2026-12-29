@@ -24,7 +24,7 @@ pub enum Notes {
     On(Vec<Note>),
 }
 
-enum Ask { Watch(bool), Look, Minute, Remove(Vec<u32>), /** A button of one of them, and what was written. */ Press(u32, App, Button, Vec<(String, String)>) }
+enum Ask { Watch(bool), Look, /** Windows wrote to the file with its list. */ Written, Minute, /** What the shortcuts in Start say. */ Ears(HashMap<String, GUID>), Remove(Vec<u32>), /** A button of one of them, and what was written. */ Press(u32, App, Button, Vec<(String, String)>) }
 
 #[derive(Clone)]
 pub struct Listener(Sender<Ask>);
@@ -60,6 +60,16 @@ fn newest<'a>(old: &Notes, new: &'a Notes, now: i64) -> Option<&'a Note> {
     new.iter().find(|n| now - n.at < NEW && !old.iter().any(|o| o.id == n.id))
 }
 
+/// The list without these, which the user has just removed. None if that changes nothing.
+fn without(all: &Notes, ids: &[u32]) -> Option<Notes> {
+    let Notes::On(v) = all else { return None };
+    let left: Vec<Note> = v.iter().filter(|n| !ids.contains(&n.id)).cloned().collect();
+    (left.len() < v.len()).then_some(Notes::On(left))
+}
+
+/// What the user did goes before everything else that waits, however much that is.
+fn sort(asked: &mut [Ask]) { asked.sort_by_key(|a| !matches!(a, Ask::Remove(_) | Ask::Press(..))) }
+
 impl Listener {
     /// Start this once. The thread sleeps until something is asked.
     pub fn start() -> Self {
@@ -69,44 +79,65 @@ impl Listener {
             unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
             let (mut open, mut last): (Option<(UserNotificationListener, Option<i64>)>, _) = (None, Notes::Off);
             let (mut icons, mut known) = (HashMap::new(), Known::default());
-            // Outside a package Windows doesn't tell us about new ones, but the file with its list changes.
-            let mut changes: Option<Changes> = None;
-            while let Ok(a) = rx.recv() {
-                match a {
-                    Ask::Watch(on) => {
-                        if let Some((l, Some(token))) = open.take() { let _ = l.RemoveNotificationChanged(token); }
-                        (known, changes) = (Known::default(), None);
-                        icons.clear();
-                        if on {
-                            let t = own.clone();
-                            open = UserNotificationListener::Current().ok().map(|l| { let token = l.NotificationChanged(&TypedEventHandler::new(move |_, _| { let _ = t.send(Ask::Look); Ok(()) })).ok(); (l, token) });
-                            if open.is_some() { changes = Changes::watch(own.clone(), || Ask::Look) }
+            // Outside a package Windows doesn't tell us about new ones, but the file with its list changes. It also does
+            // whenever we ask for the list, so `mark` says what was in it the last time.
+            let (mut changes, mut mark): (Option<Changes>, _) = (None, None);
+            // Removed by the user. Should Windows still list one for a moment, it isn't new.
+            let mut removed: Vec<u32> = vec![];
+            while let Ok(first) = rx.recv() {
+                // One look answers all that wait for one.
+                let mut asked: Vec<Ask> = std::iter::once(first).chain(rx.try_iter()).collect();
+                sort(&mut asked);
+                let mut look = false;
+                for a in asked {
+                    match a {
+                        Ask::Watch(on) => {
+                            if let Some((l, Some(token))) = open.take() { let _ = l.RemoveNotificationChanged(token); }
+                            (known, changes, mark) = (Known::default(), None, None);
+                            icons.clear();
+                            if on {
+                                let t = own.clone();
+                                open = UserNotificationListener::Current().ok().map(|l| { let token = l.NotificationChanged(&TypedEventHandler::new(move |_, _| { let _ = t.send(Ask::Look); Ok(()) })).ok(); (l, token) });
+                                if open.is_some() { changes = Changes::watch(own.clone(), || Ask::Written) }
+                            }
+                            look = true;
+                        }
+                        Ask::Look => look = true,
+                        // If it can't be read, the clock has us look.
+                        Ask::Written => look |= { let now = toasts::mark(); now.is_some() && now != mark },
+                        // Only if nothing else tells us.
+                        Ask::Minute => look |= open.as_ref().is_some_and(|o| o.1.is_none()) && (changes.is_none() || mark.is_none()),
+                        Ask::Ears(links) => look |= known.found(links),
+                        Ask::Remove(ids) => if let Some(o) = &open {
+                            // They leave the screen at once. If Windows keeps one, the look brings it back.
+                            if let Some(left) = without(&last, &ids) { post(Event::Notes(left.clone())); last = left }
+                            // One that is gone already must not keep the others.
+                            for id in &ids { let _ = o.0.RemoveNotification(*id); }
+                            removed.extend(ids);
+                            look = true;
+                        },
+                        Ask::Press(id, app, button, given) => {
+                            let Some(aumid) = app.aumid else { post(Event::Told(id, false)); continue };
+                            let ear = known.ear(&aumid);
+                            // Windows may have to start the app first.
+                            let done = std::thread::Builder::new().name("press".into()).spawn(move || {
+                                unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+                                post(Event::Told(id, toasts::tell(ear, &aumid, &button, &given)));
+                            });
+                            if done.is_err() { post(Event::Told(id, false)) }
                         }
                     }
-                    Ask::Look => {}
-                    // Only if nothing else tells us.
-                    Ask::Minute => if changes.is_some() || open.as_ref().is_none_or(|o| o.1.is_some()) { continue },
-                    // One that is gone already must not keep the others.
-                    Ask::Remove(ids) => if let Some(o) = &open { for id in ids { let _ = o.0.RemoveNotification(id); } },
-                    Ask::Press(id, app, button, given) => {
-                        let Some(aumid) = app.aumid else { post(Event::Told(id, false)); continue };
-                        let ear = known.ear(&aumid);
-                        // Windows may have to start the app first.
-                        let done = std::thread::Builder::new().name("press".into()).spawn(move || {
-                            unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
-                            post(Event::Told(id, toasts::tell(ear, &aumid, &button, &given)));
-                        });
-                        if done.is_err() { post(Event::Told(id, false)) }
-                        continue;
-                    }
                 }
+                if !look { continue }
+                // Before the look, so nothing that comes during it is missed.
+                if changes.is_some() { mark = toasts::mark() }
                 let now = match &open {
                     None => Notes::Off,
                     Some((l, _)) if l.GetAccessStatus() != Ok(UserNotificationListenerAccessStatus::Allowed) => Notes::Denied,
                     Some((l, _)) => match l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|r| r.join()) {
                         Ok(all) => {
                             let mut v: Vec<Note> = all.into_iter().filter_map(|n| read(&n, &mut icons).ok()).collect();
-                            known.learn(&v.iter().filter_map(|n| Some((n.id, n.app.aumid.clone()?))).collect::<Vec<_>>());
+                            if known.learn(&v.iter().filter_map(|n| Some((n.id, n.app.aumid.clone()?))).collect::<Vec<_>>()) { known.seek(own.clone(), Ask::Ears) }
                             for n in &mut v { n.offer = known.offer(n.id) }
                             v.sort_by_key(|n| std::cmp::Reverse((n.at, n.id)));
                             Notes::On(v)
@@ -114,8 +145,11 @@ impl Listener {
                         Err(_) => Notes::Denied,
                     },
                 };
+                #[cfg(test)]
+                LOOKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                removed.retain(|id| matches!(&now, Notes::On(v) if v.iter().any(|n| n.id == *id)));
                 if now == last { continue }
-                let new = newest(&last, &now, crate::system::now_ms() / 1000).filter(|n| n.app.aumid.as_ref().is_none_or(|a| known.may_pop(a))).cloned();
+                let new = newest(&last, &now, crate::system::now_ms() / 1000).filter(|n| !removed.contains(&n.id) && n.app.aumid.as_ref().is_none_or(|a| known.may_pop(a))).cloned();
                 post(Event::Notes(now.clone()));
                 if let Some(n) = new && toasts::room() { post(Event::Arrived(n, !toasts::quiet())) }
                 last = now;
@@ -146,8 +180,20 @@ impl Listener {
 }
 
 #[cfg(test)]
+static LOOKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn what_the_user_removes_goes_first_and_at_once() {
+        let mut asked = vec![Ask::Written, Ask::Look, Ask::Remove(vec![1]), Ask::Written, Ask::Remove(vec![2])];
+        sort(&mut asked);
+        assert!(matches!(&asked[..], [Ask::Remove(a), Ask::Remove(b), Ask::Written, Ask::Look, Ask::Written] if a == &[1] && b == &[2]));
+        let on = |ids: &[u32]| Notes::On(ids.iter().map(|id| Note { id: *id, ..Default::default() }).collect());
+        assert_eq!(without(&on(&[1, 2, 3]), &[1, 3, 9]), Some(on(&[2])));
+        assert_eq!([without(&on(&[1]), &[2]), without(&Notes::Off, &[1]), without(&Notes::Denied, &[1])], [None, None, None]);
+    }
     #[test]
     fn only_a_fresh_one_is_new() {
         let n = |id, at| Note { id, at, ..Default::default() };
@@ -194,7 +240,7 @@ mod tests {
         }
         panic!("no answer")
     }
-    /// Sends three silent notifications and removes them at once, as "Clear all" does. Leaves all others alone.
+    /// Sends three silent notifications, watches them for a while and removes them, as "Clear all" does. Leaves all others alone.
     /// cargo test -p platform live_clear -- --ignored --nocapture
     #[test]
     #[ignore = "sends notifications"]
@@ -224,11 +270,24 @@ mod tests {
         l.watch(true);
         let (mut ids, others) = next(|v| Some((ours(v), v.len())));
         assert_eq!(ids.len(), 3);
+        // Asking for the list makes Windows write to its file. That must not have us ask again, and again.
+        let looks = || LOOKS.load(std::sync::atomic::Ordering::Relaxed);
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let before = looks();
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        let more = looks() - before;
         // One that doesn't exist comes first.
         ids.insert(0, u32::MAX);
-        l.remove(ids);
+        let began = std::time::Instant::now();
+        l.remove(ids.clone());
         let left = next(|v| Some((ours(v).len(), v.len())));
-        println!("{others} before, {} after", left.1);
+        let shown = began.elapsed();
+        // Windows' own list, too.
+        let there = || toasts::mark().unwrap().iter().any(|m| ids.contains(&(m[0] as u32)));
+        while there() && began.elapsed().as_secs() < 8 { std::thread::sleep(std::time::Duration::from_millis(20)) }
+        println!("{others} before, {} after {shown:?}, gone in Windows after {:?}, {more} looks in 5 idle seconds", left.1, began.elapsed());
         assert_eq!(left, (0, others - 3));
+        assert!(!there(), "Windows kept them");
+        assert!(more <= 1, "it keeps asking");
     }
 }
