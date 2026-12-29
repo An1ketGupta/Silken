@@ -10,9 +10,11 @@ A dock, a top bar, a notch, Start, a launcher, a Control Center and an overview 
 
 [![Check](../../actions/workflows/check.yml/badge.svg)](../../actions/workflows/check.yml)
 
-### [Download Silken for Windows 11](../../releases/latest/download/Silken-setup.exe)
+### [Get it from the Microsoft Store](https://apps.microsoft.com/detail/9N2DFXK44B7D) · [Download the setup program](../../releases/latest/download/Silken-setup.exe)
 
-About 4 MB · free · no account · no administrator rights · [all versions](../../releases)
+For Windows 11 · about 4 MB · free · no administrator rights · [all versions](../../releases)
+
+In the Microsoft Store it is called "Silken Desktop". Windows shows no warning for it, and the Store keeps it up to date.
 
 <img alt="The desktop with the Neon theme: the top bar with the notch, and the dock with an icon growing under the pointer" src="docs/pictures/desktop.jpg">
 
@@ -103,7 +105,9 @@ You need Windows 11, version 22H2 or later, on a PC with an Intel or AMD process
 
 [Download the setup program](../../releases/latest/download/Silken-setup.exe) and open it. It installs only for you and doesn't ask for administrator rights.
 
-**Windows may say "Windows protected your PC".** It does that with every new program that isn't signed by a publisher it knows, and ours isn't signed yet. If you got the file from [this page](../../releases/latest), choose **More info** and **Run anyway**. To check it first, compare its SHA-256 with the one listed beside it:
+Or get [Silken Desktop from the Microsoft Store](https://apps.microsoft.com/detail/9N2DFXK44B7D). It is the same app under a longer name. Windows shows no warning for it, and the Store brings new versions.
+
+**With the setup program, Windows may say "Windows protected your PC".** It does that with every new program that isn't signed by a publisher it knows, and ours isn't signed yet. If you got the file from [this page](../../releases/latest), choose **More info** and **Run anyway**. To check it first, compare its SHA-256 with the one listed beside it:
 
 ```powershell
 Get-FileHash .\Silken-setup.exe
@@ -113,7 +117,7 @@ GitHub builds each setup program from the code you see here. More is in the [hel
 
 ## Leaving
 
-**Exit**, in the menu at the top left, puts your taskbar and wallpaper back. **Uninstalling**, in Windows Settings under Installed apps, does that too, and deletes everything the app stored. It replaces no Windows files.
+**Exit**, in the menu at the top left, puts your taskbar and wallpaper back. **Uninstalling**, in Windows Settings under Installed apps, does that too, and deletes everything the app stored. If you got it from the Microsoft Store, start with **Uninstall** in Silken's own Settings, under About ([why](HELP.md#if-you-got-it-from-the-microsoft-store)). It replaces no Windows files.
 
 ## Privacy
 

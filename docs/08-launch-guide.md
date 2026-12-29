@@ -67,7 +67,9 @@ Release `1.0.0` as a **pre-release** first. Look for a mix: Intel, AMD and NVIDI
 
 ## 6. The Microsoft Store
 
-Free, and only you can do it, because it needs your ID. The name in the Store is kept for three months.
+**Done:** ["Silken Desktop"](https://apps.microsoft.com/detail/9N2DFXK44B7D) is public since 29 December 2026. For a new version, only steps 4 to 8 are needed.
+
+Free, and only you can do it, because it needs your ID.
 
 1. Make an account as an **individual developer** at [storedeveloper.microsoft.com](https://storedeveloper.microsoft.com), with a personal Microsoft account.
 2. In [Partner Center](https://aka.ms/submitwindowsapp), choose *New product*, *MSIX or PWA app*, and reserve the name. "Silken" is taken there, so it is "Silken Desktop". If you reserve another, put it into `product.toml` as `store_name`: the two must be the same.
@@ -75,7 +77,8 @@ Free, and only you can do it, because it needs your ID. The name in the Store is
 4. Turn on Developer Mode, exit your own copy, and run `tools\test-package.ps1`. It must say "0 failed".
 5. `tools\package.ps1` builds the package.
 6. Fill in the submission from the [Store listing](09-store-listing.md), which has every text, answer and picture. The addresses in it are pages on GitHub, so your email stays private.
-7. Submit it with the hold on. Microsoft checks it, and it goes live only when you choose **Publish now**.
+7. Submit it. Microsoft checks it, and then it goes live by itself.
+8. Check that the Store delivers it, as in [versions](05-test-and-release.md#how-users-get-the-app).
 
 A new version needs a higher version number in `Cargo.toml`, a new package and a new submission.
 

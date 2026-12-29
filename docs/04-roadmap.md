@@ -188,7 +188,7 @@ Both came together on 27 December 2026: the page for Claude Code has its button 
 
 **Version 1.3.1, 29 December 2026:** clears notifications at once and is lighter. The installed copy with the same pieces on used 18 MB after 15 minutes of use. On the real screen, `tools\measure.ps1` gave the same frames as before (typical 16.7 ms, 99% within 18.0 ms, one late in 482), and 14.3 MB instead of 16.5 after four rounds of use. **Open:** hiding a covered dock with the new listener on a real screen, and `test-notes`.
 
-**Version 1.3.2, 29 December 2026:** a step for the dock and the top bar in the first run. Unit tests and pictures pass, and you tried the installed copy. **Open:** `test-settings`, which walks through the new step.
+**Version 1.3.2, 29 December 2026:** a step for the dock and the top bar in the first run. Unit tests and pictures pass, and you tried the installed copy. It is the latest version on GitHub and in the Microsoft Store, both checked the same day. The program that the Store installs is the one from our package, byte for byte. **Open:** `test-settings`, which walks through the new step.
 
 ### After the notch: ambient mode and the companion
 
@@ -312,10 +312,11 @@ The dock, bar, launcher and Settings tests passed again with it on 25 December 2
 | ~~Trial, activation, moving and refunds~~ | **Removed on 26 December**, because the app is free. It was built, and `test-licence` passed all 30 checks against a pretend shop, in about half a minute. A made-up key sent to Dodo's own test server got the answers we expect |
 | Crash reports | Built. A deliberate panic and a deliberate fault both leave a report, and `read-crash` finds the source lines. Their test is now `test-crash` |
 | Logo and icons | Built, readable at 16 px. You chose "Calm water" on 27 December 2026 |
-| Store package | Builds, 1.1 MB. **Not installed, certified or submitted yet** |
+| Store package | In the Microsoft Store since 29 December 2026, see [M9](#m9-launch) |
 | Website, help and policies | Built, and looked at in light, dark and phone size. Since 26 December without prices, terms or refunds. The privacy policy needs a legal check |
 | Crates | 41, all under licences we may use, none with a known hole on 25 December 2026. Without the licence code 37, checked again on 26 December |
-| Name, accounts, Store submission, beta | **Need you** |
+| Name, accounts, Store submission | Done |
+| Beta | **Needs you** |
 
 | Desktop tests with M6, 25 December 2026, `fast` build | Result |
 |---|---|
@@ -458,6 +459,7 @@ Your steps are in the [launch guide](08-launch-guide.md).
 | All desktop tests on the final version, then the 24-hour test | Us, while you leave the PC alone |
 | What a script can't try: Narrator, a second monitor, sleep, Wi-Fi, headphones | You |
 | Public repository | Done: `Silken` on GitHub |
+| Microsoft Store | Done: ["Silken Desktop"](https://apps.microsoft.com/detail/9N2DFXK44B7D), since 29 December 2026 |
 | Test with 5 to 10 people | You find them, we fix what they report |
 
 **Done when:** the [release checklist](05-test-and-release.md#release-checklist) is complete, and a stranger can go from the GitHub page to a working dock without help, uninstall it without a trace, and build it from a fresh clone.

@@ -4,10 +4,12 @@ Something missing here? [Ask or report it on GitHub](../../issues), where everyo
 
 ## Installing
 
-1. Download the file that ends in `-setup.exe` from the [latest version](../../releases/latest), and open it. It installs only for you and doesn't ask for administrator rights.
-2. Windows may say "Windows protected your PC", because the file isn't signed yet. Get it only from the page above. Then choose **More info** and **Run anyway**.
+There are two ways, and both give you the same app. From the Microsoft Store, get [Silken Desktop](https://apps.microsoft.com/detail/9N2DFXK44B7D): Windows shows no warning, and the Store brings new versions. Or use the setup program from GitHub:
 
-If Windows says that Smart App Control blocked it, there is no such button. Turning Smart App Control off makes your PC less safe, so we don't recommend it for this.
+1. Download the file that ends in `-setup.exe` from the [latest version](../../releases/latest), and open it. It installs only for you and doesn't ask for administrator rights.
+2. Windows may say "Windows protected your PC", because the file isn't signed yet. Get the setup program only from the page above. Then choose **More info** and **Run anyway**.
+
+If Windows says that Smart App Control blocked it, there is no such button. Turning Smart App Control off makes your PC less safe, so we don't recommend it for this. Get Silken from the Microsoft Store instead.
 
 ## Updating
 

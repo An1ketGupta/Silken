@@ -280,5 +280,6 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-29 | Version 1.3.1 comes out the same day as 1.3.0, on GitHub and in the Microsoft Store | It repairs clearing notifications, which 1.3.0 broke | Agreed |
 | 2026-12-29 | The first run has a step for the main settings of the dock and the top bar | You asked for it. It has only what people notice at once; the rest stays in Settings. The step is left out if both are off | Agreed |
 | 2026-12-29 | The Microsoft Store gets 1.3.2 and skips 1.3.0 and 1.3.1 | The new step came before 1.3.1 was sent there, so people get one update instead of two | Agreed |
+| 2026-12-29 | The README and the help offer the Microsoft Store beside the setup program, and name it first | The Store has the app now, and Windows shows no warning for it | You asked for the link in the README; the order is proposed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".
