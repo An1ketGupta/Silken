@@ -188,7 +188,7 @@ Both came together on 27 December 2026: the page for Claude Code has its button 
 
 **Version 1.3.1, 29 December 2026:** clears notifications at once and is lighter. The installed copy with the same pieces on used 18 MB after 15 minutes of use. On the real screen, `tools\measure.ps1` gave the same frames as before (typical 16.7 ms, 99% within 18.0 ms, one late in 482), and 14.3 MB instead of 16.5 after four rounds of use. **Open:** hiding a covered dock with the new listener on a real screen, and `test-notes`.
 
-**Version 1.3.2, 29 December 2026:** a step for the dock and the top bar in the first run. Unit tests and pictures pass. **Open:** `test-settings`, which walks through the new step.
+**Version 1.3.2, 29 December 2026:** a step for the dock and the top bar in the first run. Unit tests and pictures pass, and you tried the installed copy. **Open:** `test-settings`, which walks through the new step.
 
 ### After the notch: ambient mode and the companion
 
