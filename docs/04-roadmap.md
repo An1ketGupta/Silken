@@ -188,6 +188,8 @@ Both came together on 27 December 2026: the page for Claude Code has its button 
 
 **Version 1.3.1, 29 December 2026:** clears notifications at once and is lighter. The installed copy with the same pieces on used 18 MB after 15 minutes of use. On the real screen, `tools\measure.ps1` gave the same frames as before (typical 16.7 ms, 99% within 18.0 ms, one late in 482), and 14.3 MB instead of 16.5 after four rounds of use. **Open:** hiding a covered dock with the new listener on a real screen, and `test-notes`.
 
+**Version 1.3.2, 29 December 2026:** a step for the dock and the top bar in the first run. Unit tests and pictures pass. **Open:** `test-settings`, which walks through the new step.
+
 ### After the notch: ambient mode and the companion
 
 Built on 28 December 2026 at your request, on the branch `notch-desktop-fixes`, after you approved the drawings (A1 to A6, K1 to K5). Unit tests, hidden windows and pictures of everything pass: the ambient screen in all 16 themes and three layouts, and the companion in four designs, eight moods and all themes. Opening the ambient screen 120 times leaves no memory behind. `tools\test-ambient.ps1` ran on the real screen the same day, with all 15 checks passing. Its pictures and results still showed two flaws: the companion covered the last icon of the dock, and took mouse use for typing while a terminal printed text. Both are corrected, and the repeated test passes all 18 checks, three of them new. You tried it on your PC that evening and approved it. **Open:** several real monitors, typing in different apps, and the cost of following the pointer.
