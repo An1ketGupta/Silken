@@ -387,7 +387,9 @@ impl Window {
             Act::Back | Act::Next => {
                 let n = self.step.unwrap_or(0);
                 if a == Act::Next && n + 1 >= STEPS { self.finish(); return Ok(()) }
-                self.step = Some(if a == Act::Next { n + 1 } else { n.saturating_sub(1) });
+                let on = |n: usize| if a == Act::Next { n + 1 } else { n.saturating_sub(1) };
+                let to = on(n);
+                self.step = Some(if pages::asks(&self.set, to) { to } else { on(to) });
                 (self.scroll, self.focus) = (0., 0);
             }
             _ => {}
@@ -905,9 +907,9 @@ mod look {
         for (dark, flashes) in kinds {
             let set = Settings { hide_taskbar: true, ..Settings::default() };
             let known = Known { flashes, ..Known::default() };
-            let items = Facts { set: &set, startup: None, recording: false, known: &known }.step(4);
+            let items = Facts { set: &set, startup: None, recording: false, known: &known }.step(5);
             let (mut spots, mut texts) = (vec![], vec![]);
-            let paint = lay_out(g, s, w, h, &items, true, Some(4), (find(&set.theme), dark), 0., &mut spots, &mut texts);
+            let paint = lay_out(g, s, w, h, &items, true, Some(5), (find(&set.theme), dark), 0., &mut spots, &mut texts);
             assert_eq!(paint.tall, h, "it has to be scrolled, flashing {flashes}");
             let next = spots.iter().find(|p| p.act == Act::Next).unwrap().area;
             assert!(spots.iter().filter(|p| !matches!(p.act, Act::Next | Act::Back | Act::Skip)).all(|p| p.area[1] + p.area[3] <= next[1]), "something reaches the buttons at the bottom");
@@ -946,7 +948,7 @@ mod tests {
             let (known, store) = (Known::default(), Known { store: true, ..Known::default() });
             let facts = Facts { set: &set, startup: None, recording: false, known: &known };
             let about = Facts { known: &store, ..facts }.page(Page::About);
-            for (name, items, step, (w, h)) in [("About-store", about, None, (WIDE - SIDE, HIGH)), ("Appearance", facts.page(Page::Appearance), None, (WIDE - SIDE, HIGH)), ("Ambient", facts.page(Page::Ambient), None, (WIDE - SIDE, HIGH)), ("Companion", facts.page(Page::Companion), None, (WIDE - SIDE, HIGH)), ("setup-theme", facts.step(1), Some(1), SETUP), ("setup-look", facts.step(2), Some(2), SETUP)] {
+            for (name, items, step, (w, h)) in [("About-store", about, None, (WIDE - SIDE, HIGH)), ("Appearance", facts.page(Page::Appearance), None, (WIDE - SIDE, HIGH)), ("Ambient", facts.page(Page::Ambient), None, (WIDE - SIDE, HIGH)), ("Companion", facts.page(Page::Companion), None, (WIDE - SIDE, HIGH)), ("setup-theme", facts.step(1), Some(1), SETUP), ("setup-look", facts.step(2), Some(2), SETUP), ("setup-pieces", facts.step(pages::PIECES), Some(pages::PIECES), SETUP)] {
                 let (mut spots, mut texts) = (vec![], vec![]);
                 let page = lay_out(&g, s, w, h, &items, step.is_some(), step, (find(theme), dark), 0., &mut spots, &mut texts);
                 // Without scrolling, the buttons of setup would be out of sight.

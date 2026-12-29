@@ -31,6 +31,7 @@ try {
   Press 0x0D; Check 'Enter moves on to the themes' (Wait-For { Find 'Choose a theme' }); Photo 'setup-theme'
   Press 0x0D; Check 'then to light and dark' (Wait-For { Find 'Choose your look' }); Photo 'setup-look'
   Press 0x0D; Check 'asks what to use' (Wait-For { Find 'What would you like to use?' }); Photo 'setup-2'
+  Press 0x0D; Check 'then how the dock and the top bar should be' (Wait-For { Find 'Set up your dock and top bar' }); Photo 'setup-pieces'
   Press 0x0D; Check 'asks about the taskbar' (Wait-For { Find 'Hide the Windows taskbar?' }); Photo 'setup-3'
   Press 0x0D; Check 'asks for a shortcut' (Wait-For { Find 'Open the launcher with a shortcut' }); Photo 'setup-4'
   Press 0x0D; Check 'asks about starting with Windows' (Wait-For { Find 'Start with Windows?' }); Photo 'setup-5'

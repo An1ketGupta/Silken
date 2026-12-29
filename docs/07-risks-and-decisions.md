@@ -278,5 +278,6 @@ None are open. Questions 2 and 4 were about selling and are gone. The others wer
 | 2026-12-29 | The dock's listener for moved windows pauses 80 ms after each event, then compares where the windows are | Windows sends it every step of the pointer, which was most of what we used while the mouse moves. It now needs about 60% less. Windows has no way to leave the pointer out | Proposed |
 | 2026-12-29 | A drive's finished list is taken over at the next start | It was only taken over when the launcher opened. If the app ended before that, every start read the whole drive again: 66 s of processor time, now 3 s | Confirmed by test |
 | 2026-12-29 | Version 1.3.1 comes out the same day as 1.3.0, on GitHub and in the Microsoft Store | It repairs clearing notifications, which 1.3.0 broke | Agreed |
+| 2026-12-29 | The first run has a step for the main settings of the dock and the top bar | You asked for it. It has only what people notice at once; the rest stays in Settings. The step is left out if both are off | Agreed |
 
 Add a row whenever something here changes. Don't delete old rows; mark them "Replaced".

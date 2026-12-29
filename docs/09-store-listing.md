@@ -167,7 +167,7 @@ Silken is a classic desktop app (Win32, written in Rust). It shows a dock, a top
 ```text
 No account or sign-in is needed, and nothing has to be online.
 
-1. At the first start the dock appears at the bottom, and six short questions open. "Skip" leaves them.
+1. At the first start the dock appears at the bottom, and seven short questions open. "Skip" leaves them.
 2. One question is whether to hide the Windows taskbar. It uses Windows' own auto-hide setting, only if the user chooses it, and exiting puts it back.
 3. Alt+Space opens the launcher. Resting the pointer at the middle of the top edge opens the notch, and anywhere along the top edge brings the top bar in.
 4. The menu at the left of the top bar has Settings and Exit. The dock's own menu (right-click) has Settings too.

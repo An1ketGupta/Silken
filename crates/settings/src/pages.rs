@@ -17,7 +17,9 @@ pub const PAGES: [(Page, &str, &str); 10] = [
 ];
 
 /// Questions asked the first time. `STEPS` is how many there are.
-pub const STEPS: usize = 7;
+pub const STEPS: usize = 8;
+/// The one about the dock and the top bar, which is left out if neither is used.
+pub const PIECES: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
@@ -94,6 +96,9 @@ fn choice<T: PartialEq>(label: &'static str, now: T, all: Vec<(&'static str, T, 
     Item::Choice { label, chosen: all.iter().position(|a| a.1 == now).unwrap_or(0), options: all.into_iter().map(|a| (a.0, a.2)).collect() }
 }
 
+/// Whether the first run asks this. There is nothing to choose for a dock and a bar that are off.
+pub fn asks(s: &Settings, n: usize) -> bool { n != PIECES || s.dock.enabled || s.bar.enabled }
+
 impl Facts<'_> {
     fn pieces(&self) -> Vec<Item> {
         vec![
@@ -106,6 +111,8 @@ impl Facts<'_> {
             switch("Window overview", &format!("All open windows at once. Press Ctrl+Alt+W{}", self.known.above_tab.map_or(String::new(), |k| format!(", or hold Alt and press {k}, the key above Tab"))), self.set.overview.enabled, Act::Overview),
         ]
     }
+    fn edge(&self, label: &'static str) -> Item { choice(label, self.set.dock.edge, vec![("Left", Edge::Left, Act::Edge(Edge::Left)), ("Bottom", Edge::Bottom, Act::Edge(Edge::Bottom)), ("Right", Edge::Right, Act::Edge(Edge::Right))]) }
+    fn hides(&self) -> Item { choice("Hide the dock", self.set.dock.hide, vec![("Never", Hide::Never, Act::Hide(Hide::Never)), ("When covered", Hide::Covered, Act::Hide(Hide::Covered)), ("Always", Hide::Always, Act::Hide(Hide::Always))]) }
     fn ambient(&self) -> Item { switch("Ambient mode", "While nobody uses the PC: a clock, your wallpaper and what you want to see at a glance", self.set.ambient.enabled, Act::Ambient) }
     fn companion(&self) -> Item { switch("Companion", "A small friend at the bottom of the screen that reacts to what you do", self.set.companion.enabled, Act::Companion) }
     fn theme(&self, columns: usize) -> Item {
@@ -167,10 +174,10 @@ impl Facts<'_> {
             Page::Dock => {
                 let d = &s.dock;
                 v.push(Item::Title("Dock"));
-                v.push(choice("Position", d.edge, vec![("Left", Edge::Left, Act::Edge(Edge::Left)), ("Bottom", Edge::Bottom, Act::Edge(Edge::Bottom)), ("Right", Edge::Right, Act::Edge(Edge::Right))]));
+                v.push(self.edge("Position"));
                 v.push(Item::Slider { label: "Icon size", now: d.size, min: 32., max: 72., step: 4. });
                 v.push(switch("Magnification", "Icons grow under the pointer", d.magnify, Act::Magnify));
-                v.push(choice("Hide the dock", d.hide, vec![("Never", Hide::Never, Act::Hide(Hide::Never)), ("When covered", Hide::Covered, Act::Hide(Hide::Covered)), ("Always", Hide::Always, Act::Hide(Hide::Always))]));
+                v.push(self.hides());
                 v.push(switch("Window previews", "Shown while the pointer rests on an icon", d.previews, Act::Previews));
                 if s.hide_taskbar && !self.known.aside { v.push(switch("Button for background apps", "Lists the apps that have an icon on the hidden taskbar, and quits them", d.background, Act::BackgroundButton)) }
                 v.push(Item::Text("Press Ctrl+Alt+D to use the dock from the keyboard.".into()));
@@ -317,16 +324,23 @@ impl Facts<'_> {
 
     pub fn step(&self, n: usize) -> Vec<Item> {
         let mut v = match n {
-            0 => vec![Item::Title("Welcome"), Item::Text("The dock is already on your screen. The top bar slides in when you rest the pointer at the top edge. Try them now if you like.".into()), Item::Text("Six short questions follow. You can skip them, and change everything later in Settings.".into())],
+            0 => vec![Item::Title("Welcome"), Item::Text("The dock is already on your screen. The top bar slides in when you rest the pointer at the top edge. Try them now if you like.".into()), Item::Text("Seven short questions follow. You can skip them, and change everything later in Settings.".into())],
             1 => vec![Item::Title("Choose a theme"), Item::Text("Each has a light and a dark side, which is the next question.".into()), self.theme(6)],
             2 => vec![Item::Title("Choose your look"), Item::Text("You can change it at any time in Settings.".into()), self.look(), self.accent(), self.wallpaper()],
             3 => { let mut v = vec![Item::Title("What would you like to use?")]; v.extend(self.pieces()); v }
-            4 => { let mut v = vec![
+            PIECES => {
+                let (d, b) = (&self.set.dock, &self.set.bar);
+                let mut v = vec![Item::Title(match (d.enabled, b.enabled) { (true, false) => "Set up your dock", (false, true) => "Set up your top bar", _ => "Set up your dock and top bar" }), Item::Text("What you choose shows on your screen at once.".into())];
+                if d.enabled { v.extend([self.edge("Dock position"), Item::Slider { label: "Icon size", now: d.size, min: 32., max: 72., step: 4. }, switch("Magnification", "Icons in the dock grow under the pointer", d.magnify, Act::Magnify), self.hides()]) }
+                if b.enabled { v.extend([switch("Hide the top bar when it isn't used", "Rest the pointer at the top edge, and it slides in", b.hide, Act::BarHides), switch("Top bar on all monitors", "Otherwise only on the main one", b.all_monitors, Act::AllMonitors)]) }
+                v
+            }
+            5 => { let mut v = vec![
                 Item::Title("Hide the Windows taskbar?"),
                 Item::Text(format!("It no longer slides in at the screen edge.{} To see the taskbar, or an app that only has an icon there, use the arrow in the dock, or choose \"Show Windows taskbar\" in the menu of the top bar. Exiting puts it back the way it was.", if self.set.start.enabled { " The Windows key opens our Start instead of Windows' own." } else { "" })),
                 choice("Taskbar", self.set.hide_taskbar, vec![("Yes, hide it", true, Act::Taskbar(true)), ("Keep it visible", false, Act::Taskbar(false))]),
             ]; v.extend(self.flashing()); v }
-            5 => { let mut v = vec![Item::Title("Open the launcher with a shortcut"), Item::Text("Choose the box, then press the keys you want.".into())]; v.extend(self.shortcut()); v }
+            6 => { let mut v = vec![Item::Title("Open the launcher with a shortcut"), Item::Text("Choose the box, then press the keys you want.".into())]; v.extend(self.shortcut()); v }
             _ => vec![Item::Title("Start with Windows?"), self.startup(), Item::Text("That's everything. Settings is in the menu at the left of the top bar, and in the dock's own menu.".into())],
         };
         v.push(Item::Buttons(match n { 0 => vec![("Skip", Act::Skip), ("Start", Act::Next)], n if n + 1 == STEPS => vec![("Back", Act::Back), ("Done", Act::Next)], _ => vec![("Skip", Act::Skip), ("Back", Act::Back), ("Next", Act::Next)] }));
@@ -431,12 +445,24 @@ mod tests {
         let known = Known::default();
         let f = Facts { set: &s, startup: None, recording: false, known: &known };
         for n in 0..STEPS { let a = acts(&f.step(n)); assert!(a.contains(&Act::Next) && (a.contains(&Act::Skip) || n + 1 == STEPS)) }
-        assert!(!s.hide_taskbar && matches!(&f.step(4)[2], Item::Choice { chosen: 1, .. }));
+        assert!(!s.hide_taskbar && matches!(&f.step(5)[2], Item::Choice { chosen: 1, .. }));
+    }
+    #[test]
+    fn setup_asks_about_the_dock_and_the_bar_only_if_they_are_used() {
+        let known = Known::default();
+        let step = |dock, bar| {
+            let mut s = Settings::default();
+            (s.dock.enabled, s.bar.enabled) = (dock, bar);
+            let f = Facts { set: &s, startup: None, recording: false, known: &known };
+            let a = acts(&f.step(PIECES));
+            (asks(&s, PIECES), a.contains(&Act::Edge(Edge::Left)) && a.contains(&Act::Magnify) && a.contains(&Act::Hide(Hide::Covered)), a.contains(&Act::BarHides) && a.contains(&Act::AllMonitors), (0..STEPS).filter(|n| asks(&s, *n)).count())
+        };
+        assert_eq!([step(true, true), step(true, false), step(false, true), step(false, false)], [(true, true, true, STEPS), (true, true, false, STEPS), (true, false, true, STEPS), (false, false, false, STEPS - 1)]);
     }
     #[test]
     fn setup_says_how_to_turn_flashing_off_until_it_is() {
         let s = Settings::default();
-        let step = |flashes, aside| { let known = Known { flashes, aside, ..Known::default() }; Facts { set: &s, startup: None, recording: false, known: &known }.step(4) };
+        let step = |flashes, aside| { let known = Known { flashes, aside, ..Known::default() }; Facts { set: &s, startup: None, recording: false, known: &known }.step(5) };
         let told = |v: &[Item]| v.iter().any(|i| matches!(i, Item::Text(t) if t.contains("Show flashing on taskbar apps")));
         assert!(told(&step(true, false)) && acts(&step(true, false)).contains(&Act::TaskbarPage));
         assert!(told(&step(false, false)) && !acts(&step(false, false)).contains(&Act::TaskbarPage), "it is off already");
